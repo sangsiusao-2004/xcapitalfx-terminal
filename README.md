@@ -138,7 +138,10 @@ If Supabase variables are empty, the app falls back to `data/auth-store.json`.
 - `POST /api/auth/send-otp`
 - `POST /api/auth/register`
 - `POST /api/auth/login`
+- `POST /api/auth/verify-otp`
 - `POST /api/auth/reset-password`
+- `GET /api/auth/me`
+- `POST /api/auth/logout`
 
 Example AI body:
 

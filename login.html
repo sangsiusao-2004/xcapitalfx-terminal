@@ -207,6 +207,18 @@ input::placeholder { color: var(--muted); }
 .status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 6px; animation: pulse 2s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
 .status-item { display: flex; align-items: center; }
+
+/* View toggling — [hidden] đảm bảo 3 form còn lại ẩn hoàn toàn */
+[hidden] { display: none !important; }
+
+/* Loading state */
+.btn-main .spinner, .btn-otp .spinner {
+  display: inline-block; width: 12px; height: 12px; margin-right: 8px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  vertical-align: -2px; animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.btn-main:disabled:hover { transform: none; box-shadow: none; }
 </style>
 </head>
 <body>
@@ -222,156 +234,156 @@ input::placeholder { color: var(--muted); }
   </div>
 
   <!-- ===== ĐĂNG NHẬP ===== -->
-  <div id="view-login" class="active">
-    <div class="card">
+  <div id="view-login" class="active" data-view="login">
+    <form class="card" id="form-login" novalidate>
       <div class="card-header">
         <div class="card-title">ĐĂNG NHẬP HỆ THỐNG</div>
       </div>
 
-      <div id="login-alert" class="alert"></div>
+      <div id="login-alert" class="alert" role="alert"></div>
 
       <div class="form-group">
-        <label>Email / Tên đăng nhập</label>
-        <input type="text" id="login-user" placeholder="email hoặc username" autocomplete="off">
+        <label for="login-user">Email / Tên đăng nhập</label>
+        <input type="text" id="login-user" placeholder="email hoặc username" autocomplete="username">
       </div>
       <div class="form-group">
-        <label>Mật khẩu</label>
+        <label for="login-pw">Mật khẩu</label>
         <div class="input-wrap">
-          <input type="password" id="login-pw" placeholder="••••••••">
-          <button class="toggle-pw" onclick="togglePw('login-pw',this)">HIỆN</button>
+          <input type="password" id="login-pw" placeholder="••••••••" autocomplete="current-password">
+          <button type="button" class="toggle-pw" data-toggle-pw="login-pw">HIỆN</button>
         </div>
       </div>
 
-      <button class="btn-main" onclick="doLogin()">→ TRUY CẬP HỆ THỐNG</button>
+      <button type="submit" class="btn-main" id="btn-login" data-label="→ TRUY CẬP HỆ THỐNG">→ TRUY CẬP HỆ THỐNG</button>
 
       <div class="switch-row" style="margin-top:0.9rem">
-        <a onclick="switchView('forgot')">Quên mật khẩu?</a>
+        <a href="javascript:void(0)" data-switch="forgot">Quên mật khẩu?</a>
       </div>
       <div class="switch-row" style="margin-top:0.8rem">
-        Chưa có tài khoản? <a onclick="switchView('register')">Đăng ký ngay</a>
+        Chưa có tài khoản? <a href="javascript:void(0)" data-switch="register">Đăng ký ngay</a>
       </div>
-    </div>
+    </form>
   </div>
 
   <!-- ===== QUÊN MẬT KHẨU ===== -->
-  <div id="view-forgot">
-    <div class="card">
+  <div id="view-forgot" data-view="forgot" hidden>
+    <form class="card" id="form-forgot" novalidate>
       <div class="card-header">
         <div class="card-title">QUÊN MẬT KHẨU</div>
         <div class="card-sub">// EMAIL VERIFICATION REQUIRED</div>
       </div>
 
-      <div id="forgot-alert" class="alert"></div>
+      <div id="forgot-alert" class="alert" role="alert"></div>
 
       <div class="step-note">
         Nhập email đã đăng ký, nhận mã xác thực rồi bấm XÁC MINH để chuyển sang bước tạo mật khẩu mới.
       </div>
 
       <div class="form-group">
-        <label>Email tài khoản</label>
+        <label for="forgot-email">Email tài khoản</label>
         <input type="email" id="forgot-email" placeholder="email@example.com" autocomplete="email">
       </div>
       <div class="form-group">
-        <label>Mã xác thực</label>
+        <label for="forgot-otp">Mã xác thực</label>
         <div class="otp-row">
-          <input type="text" id="forgot-otp" placeholder="_ _ _ _ _ _" maxlength="6">
-          <button class="btn-otp" id="btn-forgot-otp" onclick="sendForgotOTP()">GỬI MÃ</button>
+          <input type="text" id="forgot-otp" placeholder="_ _ _ _ _ _" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+          <button type="button" class="btn-otp" id="btn-forgot-otp">GỬI MÃ</button>
         </div>
         <div class="otp-countdown" id="forgot-otp-cd"></div>
       </div>
 
-      <button class="btn-main" onclick="verifyForgotOTP()">→ XÁC MINH EMAIL</button>
+      <button type="submit" class="btn-main" id="btn-forgot-verify" data-label="→ XÁC MINH EMAIL">→ XÁC MINH EMAIL</button>
 
       <div class="switch-row">
-        Đã nhớ mật khẩu? <a onclick="switchView('login')">Quay lại đăng nhập</a>
+        Đã nhớ mật khẩu? <a href="javascript:void(0)" data-switch="login">Quay lại đăng nhập</a>
       </div>
-    </div>
+    </form>
   </div>
 
   <!-- ===== TẠO MẬT KHẨU MỚI ===== -->
-  <div id="view-reset">
-    <div class="card">
+  <div id="view-reset" data-view="reset" hidden>
+    <form class="card" id="form-reset" novalidate>
       <div class="card-header">
         <div class="card-title">TẠO MẬT KHẨU MỚI</div>
         <div class="card-sub">// RESET AUTH CREDENTIAL</div>
       </div>
 
-      <div id="reset-alert" class="alert"></div>
+      <div id="reset-alert" class="alert" role="alert"></div>
 
       <div class="form-group">
-        <label>Email đã xác minh</label>
+        <label for="reset-email">Email đã xác minh</label>
         <input type="email" id="reset-email" readonly>
         <input type="hidden" id="reset-otp">
       </div>
       <div class="form-group">
-        <label>Mật khẩu mới</label>
+        <label for="reset-pw">Mật khẩu mới</label>
         <div class="input-wrap">
-          <input type="password" id="reset-pw" placeholder="Tối thiểu 6 ký tự">
-          <button class="toggle-pw" onclick="togglePw('reset-pw',this)">HIỆN</button>
+          <input type="password" id="reset-pw" placeholder="Tối thiểu 6 ký tự" autocomplete="new-password">
+          <button type="button" class="toggle-pw" data-toggle-pw="reset-pw">HIỆN</button>
         </div>
       </div>
       <div class="form-group">
-        <label>Xác nhận mật khẩu mới</label>
+        <label for="reset-pw2">Xác nhận mật khẩu mới</label>
         <div class="input-wrap">
-          <input type="password" id="reset-pw2" placeholder="Nhập lại mật khẩu mới">
-          <button class="toggle-pw" onclick="togglePw('reset-pw2',this)">HIỆN</button>
+          <input type="password" id="reset-pw2" placeholder="Nhập lại mật khẩu mới" autocomplete="new-password">
+          <button type="button" class="toggle-pw" data-toggle-pw="reset-pw2">HIỆN</button>
         </div>
       </div>
 
-      <button class="btn-main" onclick="resetPassword()">→ CẬP NHẬT MẬT KHẨU</button>
+      <button type="submit" class="btn-main" id="btn-reset" data-label="→ CẬP NHẬT MẬT KHẨU">→ CẬP NHẬT MẬT KHẨU</button>
 
       <div class="switch-row">
-        Đã nhớ mật khẩu? <a onclick="switchView('login')">Quay lại đăng nhập</a>
+        Đã nhớ mật khẩu? <a href="javascript:void(0)" data-switch="login">Quay lại đăng nhập</a>
       </div>
-    </div>
+    </form>
   </div>
 
   <!-- ===== ĐĂNG KÝ ===== -->
-  <div id="view-register">
-    <div class="card">
+  <div id="view-register" data-view="register" hidden>
+    <form class="card" id="form-register" novalidate>
       <div class="card-header">
         <div class="card-title">TẠO TÀI KHOẢN</div>
       </div>
 
-      <div id="reg-alert" class="alert"></div>
+      <div id="reg-alert" class="alert" role="alert"></div>
 
       <div class="form-group">
-        <label>Họ và tên</label>
-        <input type="text" id="reg-name" placeholder="Nguyễn Văn A">
+        <label for="reg-name">Họ và tên</label>
+        <input type="text" id="reg-name" placeholder="Nguyễn Văn A" autocomplete="name">
       </div>
       <div class="form-group">
-        <label>Email</label>
-        <input type="email" id="reg-email" placeholder="email@example.com">
+        <label for="reg-email">Email</label>
+        <input type="email" id="reg-email" placeholder="email@example.com" autocomplete="email">
       </div>
       <div class="form-group">
-        <label>Mã xác thực</label>
+        <label for="reg-otp">Mã xác thực</label>
         <div class="otp-row">
-          <input type="text" id="reg-otp" placeholder="_ _ _ _ _ _" maxlength="6">
-          <button class="btn-otp" id="btn-otp" onclick="sendOTP()">GỬI MÃ</button>
+          <input type="text" id="reg-otp" placeholder="_ _ _ _ _ _" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+          <button type="button" class="btn-otp" id="btn-otp">GỬI MÃ</button>
         </div>
         <div class="otp-countdown" id="otp-cd"></div>
       </div>
       <div class="form-group">
-        <label>Mật khẩu</label>
+        <label for="reg-pw">Mật khẩu</label>
         <div class="input-wrap">
-          <input type="password" id="reg-pw" placeholder="Tối thiểu 6 ký tự">
-          <button class="toggle-pw" onclick="togglePw('reg-pw',this)">HIỆN</button>
+          <input type="password" id="reg-pw" placeholder="Tối thiểu 6 ký tự" autocomplete="new-password">
+          <button type="button" class="toggle-pw" data-toggle-pw="reg-pw">HIỆN</button>
         </div>
       </div>
       <div class="form-group">
-        <label>Xác nhận mật khẩu</label>
+        <label for="reg-pw2">Xác nhận mật khẩu</label>
         <div class="input-wrap">
-          <input type="password" id="reg-pw2" placeholder="Nhập lại mật khẩu">
-          <button class="toggle-pw" onclick="togglePw('reg-pw2',this)">HIỆN</button>
+          <input type="password" id="reg-pw2" placeholder="Nhập lại mật khẩu" autocomplete="new-password">
+          <button type="button" class="toggle-pw" data-toggle-pw="reg-pw2">HIỆN</button>
         </div>
       </div>
 
-      <button class="btn-main" onclick="doRegister()">→ ĐĂNG KÝ TÀI KHOẢN</button>
+      <button type="submit" class="btn-main" id="btn-register" data-label="→ ĐĂNG KÝ TÀI KHOẢN">→ ĐĂNG KÝ TÀI KHOẢN</button>
 
       <div class="switch-row">
-        Đã có tài khoản? <a onclick="switchView('login')">Đăng nhập</a>
+        Đã có tài khoản? <a href="javascript:void(0)" data-switch="login">Đăng nhập</a>
       </div>
-    </div>
+    </form>
   </div>
 </div>
 
@@ -383,262 +395,469 @@ input::placeholder { color: var(--muted); }
 </div>
 
 <script>
-// =====================================================
-// =====================================================
-// =====================================================
+document.addEventListener('DOMContentLoaded', function () {
+  'use strict';
 
+  // ---------------------------------------------------------------
+  // Hằng số & helper DOM
+  // ---------------------------------------------------------------
+  var DASHBOARD_URL = '/home/aidesk';
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  var MIN_PASSWORD = 6;
+  var OTP_COOLDOWN_SEC = 120;
+  var REQUEST_TIMEOUT_MS = 20000;
 
-// ---- Redirect nếu đã đăng nhập ----
-if (sessionStorage.getItem('tx_auth')) window.location.href = '/home/aidesk';
+  var VIEWS = ['login', 'forgot', 'reset', 'register'];
+  var ALERT_IDS = {
+    login: 'login-alert',
+    forgot: 'forgot-alert',
+    reset: 'reset-alert',
+    register: 'reg-alert'
+  };
 
-async function postApi(path, body) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
-  let res;
-  try {
-    res = await fetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
+  function $(id) { return document.getElementById(id); }
+  function on(el, type, handler) { if (el) el.addEventListener(type, handler); }
+  function val(id, trim) {
+    var el = $(id);
+    if (!el) return '';
+    return trim === false ? el.value : el.value.trim();
+  }
+  function setVal(id, value) { var el = $(id); if (el) el.value = value; }
+
+  // ---------------------------------------------------------------
+  // Session (sessionStorage — cùng contract với index.html / app.js)
+  // ---------------------------------------------------------------
+  function saveSession(user) {
+    sessionStorage.setItem('tx_auth', '1');
+    sessionStorage.setItem('tx_user', JSON.stringify(user));
+  }
+
+  function clearSession() {
+    try {
+      sessionStorage.removeItem('tx_auth');
+      sessionStorage.removeItem('tx_user');
+    } catch (err) { /* storage bị chặn: bỏ qua */ }
+  }
+
+  // ---------------------------------------------------------------
+  // Alerts
+  // ---------------------------------------------------------------
+  function showAlert(id, msg, type) {
+    var el = $(id);
+    if (!el) return;
+    el.textContent = msg;
+    el.className = 'alert ' + (type || 'error') + ' show';
+  }
+  function clearAlert(id) {
+    var el = $(id);
+    if (!el) return;
+    el.className = 'alert';
+    el.textContent = '';
+  }
+  function clearAllAlerts() {
+    VIEWS.forEach(function (v) { clearAlert(ALERT_IDS[v]); });
+  }
+
+  // ---------------------------------------------------------------
+  // Nút bấm: loading / reset
+  // ---------------------------------------------------------------
+  function setBtnLoading(btn, text) {
+    if (!btn) return;
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = '';
+    var spinner = document.createElement('span');
+    spinner.className = 'spinner';
+    btn.appendChild(spinner);
+    btn.appendChild(document.createTextNode(text));
+  }
+  function resetBtn(btn) {
+    if (!btn) return;
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    btn.textContent = btn.getAttribute('data-label') || btn.textContent;
+  }
+  function resetMainButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('.btn-main'), resetBtn);
+  }
+
+  // Chạy fn khi bấm nút: khóa ngay lập tức, luôn mở khóa trong finally.
+  async function runWithButton(btn, loadingText, fn) {
+    if (!btn || btn.disabled) return;           // chống double-submit
+    setBtnLoading(btn, loadingText);
+    try {
+      await fn();
+    } catch (err) {
+      // fn tự hiển thị lỗi; đây chỉ là lưới an toàn cuối cùng
+      console.error('[auth] unexpected error:', err);
+    } finally {
+      resetBtn(btn);
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // API helper dùng chung
+  // ---------------------------------------------------------------
+  async function apiPost(path, body) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
+    var res;
+    try {
+      res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(body),
+        credentials: 'same-origin',
+        signal: controller.signal
+      });
+
+      // Đọc text trước rồi mới parse: server trả HTML 500/502 sẽ không làm crash.
+      var raw = await res.text();
+      var payload = null;
+      try { payload = raw ? JSON.parse(raw) : null; } catch (e) { payload = null; }
+
+      var failed = !res.ok || (payload && (payload.success === false || payload.ok === false));
+      if (failed) {
+        var msg = (payload && (payload.message || (payload.error && payload.error.message))) || '';
+        if (!msg) {
+          msg = res.status >= 500
+            ? 'Máy chủ đang gặp sự cố (' + res.status + '). Vui lòng thử lại sau.'
+            : 'Yêu cầu thất bại (' + res.status + ').';
+        }
+        throw new Error(msg);
+      }
+      if (!payload || typeof payload !== 'object') {
+        throw new Error('Máy chủ trả về dữ liệu không hợp lệ.');
+      }
+      return payload.data;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error('Máy chủ phản hồi quá lâu. Vui lòng kiểm tra kết nối rồi thử lại.');
+      }
+      if (err instanceof TypeError) {   // fetch lỗi mạng
+        throw new Error('Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // Chuyển màn hình
+  // ---------------------------------------------------------------
+  var currentView = 'login';
+  var pendingTimer = null;   // setTimeout chuyển view sau khi thành công
+
+  function cancelPendingTimer() {
+    if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+  }
+
+  function switchView(name) {
+    if (VIEWS.indexOf(name) === -1) name = 'login';
+    cancelPendingTimer();
+
+    VIEWS.forEach(function (v) {
+      var el = $('view-' + v);
+      if (!el) return;
+      var active = v === name;
+      el.classList.toggle('active', active);
+      el.hidden = !active;
     });
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      throw new Error('Gửi mã quá lâu. Vui lòng kiểm tra cấu hình email trên server rồi thử lại.');
+
+    currentView = name;
+    clearAllAlerts();
+    resetMainButtons();
+
+    // Đưa focus vào ô nhập đầu tiên của form vừa hiện
+    var view = $('view-' + name);
+    var first = view && view.querySelector('input:not([type=hidden]):not([readonly])');
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); } }
+  }
+
+  function afterDelay(ms, fn) {
+    cancelPendingTimer();
+    pendingTimer = setTimeout(function () { pendingTimer = null; fn(); }, ms);
+  }
+
+  // ---------------------------------------------------------------
+  // Toggle hiện/ẩn mật khẩu
+  // ---------------------------------------------------------------
+  Array.prototype.forEach.call(document.querySelectorAll('[data-toggle-pw]'), function (btn) {
+    on(btn, 'click', function (e) {
+      e.preventDefault();
+      var input = $(btn.getAttribute('data-toggle-pw'));
+      if (!input) return;
+      input.type = input.type === 'password' ? 'text' : 'password';
+      btn.textContent = input.type === 'password' ? 'HIỆN' : 'ẨN';
+    });
+  });
+
+  // Link chuyển tab
+  Array.prototype.forEach.call(document.querySelectorAll('[data-switch]'), function (link) {
+    on(link, 'click', function (e) {
+      e.preventDefault();
+      switchView(link.getAttribute('data-switch'));
+    });
+  });
+
+  // ---------------------------------------------------------------
+  // OTP + đếm ngược (dùng chung cho đăng ký & quên mật khẩu)
+  // ---------------------------------------------------------------
+  function createOtpCountdown(btnId, labelId) {
+    var timer = null;
+    return function start(sec) {
+      var btn = $(btnId);
+      var label = $(labelId);
+      if (!btn) return;
+      clearInterval(timer);
+      var left = sec;
+      btn.disabled = true;
+      function tick() {
+        if (left <= 0) {
+          clearInterval(timer);
+          if (label) label.textContent = '';
+          btn.disabled = false;
+          btn.textContent = 'GỬI LẠI';
+          return;
+        }
+        btn.textContent = left + 's';
+        if (label) label.textContent = 'Gửi lại sau ' + left + 's';
+        left--;
+      }
+      tick();
+      timer = setInterval(tick, 1000);
+    };
+  }
+  var startRegisterCountdown = createOtpCountdown('btn-otp', 'otp-cd');
+  var startForgotCountdown = createOtpCountdown('btn-forgot-otp', 'forgot-otp-cd');
+
+  async function sendOtp(cfg) {
+    var btn = $(cfg.btnId);
+    if (!btn || btn.disabled) return;
+
+    var email = val(cfg.emailId);
+    if (!email || !EMAIL_RE.test(email)) {
+      showAlert(cfg.alertId, '⚠ Vui lòng nhập email hợp lệ trước');
+      return;
     }
-    throw err;
-  } finally {
-    clearTimeout(timeout);
-  }
+    clearAlert(cfg.alertId);
 
-  let payload = {};
-  try {
-    payload = await res.json();
-  } catch (err) {
-    throw new Error('Máy chủ không trả về JSON hợp lệ');
-  }
-
-  if (!res.ok || payload.ok === false) {
-    throw new Error(payload.error?.message || 'API error');
-  }
-
-  return payload.data;
-}
-
-// ---- Clock ----
-setInterval(() => {
-  document.getElementById('clock').textContent =
-    new Date().toLocaleTimeString('vi-VN', { hour12: false });
-}, 1000);
-
-// ---- View switching ----
-function switchView(v) {
-  document.getElementById('view-login').classList.toggle('active', v === 'login');
-  document.getElementById('view-register').classList.toggle('active', v === 'register');
-  document.getElementById('view-forgot').classList.toggle('active', v === 'forgot');
-  document.getElementById('view-reset').classList.toggle('active', v === 'reset');
-  clearAlert('login-alert'); clearAlert('reg-alert');
-  clearAlert('forgot-alert'); clearAlert('reset-alert');
-}
-
-// ---- Alert helpers ----
-function showAlert(id, msg, type) {
-  const el = document.getElementById(id);
-  el.textContent = msg; el.className = 'alert ' + (type||'error') + ' show';
-}
-function clearAlert(id) {
-  const el = document.getElementById(id);
-  el.className = 'alert'; el.textContent = '';
-}
-
-// ---- Toggle password ----
-function togglePw(id, btn) {
-  const inp = document.getElementById(id);
-  inp.type = inp.type === 'password' ? 'text' : 'password';
-  btn.textContent = inp.type === 'password' ? 'HIỆN' : 'ẨN';
-}
-
-// ---- OTP ----
-let otpCode = '', otpEmail = '', cdTimer = null;
-let forgotOtpCode = '', forgotOtpEmail = '', forgotCdTimer = null;
-
-async function sendOTP() {
-  const email = document.getElementById('reg-email').value.trim();
-  const name = document.getElementById('reg-name').value.trim();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    showAlert('reg-alert', '⚠ Vui lòng nhập email hợp lệ trước'); return;
-  }
-
-  otpEmail = email;
-  const btn = document.getElementById('btn-otp');
-  btn.disabled = true; btn.textContent = '...';
-
-  try {
-    const data = await postApi('/api/auth/send-otp', { email, name, purpose: 'register' });
-    if (data.devOtp) {
-      otpCode = data.devOtp;
-      showAlert('reg-alert', '✓ Chế độ local: mã xác thực là ' + data.devOtp, 'success');
-    } else {
-      otpCode = '';
-      showAlert('reg-alert', '✓ Mã đã gửi đến ' + email + ' — kiểm tra cả Spam', 'success');
+    var previousLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '...';
+    var started = false;
+    try {
+      var data = await apiPost('/api/auth/send-otp', cfg.payload(email));
+      if (data && data.devOtp) {
+        showAlert(cfg.alertId, '✓ Chế độ local: mã xác thực là ' + data.devOtp, 'success');
+      } else {
+        showAlert(cfg.alertId, '✓ Mã đã gửi đến ' + email + ' — kiểm tra cả Spam', 'success');
+      }
+      cfg.startCountdown(OTP_COOLDOWN_SEC);
+      started = true;
+    } catch (err) {
+      showAlert(cfg.alertId, '✗ ' + (err.message || 'Gửi mã thất bại'));
+    } finally {
+      if (!started) {                      // lỗi → cho phép gửi lại ngay
+        btn.disabled = false;
+        btn.textContent = previousLabel === '...' ? 'GỬI MÃ' : previousLabel;
+      }
     }
-    startCd(120);
-  } catch(e) {
-    showAlert('reg-alert', '✗ ' + (e.message || 'Gửi mã thất bại'));
-    btn.disabled = false; btn.textContent = 'GỬI MÃ';
   }
-}
-function startCd(sec) {
-  const btn = document.getElementById('btn-otp');
-  const cd  = document.getElementById('otp-cd');
-  clearInterval(cdTimer); let s = sec;
-  cdTimer = setInterval(() => {
-    cd.textContent = 'Gửi lại sau ' + s + 's'; s--;
-    if (s < 0) {
-      clearInterval(cdTimer); cd.textContent = '';
-      btn.disabled = false; btn.textContent = 'GỬI LẠI';
+
+  on($('btn-otp'), 'click', function () {
+    sendOtp({
+      btnId: 'btn-otp', emailId: 'reg-email', alertId: 'reg-alert',
+      startCountdown: startRegisterCountdown,
+      payload: function (email) { return { email: email, name: val('reg-name'), purpose: 'register' }; }
+    });
+  });
+  on($('btn-forgot-otp'), 'click', function () {
+    sendOtp({
+      btnId: 'btn-forgot-otp', emailId: 'forgot-email', alertId: 'forgot-alert',
+      startCountdown: startForgotCountdown,
+      payload: function (email) { return { email: email, purpose: 'reset_password' }; }
+    });
+  });
+
+  // ---------------------------------------------------------------
+  // ĐĂNG NHẬP
+  // ---------------------------------------------------------------
+  on($('form-login'), 'submit', function (e) {
+    e.preventDefault();
+    runWithButton($('btn-login'), 'ĐANG XỬ LÝ...', async function () {
+      clearAlert('login-alert');
+      var user = val('login-user');
+      var password = val('login-pw', false);
+
+      if (!user || !password) {
+        showAlert('login-alert', '⚠ Vui lòng nhập đầy đủ thông tin');
+        return;
+      }
+
+      try {
+        var profile = await apiPost('/api/auth/login', { user: user, password: password });
+        if (!profile || !profile.email) throw new Error('Dữ liệu tài khoản không hợp lệ.');
+        try {
+          saveSession(profile);
+        } catch (storageErr) {
+          throw new Error('Trình duyệt chặn lưu phiên đăng nhập. Vui lòng bật lưu trữ (cookie/site data).');
+        }
+        showAlert('login-alert', '✓ Đăng nhập thành công. Đang chuyển hướng...', 'success');
+        window.location.replace(DASHBOARD_URL);
+      } catch (err) {
+        showAlert('login-alert', '✗ ' + (err.message || 'Sai tên đăng nhập hoặc mật khẩu'));
+        setVal('login-pw', '');
+      }
+    });
+  });
+
+  // ---------------------------------------------------------------
+  // ĐĂNG KÝ
+  // ---------------------------------------------------------------
+  on($('form-register'), 'submit', function (e) {
+    e.preventDefault();
+    runWithButton($('btn-register'), 'ĐANG TẠO TÀI KHOẢN...', async function () {
+      clearAlert('reg-alert');
+      var name = val('reg-name');
+      var email = val('reg-email');
+      var otp = val('reg-otp');
+      var pw = val('reg-pw', false);
+      var pw2 = val('reg-pw2', false);
+
+      if (!name) return showAlert('reg-alert', '⚠ Vui lòng nhập họ và tên');
+      if (!email) return showAlert('reg-alert', '⚠ Vui lòng nhập email');
+      if (!EMAIL_RE.test(email)) return showAlert('reg-alert', '⚠ Email không đúng định dạng');
+      if (!otp) return showAlert('reg-alert', '⚠ Vui lòng nhập mã xác thực');
+      if (pw.length < MIN_PASSWORD) return showAlert('reg-alert', '⚠ Mật khẩu tối thiểu ' + MIN_PASSWORD + ' ký tự');
+      if (pw !== pw2) return showAlert('reg-alert', '✗ Mật khẩu xác nhận không khớp');
+
+      try {
+        await apiPost('/api/auth/register', { name: name, email: email, password: pw, otp: otp });
+        showAlert('reg-alert', '✓ Đăng ký thành công! Đang chuyển sang đăng nhập...', 'success');
+        afterDelay(1200, function () {
+          switchView('login');
+          setVal('login-user', email);
+          setVal('login-pw', '');
+          var pwInput = $('login-pw');
+          if (pwInput) pwInput.focus();
+        });
+      } catch (err) {
+        showAlert('reg-alert', '✗ ' + (err.message || 'Đăng ký thất bại'));
+      }
+    });
+  });
+
+  // ---------------------------------------------------------------
+  // QUÊN MẬT KHẨU → XÁC MINH OTP (gọi server, chưa tiêu thụ mã)
+  // ---------------------------------------------------------------
+  on($('form-forgot'), 'submit', function (e) {
+    e.preventDefault();
+    runWithButton($('btn-forgot-verify'), 'ĐANG XÁC MINH...', async function () {
+      clearAlert('forgot-alert');
+      var email = val('forgot-email');
+      var otp = val('forgot-otp');
+
+      if (!email) return showAlert('forgot-alert', '⚠ Vui lòng nhập email');
+      if (!EMAIL_RE.test(email)) return showAlert('forgot-alert', '⚠ Email không đúng định dạng');
+      if (!otp) return showAlert('forgot-alert', '⚠ Vui lòng nhập mã xác thực');
+
+      try {
+        await apiPost('/api/auth/verify-otp', { email: email, otp: otp, purpose: 'reset_password' });
+        setVal('reset-email', email);
+        setVal('reset-otp', otp);
+        setVal('reset-pw', '');
+        setVal('reset-pw2', '');
+        switchView('reset');
+        showAlert('reset-alert', '✓ Email đã được xác minh. Vui lòng tạo mật khẩu mới.', 'success');
+      } catch (err) {
+        showAlert('forgot-alert', '✗ ' + (err.message || 'Xác minh thất bại'));
+      }
+    });
+  });
+
+  // ---------------------------------------------------------------
+  // TẠO MẬT KHẨU MỚI
+  // ---------------------------------------------------------------
+  on($('form-reset'), 'submit', function (e) {
+    e.preventDefault();
+    runWithButton($('btn-reset'), 'ĐANG CẬP NHẬT...', async function () {
+      clearAlert('reset-alert');
+      var email = val('reset-email');
+      var otp = val('reset-otp');
+      var pw = val('reset-pw', false);
+      var pw2 = val('reset-pw2', false);
+
+      if (!email || !otp) return showAlert('reset-alert', '⚠ Thiếu thông tin xác minh. Vui lòng quay lại bước trước.');
+      if (pw.length < MIN_PASSWORD) return showAlert('reset-alert', '⚠ Mật khẩu mới tối thiểu ' + MIN_PASSWORD + ' ký tự');
+      if (pw !== pw2) return showAlert('reset-alert', '✗ Mật khẩu xác nhận không khớp');
+
+      try {
+        await apiPost('/api/auth/reset-password', { email: email, otp: otp, newPassword: pw });
+        setVal('reset-otp', '');
+        setVal('forgot-otp', '');
+        showAlert('reset-alert', '✓ Cập nhật mật khẩu thành công. Đang quay lại đăng nhập...', 'success');
+        afterDelay(1400, function () {
+          switchView('login');
+          setVal('login-user', email);
+          setVal('login-pw', '');
+          var pwInput = $('login-pw');
+          if (pwInput) pwInput.focus();
+        });
+      } catch (err) {
+        showAlert('reset-alert', '✗ ' + (err.message || 'Không thể cập nhật mật khẩu'));
+      }
+    });
+  });
+
+  // ---------------------------------------------------------------
+  // Đồng hồ thanh trạng thái
+  // ---------------------------------------------------------------
+  var clock = $('clock');
+  if (clock) {
+    var tickClock = function () {
+      clock.textContent = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+    };
+    tickClock();
+    setInterval(tickClock, 1000);
+  }
+
+  // ---------------------------------------------------------------
+  // Khởi tạo
+  // ---------------------------------------------------------------
+  // Phiên thật là cookie httpOnly do server cấp → hỏi server (/api/auth/me), không tin sessionStorage.
+  // Còn phiên hợp lệ: đồng bộ sessionStorage rồi vào dashboard. Không còn: xóa sessionStorage cũ
+  // để index.html không bị đá ngược về đây (vòng lặp redirect).
+  async function redirectIfLoggedIn() {
+    try {
+      var res = await fetch('/api/auth/me', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+      var payload = res.ok ? await res.json() : null;
+      if (payload && payload.data && payload.data.email) {
+        saveSession(payload.data);
+        window.location.replace(DASHBOARD_URL);
+        return true;
+      }
+    } catch (err) { /* mạng lỗi hoặc không phải JSON: coi như chưa đăng nhập */ }
+    clearSession();
+    return false;
+  }
+  redirectIfLoggedIn();
+
+  var path = decodeURIComponent(window.location.pathname);
+  var initial = 'login';
+  if (/forgot|quen-mat-khau/i.test(path)) initial = 'forgot';
+  else if (/dang-ky|đăng-ký|đăng ký|dang ky|register/i.test(path)) initial = 'register';
+  switchView(initial);
+
+  // Quay lại bằng bfcache: luôn trả nút về trạng thái bình thường
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) {
+      resetMainButtons();
+      redirectIfLoggedIn();
     }
-  }, 1000);
-}
-
-async function sendForgotOTP() {
-  const email = document.getElementById('forgot-email').value.trim();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    showAlert('forgot-alert', '⚠ Vui lòng nhập email hợp lệ'); return;
-  }
-
-  forgotOtpEmail = email;
-  const btn = document.getElementById('btn-forgot-otp');
-  btn.disabled = true; btn.textContent = '...';
-
-  try {
-    const data = await postApi('/api/auth/send-otp', { email, purpose: 'reset_password' });
-    if (data.devOtp) {
-      forgotOtpCode = data.devOtp;
-      showAlert('forgot-alert', '✓ Chế độ local: mã xác thực là ' + data.devOtp, 'success');
-    } else {
-      forgotOtpCode = '';
-      showAlert('forgot-alert', '✓ Mã xác thực đã gửi đến ' + email, 'success');
-    }
-    startForgotCd(120);
-  } catch(e) {
-    showAlert('forgot-alert', '✗ ' + (e.message || 'Gửi mã thất bại'));
-    btn.disabled = false; btn.textContent = 'GỬI MÃ';
-  }
-}
-function startForgotCd(sec) {
-  const btn = document.getElementById('btn-forgot-otp');
-  const cd  = document.getElementById('forgot-otp-cd');
-  clearInterval(forgotCdTimer); let s = sec;
-  forgotCdTimer = setInterval(() => {
-    cd.textContent = 'Gửi lại sau ' + s + 's'; s--;
-    if (s < 0) {
-      clearInterval(forgotCdTimer); cd.textContent = '';
-      btn.disabled = false; btn.textContent = 'GỬI LẠI';
-    }
-  }, 1000);
-}
-
-function verifyForgotOTP() {
-  const email = document.getElementById('forgot-email').value.trim();
-  const otp = document.getElementById('forgot-otp').value.trim();
-
-  if (!email) { showAlert('forgot-alert', '⚠ Vui lòng nhập email'); return; }
-  if (!otp) { showAlert('forgot-alert', '⚠ Vui lòng nhập mã xác thực'); return; }
-
-  document.getElementById('reset-email').value = email;
-  document.getElementById('reset-otp').value = otp;
-  document.getElementById('reset-pw').value = '';
-  document.getElementById('reset-pw2').value = '';
-  switchView('reset');
-  showAlert('reset-alert', '✓ Email đã sẵn sàng xác minh. Vui lòng tạo mật khẩu mới.', 'success');
-}
-async function resetPassword() {
-  const email = document.getElementById('reset-email').value.trim();
-  const otp = document.getElementById('reset-otp').value.trim();
-  const pw = document.getElementById('reset-pw').value;
-  const pw2 = document.getElementById('reset-pw2').value;
-
-  if (!otp) { showAlert('reset-alert', '⚠ Thiếu mã xác thực'); return; }
-  if (pw.length < 6) { showAlert('reset-alert', '⚠ Mật khẩu mới tối thiểu 6 ký tự'); return; }
-  if (pw !== pw2) { showAlert('reset-alert', '✗ Mật khẩu xác nhận không khớp'); return; }
-
-  try {
-    await postApi('/api/auth/reset-password', { email, otp, password: pw });
-    forgotOtpCode = ''; forgotOtpEmail = '';
-    showAlert('reset-alert', '✓ Cập nhật mật khẩu thành công. Đang quay lại đăng nhập...', 'success');
-    setTimeout(() => {
-      switchView('login');
-      document.getElementById('login-user').value = email;
-      document.getElementById('login-pw').value = '';
-    }, 1400);
-  } catch(e) {
-    showAlert('reset-alert', '✗ ' + (e.message || 'Không thể cập nhật mật khẩu'));
-  }
-}
-// ---- Register ----
-async function doRegister() {
-  const name = document.getElementById('reg-name').value.trim();
-  const email = document.getElementById('reg-email').value.trim();
-  const otp = document.getElementById('reg-otp').value.trim();
-  const pw = document.getElementById('reg-pw').value;
-  const pw2 = document.getElementById('reg-pw2').value;
-
-  if (!name) { showAlert('reg-alert', '⚠ Vui lòng nhập họ và tên'); return; }
-  if (!email) { showAlert('reg-alert', '⚠ Vui lòng nhập email'); return; }
-  if (!otp) { showAlert('reg-alert', '⚠ Vui lòng nhập mã xác thực'); return; }
-  if (pw.length < 6) { showAlert('reg-alert', '⚠ Mật khẩu tối thiểu 6 ký tự'); return; }
-  if (pw !== pw2) { showAlert('reg-alert', '✗ Mật khẩu xác nhận không khớp'); return; }
-
-  try {
-    await postApi('/api/auth/register', { name, email, password: pw, otp });
-    otpCode = '';
-    showAlert('reg-alert', '✓ Đăng ký thành công! Đang chuyển sang đăng nhập...', 'success');
-    setTimeout(() => {
-      switchView('login');
-      document.getElementById('login-user').value = email;
-      document.getElementById('login-pw').value = '';
-    }, 1200);
-  } catch(e) {
-    showAlert('reg-alert', '✗ ' + (e.message || 'Đăng ký thất bại'));
-  }
-}
-// ---- Login ----
-async function doLogin() {
-  const u = document.getElementById('login-user').value.trim();
-  const pw = document.getElementById('login-pw').value;
-  if (!u || !pw) { showAlert('login-alert', '⚠ Vui lòng nhập đầy đủ thông tin'); return; }
-
-  try {
-    const user = await postApi('/api/auth/login', { user: u, password: pw });
-    login(user);
-  } catch(e) {
-    showAlert('login-alert', '✗ ' + (e.message || 'Sai tên đăng nhập hoặc mật khẩu'));
-    document.getElementById('login-pw').value = '';
-  }
-}
-function login(user) {
-  sessionStorage.setItem('tx_auth', '1');
-  sessionStorage.setItem('tx_user', JSON.stringify(user));
-  window.location.href = '/home/aidesk';
-}
-
-// ---- Enter key ----
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Enter') return;
-  if (document.getElementById('view-login').classList.contains('active')) doLogin();
-  else if (document.getElementById('view-register').classList.contains('active')) doRegister();
-  else if (document.getElementById('view-forgot').classList.contains('active')) verifyForgotOTP();
-  else if (document.getElementById('view-reset').classList.contains('active')) resetPassword();
+  });
 });
-
-if (/dang-ky|đăng-ký|đăng%20ký|register|\/auth\/register/i.test(window.location.pathname)) {
-  switchView('register');
-}
-if (/forgot|quen-mat-khau|\/auth\/forgot-password/i.test(window.location.pathname)) {
-  switchView('forgot');
-}
 </script>
 </body>
 </html>
-

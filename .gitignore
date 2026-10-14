@@ -1,4 +1,5 @@
 data/auth-store.json
 data/signal-usage.json
+data/session-secret
 node_modules/
 .env
