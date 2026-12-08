@@ -3,3 +3,15 @@ data/signal-usage.json
 data/session-secret
 node_modules/
 .env
+
+# file bi mat: khong bao gio day len GitHub
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+data/*.json
+.claude/settings.local.json
