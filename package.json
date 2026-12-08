@@ -4,7 +4,8 @@
   "private": true,
   "type": "commonjs",
   "scripts": {
-    "start": "node backend/server.js"
+    "start": "node backend/server.js",
+    "test": "node tests/terminal-math.test.js && node tests/trend-engine.test.js"
   },
   "dependencies": {
     "nodemailer": "^8.0.10"

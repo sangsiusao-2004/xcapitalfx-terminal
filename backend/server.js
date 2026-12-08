@@ -4,10 +4,14 @@ loadEnvFile();
 const { CONFIG } = require('./config');
 const marketService = require('./services/marketService');
 const aiService = require('./services/aiService');
+const signalServiceV2 = require('./services/signalServiceV2');
+// v2 = theo xu hướng 4H đã backtest; đặt SIGNAL_ENGINE=v1 để quay về thuật toán cũ.
+const signalEngine = process.env.SIGNAL_ENGINE === 'v1' ? aiService : signalServiceV2;
 const authService = require('./services/authService');
 const sessionService = require('./services/sessionService');
 const { rateLimit, clientIp } = require('./utils/rateLimit');
 const signalQuotaService = require('./services/signalQuotaService');
+const feedService = require('./services/feedService');
 const { HttpError, sendJson, sendSuccess, sendError } = require('./utils/jsonResponse');
 const fs = require('fs');
 const http = require('http');
@@ -41,6 +45,12 @@ const STATIC_ALIASES = new Map([
   ['/đăng ký', 'login.html'],
   ['/home/aidesk', 'index.html'],
   ['/home/chartrealtime', 'index.html'],
+  ['/home/signals', 'index.html'],
+  ['/home/structure', 'index.html'],
+  ['/home/calendar', 'index.html'],
+  ['/home/news', 'index.html'],
+  ['/home/assistant', 'index.html'],
+  ['/home/realtime', 'index.html'],
   ['/trang-chu', 'index.html'],
   ['/trang chu', 'index.html'],
   ['/trang-chủ', 'index.html'],
@@ -200,6 +210,27 @@ async function routeApi(req, res, url) {
     return;
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/market/structure') {
+    const data = await marketService.getMarketStructure(
+      url.searchParams.get('symbol'),
+      url.searchParams.get('interval')
+    );
+    sendJson(res, 200, { ok: true, data });
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/feed/calendar') {
+    const data = await feedService.getCalendar();
+    sendJson(res, 200, { ok: true, data });
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/feed/news') {
+    const data = await feedService.getNews(url.searchParams.get('symbol'));
+    sendJson(res, 200, { ok: true, data });
+    return;
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/ai/chat') {
     const body = await readRequestBody(req);
     await signalQuotaService.assertCanAnalyze(body.userEmail);
@@ -212,7 +243,7 @@ async function routeApi(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/api/ai/signal') {
     const body = await readRequestBody(req);
     await signalQuotaService.assertCanAnalyze(body.userEmail);
-    const signal = await aiService.analyzeSignal(body);
+    const signal = await signalEngine.analyzeSignal(body);
     const usage = await signalQuotaService.recordUsage(body.userEmail);
     const data = { ...signal, usage };
     sendJson(res, 200, { ok: true, data });

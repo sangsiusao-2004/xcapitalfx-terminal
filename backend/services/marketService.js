@@ -3,7 +3,19 @@ const tradingViewRepository = require('../repositories/tradingViewRepository');
 
 const TV_SYMBOLS = {
   XAUUSD: 'OANDA:XAUUSD',
+  XAGUSD: 'TVC:SILVER',
+  USOIL: 'FX:USOIL',
 };
+
+// Mã dùng cho màn "Cấu trúc thị trường" (kể cả crypto, quét qua scanner crypto của TradingView).
+const STRUCTURE_SYMBOLS = {
+  XAUUSD: { market: 'cfd', ticker: 'OANDA:XAUUSD' },
+  XAGUSD: { market: 'cfd', ticker: 'TVC:SILVER' },
+  USOIL: { market: 'cfd', ticker: 'FX:USOIL' },
+  BTCUSDT: { market: 'crypto', ticker: 'BINANCE:BTCUSDT' },
+};
+
+const BARS_PER_DAY = { '1m': 1440, '5m': 288, '15m': 96, '30m': 48, '1h': 24, '4h': 6, '1d': 1 };
 
 function normalizeSymbol(symbol) {
   return String(symbol || '').trim().toUpperCase();
@@ -202,9 +214,104 @@ async function getTickers24h(symbols) {
   return cleanSymbols.map(symbol => bySymbol.get(symbol)).filter(Boolean);
 }
 
+function clampNumber(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function roundTo(value, digits = 2) {
+  const factor = 10 ** digits;
+  return Math.round(Number(value) * factor) / factor;
+}
+
+// Trạng thái thị trường: xu hướng, biến động, khối lượng và điểm "đáng chú ý" (chỉ để tham khảo).
+async function getMarketStructure(symbol, interval) {
+  const cleanSymbol = normalizeSymbol(symbol);
+  const cleanInterval = normalizeInterval(interval);
+  const target = STRUCTURE_SYMBOLS[cleanSymbol];
+  if (!target) throw new Error(`Market structure is not configured for ${cleanSymbol}`);
+
+  const suffix = tradingViewRepository.intervalSuffix(cleanInterval);
+  const col = name => (suffix ? `${name}|${suffix}` : name);
+  const columns = [
+    'name', 'close', 'change',
+    col('EMA20'), col('EMA50'), col('EMA200'), col('ADX'), col('ATR'), col('RSI'),
+    col('volume'), 'ATR', 'average_volume_10d_calc', col('high'), col('low'), col('Recommend.All'),
+  ];
+  const raw = await tradingViewRepository.scan(target.market, [target.ticker], columns);
+  const row = raw.data?.[0];
+  if (!row) throw new Error(`No TradingView data for ${cleanSymbol}`);
+
+  const [, close, change, ema20, ema50, ema200, adx, atrTf, rsi, volumeTf, atrDaily, avgVolDaily, barHigh, barLow, recommendAll]
+    = row.d.map(value => (value === null ? NaN : Number(value)));
+  const bars = BARS_PER_DAY[cleanInterval] || 24;
+
+  // Xu hướng: khoảng cách giá tới EMA50 tính theo ATR của khung đang xem.
+  const trendAtr = Number.isFinite(atrTf) && atrTf > 0 && Number.isFinite(ema50) ? (close - ema50) / atrTf : 0;
+  const stackBull = ema20 > ema50 && ema50 > ema200;
+  const stackBear = ema20 < ema50 && ema50 < ema200;
+  let trend = 'Sideway';
+  if (trendAtr > 0.5 || stackBull) trend = 'Uptrend';
+  if (trendAtr < -0.5 || stackBear) trend = 'Downtrend';
+  if (Math.abs(trendAtr) < 0.3 && !stackBull && !stackBear) trend = 'Sideway';
+
+  // Biến động: ATR khung hiện tại so với ATR ngày quy đổi về khung (giả định bước ngẫu nhiên).
+  const expectedAtr = Number.isFinite(atrDaily) && atrDaily > 0 ? atrDaily / Math.sqrt(bars) : NaN;
+  const volRatio = Number.isFinite(expectedAtr) && Number.isFinite(atrTf) ? atrTf / expectedAtr : NaN;
+  const volatility = !Number.isFinite(volRatio) ? 'Không rõ' : volRatio < 0.8 ? 'Low' : volRatio > 1.3 ? 'High' : 'Normal';
+
+  // Khối lượng: khối lượng nến hiện tại so với trung bình 10 ngày quy đổi về khung.
+  const expectedVol = Number.isFinite(avgVolDaily) && avgVolDaily > 0 ? avgVolDaily / bars : NaN;
+  const volumeRatio = Number.isFinite(expectedVol) && Number.isFinite(volumeTf) ? volumeTf / expectedVol : NaN;
+  const volumeLabel = !Number.isFinite(volumeRatio) ? 'Không có dữ liệu'
+    : volumeRatio < 0.7 ? 'Volume thấp' : volumeRatio > 1.4 ? 'Volume cao' : 'Volume trung bình';
+
+  const rangeSize = barHigh - barLow;
+  const closePos = Number.isFinite(rangeSize) && rangeSize > 0 ? (close - barLow) / rangeSize : 0.5;
+
+  const trendPts = Math.round(clampNumber((Number.isFinite(adx) ? adx : 15) / 40, 0, 1) * 25 + clampNumber(Math.abs(trendAtr) / 2, 0, 1) * 15);
+  const volPts = Number.isFinite(volRatio) ? Math.round(clampNumber(1 - Math.abs(volRatio - 1.1) / 1.1, 0, 1) * 20) : 10;
+  const volumePts = Number.isFinite(volumeRatio) ? Math.round(clampNumber(volumeRatio / 1.5, 0, 1) * 20) : 10;
+  const closePts = Math.round(Math.abs(closePos - 0.5) * 2 * 20);
+  const opportunity = clampNumber(trendPts + volPts + volumePts + closePts, 0, 100);
+  const opportunityLabel = opportunity >= 70 ? 'High opportunity' : opportunity >= 45 ? 'Moderate opportunity' : 'Low opportunity';
+
+  const sign = value => (value >= 0 ? '+' : '');
+  return {
+    symbol: cleanSymbol,
+    interval: cleanInterval,
+    source: target.ticker,
+    price: close,
+    change: roundTo(change, 2),
+    trend,
+    trendAtr: roundTo(trendAtr, 2),
+    adx: roundTo(adx, 1),
+    rsi: roundTo(rsi, 1),
+    volatility,
+    volRatio: Number.isFinite(volRatio) ? roundTo(volRatio, 2) : null,
+    volumeLabel,
+    volumeRatio: Number.isFinite(volumeRatio) ? roundTo(volumeRatio, 2) : null,
+    opportunity,
+    opportunityLabel,
+    recommendAll: roundTo(recommendAll, 2),
+    breakdown: { trend: trendPts, volatility: volPts, volume: volumePts, closePosition: closePts },
+    notes: [
+      `Xu hướng ${cleanSymbol} khung ${cleanInterval}: giá cách EMA50 ${sign(trendAtr)}${roundTo(trendAtr, 2)} ATR, ADX ${roundTo(adx, 1)}${stackBull ? ', EMA20 > EMA50 > EMA200' : stackBear ? ', EMA20 < EMA50 < EMA200' : ''}.`,
+      Number.isFinite(volRatio)
+        ? `Độ giãn nến: ATR khung hiện tại bằng ${roundTo(volRatio, 2)} lần mức kỳ vọng từ ATR ngày.`
+        : 'Chưa đủ dữ liệu ATR để đánh giá biến động.',
+      Number.isFinite(volumeRatio)
+        ? `Khối lượng nến hiện tại bằng ${roundTo(volumeRatio, 2)} lần trung bình 10 ngày quy đổi về khung.`
+        : 'Nguồn này không cung cấp khối lượng cho khung đang chọn.',
+      `Market Opportunity ${opportunity}/100: xu hướng ${trendPts}/40, biến động ${volPts}/20, volume ${volumePts}/20, vị trí giá đóng ${closePts}/20; chỉ là điểm tham khảo.`,
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 module.exports = {
   getKlines,
   getTicker24h,
   getTickers24h,
   getTechnicalSummary,
+  getMarketStructure,
 };

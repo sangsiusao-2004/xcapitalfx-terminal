@@ -1,0 +1,1290 @@
+// =========================================================
+//  XCAPITAL AI TERMINAL — điều khiển giao diện
+//  Thuật toán phân tích nằm ở backend (/api/ai/signal) và giữ nguyên.
+// =========================================================
+import { checkAuth, logout } from './auth.js';
+import { getJson, postJson } from './request/apiClient.js';
+import { CONFIG } from './config.js';
+import { fetchWatchPrices, buildTicker } from './watchlist.js';
+
+checkAuth();
+
+// ---------- hằng số ----------
+const SYMBOLS = {
+  XAUUSD: { name: 'Vàng', short: 'XAU', digits: 2, analyzable: true, tv: { tv: 'TVC:GOLD', oanda: 'OANDA:XAUUSD', auto: 'OANDA:XAUUSD' }, feed: 'TradingView OANDA' },
+  XAGUSD: { name: 'Bạc', short: 'XAG', digits: 3, analyzable: false, tv: { tv: 'TVC:SILVER', oanda: 'OANDA:XAGUSD', auto: 'OANDA:XAGUSD' }, feed: 'TradingView TVC' },
+  USOIL: { name: 'Dầu WTI', short: 'USOIL', digits: 2, analyzable: false, tv: { tv: 'TVC:USOIL', oanda: 'OANDA:WTICOUSD', auto: 'TVC:USOIL' }, feed: 'TradingView FX' },
+  BTCUSDT: { name: 'Bitcoin', short: 'BTC', digits: 2, analyzable: false, tv: { tv: 'BINANCE:BTCUSDT', oanda: 'BINANCE:BTCUSDT', auto: 'BINANCE:BTCUSDT' }, feed: 'Binance' },
+};
+const TF_LABEL = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': '1H', '4h': '4H', '1d': '1D' };
+const TV_INTERVAL = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
+const SOURCE_FEED = { tv: 'TradingView Live Feed', auto: 'Auto Feed', oanda: 'OANDA Feed' };
+const VIEWS = ['chart', 'signals', 'structure', 'calendar', 'news', 'assistant', 'realtime'];
+const VIEW_PATH = {
+  chart: '/home/chartrealtime',
+  signals: '/home/signals',
+  structure: '/home/structure',
+  calendar: '/home/calendar',
+  news: '/home/news',
+  assistant: '/home/assistant',
+  realtime: '/home/realtime',
+};
+const VIEW_TITLE = {
+  chart: 'Bản biểu đồ', signals: 'Bản tín hiệu', structure: 'Cấu trúc thị trường', calendar: 'Lịch kinh tế',
+  news: 'Radar tin tức', assistant: 'Trợ lý phân tích', realtime: 'Cửa sổ realtime',
+};
+const PREFS_KEY = 'xc_prefs_v1';
+const HISTORY_KEY = `xc_signal_history_v2:${getUser().email}`;
+const LEGACY_HISTORY_KEY = 'tx_signal_history';
+const COOLDOWN_KEY = `xc_cooldown_until:${getUser().email}`;
+const WELCOME_KEY = 'xc_welcome_hidden';
+const HISTORY_LIMIT = 50;
+const PRICE_REFRESH_MS = 2000;
+const STRUCTURE_REFRESH_MS = 60000;
+const PENDING_EXPIRE_MS = 24 * 60 * 60 * 1000;
+const TELEGRAM_URL = 'https://t.me/ryantranforex';
+const PIPE_STEP_MS = 650;
+const LADDER_CYCLE_MS = 10 * 60 * 1000; // một nhịp chuỗi lệnh: 10 phút chờ khớp L1
+const LADDER_LEGS = 3;
+
+// ---------- trạng thái ----------
+const prefs = loadPrefs();
+const state = {
+  view: 'chart',
+  price: null,
+  prevPrice: null,
+  ticker: null,
+  structure: null,
+  usage: null,
+  history: loadHistory(),
+  scanning: false,
+  card: { open: false, id: null, typer: null },
+  cooldownUntil: Number(localStorage.getItem(COOLDOWN_KEY) || 0),
+  calendar: null,
+  calFilter: 'all',
+  calScrolled: false,
+  news: null,
+  chatBusy: false,
+  charts: { main: '', rt: '' },
+};
+const user = getUser();
+const $ = (sel, root = document) => root.querySelector(sel);
+// Number(null) = 0 nên phải đổi giá trống thành NaN trước khi tính hay so sánh giá.
+const num = v => (v === null || v === undefined || v === '' ? NaN : Number(v));
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+// ---------- tiện ích ----------
+function loadPrefs() {
+  const defaults = { symbol: 'XAUUSD', tf: '1h', source: 'tv', mode: 'native', balance: 1000, risk: 1, ladder: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+    const merged = { ...defaults, ...saved };
+    if (!SYMBOLS[merged.symbol]) merged.symbol = defaults.symbol;
+    if (!TF_LABEL[merged.tf]) merged.tf = defaults.tf;
+    if (!SOURCE_FEED[merged.source]) merged.source = defaults.source;
+    if (!['native', 'hybrid'].includes(merged.mode)) merged.mode = defaults.mode;
+    return merged;
+  } catch {
+    return defaults;
+  }
+}
+function savePrefs() { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); }
+
+function getUser() {
+  try {
+    const u = JSON.parse(sessionStorage.getItem('tx_user') || '{}');
+    return { name: u.name || 'Trader', email: u.email || '', plan: u.plan || 'Free' };
+  } catch {
+    return { name: 'Trader', email: '', plan: 'Free' };
+  }
+}
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function fmt(value, digits) {
+  const n = num(value);
+  if (!Number.isFinite(n)) return '--';
+  const d = digits ?? (Math.abs(n) >= 1000 ? 2 : Math.abs(n) >= 10 ? 3 : 4);
+  return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+const fmtSym = (value, sym = prefs.symbol) => fmt(value, SYMBOLS[sym]?.digits);
+const timeVN = (date = new Date()) => new Date(date).toLocaleTimeString('vi-VN', { hour12: false, timeZone: 'Asia/Ho_Chi_Minh' });
+const dateTimeVN = date => {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return '--';
+  const p = n => String(n).padStart(2, '0');
+  const local = new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+  return `${p(local.getHours())}:${p(local.getMinutes())} ${p(local.getDate())}/${p(local.getMonth() + 1)}/${local.getFullYear()}`;
+};
+const dayKeyVN = date => new Date(date).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+function toast(message, isError = false) {
+  const el = $('#toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('err', isError);
+  el.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+function bindText(key, value) {
+  $$(`[data-bind-text="${key}"]`).forEach(el => { el.textContent = value; });
+}
+
+// ---------- điều hướng ----------
+function viewFromPath() {
+  const path = location.pathname.replace(/\/+$/, '');
+  return Object.keys(VIEW_PATH).find(v => VIEW_PATH[v] === path) || 'chart';
+}
+
+function setView(view, { push = true } = {}) {
+  if (!VIEWS.includes(view)) view = 'chart';
+  state.view = view;
+  $$('[data-view-panel]').forEach(p => p.classList.toggle('active', p.dataset.viewPanel === view));
+  $$('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  document.title = `${VIEW_TITLE[view]} · X Capital AI`;
+  if (push && location.pathname !== VIEW_PATH[view]) history.pushState({ view }, '', VIEW_PATH[view]);
+  closeSheets();
+  $('#content')?.scrollTo({ top: 0 });
+  onViewShown(view);
+}
+
+function onViewShown(view) {
+  if (view === 'chart') mountChart('main');
+  if (view === 'realtime') { mountChart('rt'); loadStructure(); }
+  if (view === 'signals') renderHistory();
+  if (view === 'structure') { loadStructure(); loadTimeframeStrip(); }
+  if (view === 'calendar') loadCalendar();
+  if (view === 'news') loadNews();
+  if (view === 'assistant') setTimeout(() => $('#chat-input')?.focus(), 50);
+}
+
+// ---------- điều khiển (mã, khung, nguồn, chế độ) ----------
+function syncControls() {
+  $$('[data-bind="symbol"]').forEach(s => { s.value = prefs.symbol; });
+  $$('[data-bind="tf"]').forEach(s => { s.value = prefs.tf; });
+  $$('[data-bind="source"]').forEach(s => { s.value = prefs.source; });
+  $$('[data-bind="mode"]').forEach(s => { s.value = prefs.mode; });
+  bindText('symtf', `${prefs.symbol} · ${TF_LABEL[prefs.tf]}`);
+  bindText('symbolName', `${prefs.symbol}`);
+  bindText('feed', SOURCE_FEED[prefs.source]);
+  $$('[data-action="scan"]').forEach(b => {
+    if (b.classList.contains('scan-btn')) b.textContent = `Quét phân tích ${prefs.symbol}`;
+    else if (b.closest('.page-head')) b.textContent = `Phân tích ${prefs.symbol}`;
+  });
+  $('#struct-title').textContent = `Trạng thái thị trường (${prefs.symbol})`;
+  updateScanButtons();
+}
+
+function onControlChange(key, value) {
+  if (prefs[key] === value) return;
+  prefs[key] = value;
+  savePrefs();
+  syncControls();
+  if (key === 'symbol') {
+    state.price = null;
+    state.prevPrice = null;
+    state.ticker = null;
+    state.structure = null;
+    state.news = null;
+    bindText('price', '--');
+    bindText('updated', 'Đang kết nối...');
+    refreshPrice();
+  }
+  if (key === 'symbol' || key === 'tf') {
+    state.structure = null;
+    loadStructure();
+    if (state.view === 'structure') loadTimeframeStrip();
+    if (state.view === 'news' && key === 'symbol') loadNews();
+  }
+  renderSignalCard();
+  if (key === 'symbol') closeResultCard();
+  state.charts.main = '';
+  state.charts.rt = '';
+  if (state.view === 'chart') mountChart('main');
+  if (state.view === 'realtime') mountChart('rt');
+}
+
+// ---------- biểu đồ TradingView ----------
+function chartConfigKey() { return `${prefs.symbol}|${prefs.tf}|${prefs.source}|${prefs.mode}`; }
+
+function mountChart(slot) {
+  const key = chartConfigKey();
+  if (state.charts[slot] === key) return;
+  const containerId = slot === 'main' ? 'tv-chart-main' : 'tv-chart-rt';
+  const loading = $(slot === 'main' ? '#tv-loading-main' : '#tv-loading-rt');
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  if (typeof window.TradingView === 'undefined') {
+    if (loading) { loading.textContent = 'Không tải được thư viện TradingView. Kiểm tra kết nối mạng rồi tải lại trang.'; loading.classList.remove('hidden'); }
+    return;
+  }
+  state.charts[slot] = key;
+  container.innerHTML = '';
+  loading?.classList.remove('hidden');
+  if (loading) loading.textContent = 'Đang tải biểu đồ TradingView...';
+
+  const symbol = SYMBOLS[prefs.symbol].tv[prefs.source];
+  const full = slot === 'rt' || prefs.mode === 'hybrid';
+  const dark = prefs.mode === 'hybrid';
+  const options = {
+    container_id: containerId,
+    width: '100%',
+    height: '100%',
+    symbol,
+    interval: TV_INTERVAL[prefs.tf] || '60',
+    timezone: 'Asia/Ho_Chi_Minh',
+    theme: dark ? 'dark' : 'light',
+    style: '1',
+    locale: 'vi_VN',
+    enable_publishing: false,
+    allow_symbol_change: false,
+    hide_top_toolbar: false,
+    hide_legend: false,
+    hide_side_toolbar: !full,
+    withdateranges: true,
+    save_image: true,
+    details: false,
+    calendar: false,
+    studies: full ? ['MAExp@tv-basicstudies'] : [],
+  };
+  if (dark) Object.assign(options, { backgroundColor: '#0a0a0a', gridColor: 'rgba(38,50,68,0.35)', toolbar_bg: '#0a0a0a' });
+
+  // Ẩn lớp "đang tải" khi iframe của TradingView đã sẵn sàng.
+  const observer = new MutationObserver(() => {
+    const frame = container.querySelector('iframe');
+    if (!frame) return;
+    observer.disconnect();
+    frame.addEventListener('load', () => loading?.classList.add('hidden'), { once: true });
+    setTimeout(() => loading?.classList.add('hidden'), 4000);
+  });
+  observer.observe(container, { childList: true, subtree: true });
+
+  try {
+    // eslint-disable-next-line no-new
+    new window.TradingView.widget(options);
+  } catch (err) {
+    observer.disconnect();
+    state.charts[slot] = '';
+    if (loading) loading.textContent = 'Không khởi tạo được biểu đồ. Thử tải lại trang.';
+  }
+}
+
+// ---------- giá realtime ----------
+async function refreshPrice() {
+  const sym = prefs.symbol;
+  try {
+    const t = await getJson(`/api/market/ticker24h?symbol=${encodeURIComponent(sym)}`);
+    if (sym !== prefs.symbol) return;
+    state.ticker = t;
+    state.prevPrice = state.price;
+    state.price = Number(t.price);
+    const priceText = fmtSym(state.price);
+    bindText('price', priceText);
+    $$('[data-bind-text="price"]').forEach(el => {
+      el.classList.remove('up', 'down');
+      if (state.prevPrice !== null && state.price !== state.prevPrice) el.classList.add(state.price > state.prevPrice ? 'up' : 'down');
+    });
+    bindText('updated', `${SYMBOLS[sym].feed} · ${timeVN()}`);
+    $('#stream-dot')?.classList.remove('off');
+    renderTickerSide();
+    trackHistory(sym, state.price);
+    updateResultCard();
+  } catch (err) {
+    bindText('updated', 'Mất kết nối dữ liệu · thử lại...');
+    $('#stream-dot')?.classList.add('off');
+  }
+}
+
+function renderTickerSide() {
+  const t = state.ticker;
+  if (!t) return;
+  const change = Number(t.change);
+  const ch = $('#rt-change');
+  if (ch) {
+    ch.textContent = Number.isFinite(change) ? `${change >= 0 ? '+' : ''}${change.toFixed(2)}% (24h)` : '--';
+    ch.className = `rt-change ${change >= 0 ? 'up' : 'down'}`;
+  }
+  $('#rt-open').textContent = fmtSym(t.open);
+  $('#rt-high').textContent = fmtSym(t.high);
+  $('#rt-low').textContent = fmtSym(t.low);
+  $('#rt-range').textContent = Number.isFinite(t.high - t.low) ? fmtSym(t.high - t.low) : '--';
+}
+
+// ---------- cấu trúc thị trường ----------
+async function loadStructure(force = false) {
+  const sym = prefs.symbol;
+  const tf = prefs.tf;
+  if (!force && state.structure && state.structure.symbol === sym && state.structure.interval === tf
+      && Date.now() - state.structure.loadedAt < STRUCTURE_REFRESH_MS) {
+    renderStructure();
+    return;
+  }
+  try {
+    const data = await getJson(`/api/market/structure?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(tf)}`);
+    if (sym !== prefs.symbol || tf !== prefs.tf) return;
+    state.structure = { ...data, loadedAt: Date.now() };
+  } catch (err) {
+    state.structure = null;
+    $('#st-notes').innerHTML = `<li>Không lấy được dữ liệu cấu trúc: ${esc(err.message)}</li>`;
+  }
+  renderStructure();
+  renderSignalCard();
+}
+
+const trendClass = t => (t === 'Uptrend' ? 'up' : t === 'Downtrend' ? 'down' : 'flat');
+
+function renderStructure() {
+  const s = state.structure;
+  if (!s) return;
+  const trendEl = $('#st-trend');
+  trendEl.textContent = s.trend;
+  trendEl.className = `struct-val ${trendClass(s.trend)}`;
+  $('#st-trend-sub').textContent = `${s.trendAtr >= 0 ? '+' : ''}${s.trendAtr} ATR so với EMA50 · ADX ${s.adx}`;
+  $('#st-vol').textContent = s.volatility;
+  $('#st-vol-sub').textContent = s.volRatio !== null ? `${s.volRatio} lần mức kỳ vọng` : 'Không đủ dữ liệu';
+  $('#st-volume').textContent = s.volumeLabel;
+  $('#st-volume-sub').textContent = s.volumeRatio !== null ? `${s.volumeRatio} lần trung bình (nến đang chạy)` : 'Nguồn không có volume';
+  $('#st-opp').textContent = `${s.opportunity}/100`;
+  $('#st-opp-bar').style.width = `${s.opportunity}%`;
+  $('#struct-label').textContent = s.opportunityLabel;
+  $('#st-notes').innerHTML = s.notes.map(n => `<li>${esc(n)}</li>`).join('');
+  $('#st-source').textContent = `Nguồn: TradingView scanner (${s.source}). Volume của CFD là tick volume, không phải khối lượng giao dịch thật. Cập nhật: ${dateTimeVN(s.updatedAt)} (UTC+7).`;
+
+  // thẻ bên cửa sổ realtime
+  const rt = $('#rt-trend');
+  rt.textContent = s.trend;
+  rt.className = `struct-val ${trendClass(s.trend)}`;
+  $('#rt-opp-bar').style.width = `${s.opportunity}%`;
+  $('#rt-opp').textContent = `${s.opportunity}/100`;
+  $('#rt-adx').textContent = Number.isFinite(s.adx) ? s.adx : '--';
+  $('#rt-rsi').textContent = Number.isFinite(s.rsi) ? s.rsi : '--';
+  $('#rt-vol').textContent = s.volatility;
+}
+
+async function loadTimeframeStrip() {
+  const strip = $('#tf-strip');
+  if (!strip) return;
+  const sym = prefs.symbol;
+  const tfs = ['5m', '15m', '1h', '4h'];
+  strip.innerHTML = tfs.map(tf => `<div class="card tf-cell"><div class="k">${TF_LABEL[tf]}</div><div class="tf-trend" style="color:var(--muted)">...</div></div>`).join('');
+  const results = await Promise.allSettled(tfs.map(tf => getJson(`/api/market/structure?symbol=${sym}&interval=${tf}`)));
+  if (sym !== prefs.symbol) return;
+  strip.innerHTML = results.map((r, i) => {
+    if (r.status !== 'fulfilled') return `<div class="card tf-cell"><div class="k">${TF_LABEL[tfs[i]]}</div><div class="tf-trend" style="color:var(--muted)">--</div></div>`;
+    const s = r.value;
+    return `<div class="card tf-cell"><div class="k">${TF_LABEL[tfs[i]]} · ${s.opportunity}/100</div><div class="tf-trend ${trendClass(s.trend)}">${esc(s.trend)}</div><div class="struct-sub">RSI ${s.rsi} · ADX ${s.adx}</div></div>`;
+  }).join('');
+}
+
+// ---------- tín hiệu ----------
+function loadHistory() {
+  try {
+    let items = JSON.parse(localStorage.getItem(HISTORY_KEY) || 'null');
+    if (!Array.isArray(items)) {
+      // Lịch sử bản cũ không gắn tài khoản: chuyển một lần cho người đăng nhập đầu tiên rồi xoá.
+      const legacy = JSON.parse(localStorage.getItem(LEGACY_HISTORY_KEY) || '[]');
+      localStorage.removeItem(LEGACY_HISTORY_KEY);
+      items = Array.isArray(legacy) ? legacy.map(normalizeSignal) : [];
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
+    }
+    return items.filter(i => i && i.id);
+  } catch {
+    return [];
+  }
+}
+function saveHistory() {
+  state.history = state.history.slice(0, HISTORY_LIMIT);
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(state.history));
+}
+
+function normalizeSignal(raw) {
+  const direction = raw.direction || 'WAIT';
+  return {
+    ...raw,
+    id: raw.id || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    createdAt: raw.createdAt || new Date().toISOString(),
+    symbol: raw.symbol || prefs.symbol,
+    timeframe: raw.timeframe || prefs.tf,
+    direction,
+    status: raw.status || (direction === 'WAIT' ? 'wait' : /LIMIT|STOP/.test(raw.orderType || '') ? 'pending' : 'running'),
+  };
+}
+
+function calculateRiskPlan(signal) {
+  const balance = Number(prefs.balance) || 0;
+  const riskPercent = Number(prefs.risk) || 0;
+  const entry = num(signal.entry);
+  const stopLoss = num(signal.stopLoss);
+  const takeProfit1 = num(signal.takeProfit1);
+  if (signal.direction === 'WAIT' || !balance || !riskPercent || !Number.isFinite(entry) || !Number.isFinite(stopLoss)) return null;
+  const riskAmount = balance * riskPercent / 100;
+  const stopDistance = Math.abs(entry - stopLoss);
+  if (!stopDistance) return null;
+  const rewardDistance = Number.isFinite(takeProfit1) ? Math.abs(takeProfit1 - entry) : 0;
+  const rr = rewardDistance ? rewardDistance / stopDistance : 0;
+  return { balance, riskPercent, riskAmount, stopDistance, positionSize: riskAmount / stopDistance, rr, rewardAmount1: riskAmount * rr };
+}
+
+const rrOf = s => {
+  const e = num(s.entry); const sl = num(s.stopLoss); const tp = num(s.takeProfit1);
+  if (![e, sl, tp].every(Number.isFinite) || e === sl) return null;
+  return Math.abs(tp - e) / Math.abs(e - sl);
+};
+const gradeOf = s => {
+  if (s.direction === 'WAIT' || s.engine === 'v2') return '--';
+  const c = Number(s.confidence) || 0;
+  return c >= 80 ? 'A' : c >= 70 ? 'B' : c >= 55 ? 'C' : 'D';
+};
+// v2: hiển thị tỉ lệ thắng lịch sử thay cho điểm chất lượng (điểm cũ không phản ánh xác suất thắng)
+function qualityHtml(s) {
+  if (s.engine === 'v2') return `<div class="k">Thắng lịch sử</div><div class="quality-num">${s.backtest?.winRate ?? '--'}<small>%</small></div><div class="quality-grade">${s.backtest?.period || ''}</div>`;
+  return `<div class="k">Trade<br>Quality</div><div class="quality-num">${Number(s.confidence) || 0}<small>/100</small></div><div class="quality-grade">Grade ${gradeOf(s)}</div>`;
+}
+
+const STATUS = {
+  pending: ['Chờ khớp', 'live'],
+  running: ['Đang chạy', 'live'],
+  tp1: ['Chạm TP1', 'win'],
+  tp2: ['Chạm TP2', 'win'],
+  tp3: ['Chạm TP3', 'win'],
+  sl: ['Chạm SL', 'loss'],
+  expired: ['Hết hạn', 'muted'],
+  wait: ['Đứng ngoài', 'wait'],
+};
+
+// Theo dõi trạng thái lệnh theo giá realtime (chỉ chạy khi trang đang mở).
+function trackHistory(sym, price) {
+  if (!Number.isFinite(price)) return;
+  let changed = false;
+  state.history.forEach(item => {
+    if (item.symbol !== sym || ['wait', 'sl', 'tp3', 'expired'].includes(item.status)) return;
+    const buy = item.direction === 'BUY';
+    const entry = num(item.entry);
+    const sl = num(item.stopLoss);
+    const tps = [item.takeProfit1, item.takeProfit2, item.takeProfit3].map(num);
+    if (item.ladder) {
+      if (trackLadder(item, price)) changed = true;
+      if (item.status === 'pending') return;
+    }
+    if (item.status === 'pending') {
+      const isLimit = /LIMIT/.test(item.orderType || '');
+      const filled = buy ? (isLimit ? price <= entry : price >= entry) : (isLimit ? price >= entry : price <= entry);
+      if (filled) { item.status = 'running'; item.filledAt = new Date().toISOString(); changed = true; }
+      else if (Date.now() - new Date(item.createdAt).getTime() > PENDING_EXPIRE_MS) { item.status = 'expired'; changed = true; }
+      return;
+    }
+    const hitSl = Number.isFinite(sl) && (buy ? price <= sl : price >= sl);
+    if (hitSl && item.status === 'running') { item.status = 'sl'; item.closedAt = new Date().toISOString(); changed = true; return; }
+    for (let i = 2; i >= 0; i -= 1) {
+      const tp = tps[i];
+      if (!Number.isFinite(tp)) continue;
+      const hit = buy ? price >= tp : price <= tp;
+      const rank = { running: -1, tp1: 0, tp2: 1, tp3: 2 }[item.status] ?? -1;
+      if (hit && i > rank) { item.status = `tp${i + 1}`; changed = true; break; }
+    }
+  });
+  if (changed) {
+    saveHistory();
+    renderHistory();
+    renderSignalCard();
+  }
+}
+
+// ---------- chuỗi lệnh (L1/L2/L3) ----------
+// Hướng, Entry, SL, TP lấy nguyên từ thuật toán. Chỉ chia entry thành 3 tầng theo hướng bất lợi,
+// khoảng cách mỗi tầng = |Entry - SL| / 5.5 (vẫn nằm trước SL), volume chia đều sao cho
+// tổng lỗ khi chạm SL với đủ 3 lệnh = số tiền risk đã nhập.
+function buildLadder(s) {
+  if (s.direction === 'WAIT' || s.engine === 'v2') return null;
+  const entry = num(s.entry);
+  const sl = num(s.stopLoss);
+  if (!Number.isFinite(entry) || !Number.isFinite(sl) || entry === sl) return null;
+  const digits = SYMBOLS[s.symbol]?.digits ?? 2;
+  const round = v => Math.round(v * 10 ** digits) / 10 ** digits;
+  const step = round(Math.abs(entry - sl) / 5.5);
+  if (!step) return null;
+  const adverse = s.direction === 'SELL' ? 1 : -1;
+  const legs = Array.from({ length: LADDER_LEGS }, (_, i) => ({ price: round(entry + adverse * step * i), filled: false, filledAt: null }));
+  const lossPerUnit = legs.reduce((sum, leg) => sum + Math.abs(leg.price - sl), 0);
+  const riskAmount = s.riskPlan?.riskAmount || 0;
+  const size = riskAmount && lossPerUnit ? riskAmount / lossPerUnit : null;
+  const avgEntry = legs.reduce((sum, leg) => sum + leg.price, 0) / legs.length;
+  const today = dayKeyVN(new Date());
+  const cycle = state.history.filter(h => h.ladder && h.symbol === s.symbol && dayKeyVN(h.createdAt) === today).length + 1;
+  return {
+    legs,
+    step,
+    size,
+    riskAmount,
+    avgEntry: round(avgEntry),
+    cycle,
+    expiresAt: new Date(new Date(s.createdAt).getTime() + LADDER_CYCLE_MS).toISOString(),
+  };
+}
+
+function trackLadder(item, price) {
+  const sell = item.direction === 'SELL';
+  let changed = false;
+  item.ladder.legs.forEach(leg => {
+    if (leg.filled || !['pending', 'running'].includes(item.status)) return;
+    if (sell ? price >= leg.price : price <= leg.price) {
+      leg.filled = true;
+      leg.filledAt = new Date().toISOString();
+      changed = true;
+    }
+  });
+  if (item.status === 'pending') {
+    if (item.ladder.legs.some(leg => leg.filled)) {
+      item.status = 'running';
+      item.filledAt = new Date().toISOString();
+      changed = true;
+    } else if (Date.now() > new Date(item.ladder.expiresAt).getTime()) {
+      item.status = 'expired';
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// Hợp đồng chuẩn phổ biến; mỗi sàn có thể khác nên luôn ghi chú để người dùng kiểm tra lại.
+const CONTRACT = { XAUUSD: { size: 100, unit: 'oz' }, XAGUSD: { size: 5000, unit: 'oz' }, USOIL: { size: 1000, unit: 'thùng' }, BTCUSDT: { size: 1, unit: 'BTC' } };
+function sizeText(sym, units) {
+  const n = Number(units);
+  if (!Number.isFinite(n) || n <= 0) return '--';
+  const c = CONTRACT[sym];
+  if (!c) return `${n.toFixed(4)} đơn vị`;
+  const lots = n / c.size;
+  return c.size === 1
+    ? `${n.toFixed(4)} ${c.unit}`
+    : `${n.toFixed(2)} ${c.unit} ≈ ${lots.toFixed(lots < 0.1 ? 3 : 2)} lot (1 lot = ${c.size.toLocaleString('en-US')} ${c.unit})`;
+}
+
+const ladderFilled = s => (s.ladder ? s.ladder.legs.filter(leg => leg.filled).length : 0);
+
+function latestSignal(sym = prefs.symbol) {
+  return state.history.find(item => item.symbol === sym) || null;
+}
+
+function renderSignalCard() {
+  const s = latestSignal();
+  const st = state.structure && state.structure.symbol === prefs.symbol ? state.structure : null;
+  const action = $('#sig-action');
+  $('#sig-meta').textContent = `${prefs.symbol} · ${TF_LABEL[s?.timeframe] || TF_LABEL[prefs.tf]}`;
+  $('#sig-opp').textContent = st ? `${st.opportunity}` : '--';
+
+  if (!s) {
+    $('#sig-badge').textContent = `Chưa phân tích - ${prefs.tf}`;
+    action.textContent = 'Chưa phân tích';
+    action.className = 'sig-action';
+    $('#sig-quality').innerHTML = '0<small>/100</small>';
+    $('#sig-grade').textContent = '--';
+    ['#sig-rr', '#sig-entry', '#sig-sl', '#sig-tp'].forEach(id => { $(id).textContent = '--'; });
+    ['#sig-order', '#sig-sl-sub', '#sig-tp-sub'].forEach(id => { $(id).innerHTML = '&nbsp;'; });
+    $('#sig-regime').textContent = st
+      ? `${st.trend} · Volatility ${st.volatility} · ${st.opportunityLabel}. Sẵn sàng phân tích theo giá thị trường.`
+      : 'Sẵn sàng phân tích theo giá thị trường';
+    return;
+  }
+
+  const dir = s.direction;
+  const [statusText] = STATUS[s.status] || ['--'];
+  $('#sig-badge').textContent = `${statusText} · ${timeVN(s.createdAt).slice(0, 5)}`;
+  action.textContent = dir === 'WAIT' ? 'WAIT' : (s.orderType || dir);
+  action.className = `sig-action ${dir === 'BUY' ? 'buy' : dir === 'SELL' ? 'sell' : ''} ${String(action.textContent).length > 8 ? 'small' : ''}`;
+  if (s.engine === 'v2') {
+    $('#sig-quality').innerHTML = `${s.backtest?.winRate ?? '--'}<small>%</small>`;
+    $('#sig-grade').textContent = `thắng lịch sử ${s.backtest?.period || ''}`;
+  } else {
+    $('#sig-quality').innerHTML = `${Number(s.confidence) || 0}<small>/100</small>`;
+    $('#sig-grade').textContent = `Grade ${gradeOf(s)}`;
+  }
+  const rr = rrOf(s);
+  $('#sig-rr').textContent = rr ? `1:${rr.toFixed(2)}` : '--';
+  $('#sig-entry').textContent = fmtSym(s.entry, s.symbol);
+  $('#sig-order').textContent = dir === 'WAIT' ? 'Không vào lệnh'
+    : s.ladder ? `Chuỗi ${LADDER_LEGS} lệnh · đã khớp ${ladderFilled(s)}/${LADDER_LEGS}` : (s.orderType || dir);
+  $('#sig-sl').textContent = fmtSym(s.stopLoss, s.symbol);
+  $('#sig-sl-sub').textContent = s.riskPlan ? `-$${s.riskPlan.riskAmount.toFixed(2)}` : ' ';
+  $('#sig-tp').textContent = fmtSym(s.takeProfit1, s.symbol);
+  $('#sig-tp-sub').textContent = Number.isFinite(num(s.takeProfit2)) ? `TP2 ${fmtSym(s.takeProfit2, s.symbol)}` : ' ';
+  $('#sig-regime').textContent = s.mtf?.reason || s.structure || s.conclusion || '--';
+}
+
+function renderHistory() {
+  const body = $('#history-body');
+  if (!body) return;
+  $('#history-count').textContent = `${state.history.length} tín hiệu · ${timeVN()}`;
+  if (!state.history.length) {
+    body.innerHTML = '<tr class="empty"><td colspan="10">Chưa có tín hiệu. Bấm “Phân tích” để tạo tín hiệu đầu tiên.</td></tr>';
+    return;
+  }
+  body.innerHTML = state.history.map(s => {
+    const dir = (s.direction || 'WAIT').toLowerCase();
+    const [statusText, statusCls] = STATUS[s.status] || ['--', 'muted'];
+    const rr = rrOf(s);
+    return `<tr data-id="${esc(s.id)}">
+      <td>${esc(dateTimeVN(s.createdAt))}</td>
+      <td>${esc(s.symbol)} · ${esc(TF_LABEL[s.timeframe] || s.timeframe)} <span class="tag ${dir}">${esc(s.direction === 'WAIT' ? 'WAIT' : (s.orderType || s.direction))}</span>${s.ladder ? ` <span class="tag live">Chuỗi ${ladderFilled(s)}/${LADDER_LEGS}</span>` : ''}</td>
+      <td>${s.direction === 'WAIT' ? '--' : fmtSym(s.entry, s.symbol)}</td>
+      <td>${fmtSym(s.stopLoss, s.symbol)}</td>
+      <td>${fmtSym(s.takeProfit1, s.symbol)}</td>
+      <td>${rr ? `1:${rr.toFixed(2)}` : '--'}</td>
+      <td>${s.riskPlan ? `$${Number(s.riskPlan.riskAmount).toFixed(2)}` : '--'}</td>
+      <td>${Number(s.confidence) || 0}</td>
+      <td>${gradeOf(s)}</td>
+      <td><span class="tag ${statusCls}">${statusText}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function showResult(id) {
+  const s = id ? state.history.find(item => item.id === id) : latestSignal() || state.history[0];
+  if (!s) { toast('Chưa có kết quả. Hãy chạy phân tích trước.'); return; }
+  const dirCls = s.direction === 'BUY' ? 'buy' : s.direction === 'SELL' ? 'sell' : '';
+  const rr = rrOf(s);
+  const rp = s.riskPlan;
+  const [statusText, statusCls] = STATUS[s.status] || ['--', 'muted'];
+  $('#result-title').textContent = `Kết quả phân tích · ${s.symbol} · ${TF_LABEL[s.timeframe] || s.timeframe}`;
+  $('#result-body').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div><div class="k">${esc(dateTimeVN(s.createdAt))}</div><div class="sig-action ${dirCls}" style="font-family:var(--mono)">${esc(s.direction === 'WAIT' ? 'WAIT' : (s.orderType || s.direction))}</div></div>
+      <div style="text-align:right;font-family:var(--mono)">${qualityHtml(s)}<span class="tag ${statusCls}">${statusText}</span></div>
+    </div>
+    ${s.direction === 'WAIT' ? '' : `
+    <div class="detail-grid">
+      <div class="level"><div class="k">Entry</div><div class="level-val">${fmtSym(s.entry, s.symbol)}</div></div>
+      <div class="level sl"><div class="k">Stop loss</div><div class="level-val">${fmtSym(s.stopLoss, s.symbol)}</div></div>
+      <div class="level"><div class="k">R:R</div><div class="level-val">${rr ? `1:${rr.toFixed(2)}` : '--'}</div></div>
+      <div class="level tp"><div class="k">TP1</div><div class="level-val">${fmtSym(s.takeProfit1, s.symbol)}</div></div>
+      <div class="level tp"><div class="k">TP2</div><div class="level-val">${fmtSym(s.takeProfit2, s.symbol)}</div></div>
+      <div class="level tp"><div class="k">TP3</div><div class="level-val">${fmtSym(s.takeProfit3, s.symbol)}</div></div>
+    </div>`}
+    ${rp ? `<div class="callout mono" style="font-size:11px;flex-wrap:wrap;gap:14px"><span>Vốn $${rp.balance}</span><span>Risk ${rp.riskPercent}% = $${rp.riskAmount.toFixed(2)}</span><span>Khối lượng ≈ ${rp.positionSize.toFixed(rp.positionSize < 1 ? 4 : 2)} đơn vị</span><span>Lãi TP1 ≈ $${rp.rewardAmount1.toFixed(2)}</span></div>` : ''}
+    ${s.mtf?.reason ? `<div class="k" style="margin-top:12px">Đa khung (MTF)</div><div class="detail-text">${esc(s.mtf.reason)}</div>` : ''}
+    ${s.conclusion ? `<div class="k" style="margin-top:12px">Nhận định AI</div><div class="detail-text">${esc(s.conclusion)}</div>` : ''}
+    ${s.liquidity ? `<div class="k" style="margin-top:12px">Thanh khoản</div><div class="detail-text">${esc(s.liquidity)}</div>` : ''}
+    <div class="hint" style="margin-top:12px">Tín hiệu chỉ mang tính tham khảo, không phải lời khuyên đầu tư. Trạng thái TP/SL được theo dõi khi trang đang mở.</div>`;
+  openModal('result-modal');
+}
+
+// ---------- thẻ kết quả trên trang Bản tín hiệu ----------
+function openResultCard(id, { type = false } = {}) {
+  const s = id ? state.history.find(item => item.id === id) : latestSignal();
+  if (!s) { toast('Chưa có kết quả cho mã này. Hãy chạy phân tích trước.'); return; }
+  clearInterval(state.card.typer);
+  state.card = { open: true, id: s.id, typer: null };
+  const wait = s.direction === 'WAIT';
+  const dirCls = s.direction === 'BUY' ? 'buy' : s.direction === 'SELL' ? 'sell' : 'wait';
+  const rr = rrOf(s);
+  const rp = s.riskPlan;
+  const reason = s.conclusion || s.entryReason || s.structure || '';
+  const price = v => fmtSym(v, s.symbol);
+  const box = $('#result-card');
+  box.innerHTML = `
+    <div class="rc-brand"><b>X CAPITAL AI</b><span>TRADE INTELLIGENCE ENGINE</span></div>
+    <div class="rc-top">
+      <div>
+        <div class="rc-sym">${esc(s.symbol)} · ${esc(TF_LABEL[s.timeframe] || s.timeframe)} · <span class="chip">${esc(wait ? 'Đứng ngoài' : s.ladder ? 'Chuỗi lệnh' : s.orderType || s.direction)}</span></div>
+        <div class="rc-dir ${dirCls}">${wait ? 'Wait' : s.direction === 'BUY' ? 'Buy' : 'Sell'}</div>
+        <div class="rc-status ${dirCls}" id="rc-status"></div>
+      </div>
+      <div class="quality">${qualityHtml(s)}</div>
+    </div>
+    <div class="rc-lines">
+      ${s.ladder ? `<div>Hướng chuỗi: ${esc(s.direction)} · Nhịp #${s.ladder.cycle}</div>` : ''}
+      <div>${esc(s.mtf?.reason || 'Tín hiệu mới theo thuật toán đa khung.')}</div>
+      <div id="rc-timer"></div>
+    </div>
+    ${wait ? '' : `
+    ${s.ladder ? ladderBox(s, price) : `<div class="rc-box">
+      <div class="k">Entry</div>
+      <div class="rc-val">${price(s.entry)}</div>
+      <div class="rc-sub">${esc(s.orderType || s.direction)} · lấy lúc ${timeVN(s.createdAt)}</div>
+    </div>`}
+    <div class="rc-box"><div class="k">Stop loss</div><div class="rc-val down">${price(s.stopLoss)}</div></div>
+    <div class="rc-box">
+      <div class="k">Take profit</div>
+      <div class="rc-val">${price(s.takeProfit1)}</div>
+      <div class="rc-split"><div><div class="k">TP2 · mở rộng</div><div class="rc-val small">${price(s.takeProfit2)}</div></div><div><div class="k">TP3 · mở rộng</div><div class="rc-val small">${price(s.takeProfit3)}</div></div></div>
+    </div>
+    <div class="rc-box">
+      <div class="k">R:R</div>
+      <div class="rc-val">${rr ? `1 : ${rr.toFixed(2)}` : '--'}</div>
+      ${s.ladder ? `<div class="rc-sub">R:R tính theo L1. Nếu khớp đủ ${LADDER_LEGS} lệnh (giá TB ${price(s.ladder.avgEntry)}): ${ladderRr(s)}</div>` : ''}
+      <div class="rc-sub">${s.ladder ? 'Tổng risk của chuỗi = số tiền risk bên dưới (khi đủ 3 lệnh cùng chạm SL).<br>' : ''}${rp ? `Risk $${rp.riskAmount.toFixed(2)}${s.ladder ? ' cho cả chuỗi' : ` · khối lượng ${sizeText(s.symbol, rp.positionSize)} · lãi TP1 ≈ $${rp.rewardAmount1.toFixed(2)}`}` : 'Tính theo TP1'}</div>
+    </div>`}
+    <div class="rc-live" id="rc-live"></div>
+    <div class="rc-box">
+      <div class="rc-reason-head"><span class="k">Lý do thiết lập</span><span class="rc-sub">${esc(s.source || SYMBOLS[s.symbol]?.feed || '')}</span></div>
+      <div class="rc-reason" id="rc-reason"></div>
+      <div class="rc-sub">Tín hiệu chỉ mang tính tham khảo, không phải khuyến nghị đầu tư. Giá đối chiếu lấy từ nguồn dữ liệu (cập nhật mỗi 2 giây), có thể khác giá, spread và phí trên sàn của bạn; trạng thái khớp/TP/SL chỉ là mô phỏng khi trang đang mở, không phải lệnh thật. Lot tính theo hợp đồng chuẩn, hãy kiểm tra lại với sàn trước khi đặt lệnh.</div>
+    </div>
+    <button class="btn rc-again" data-action="scan" type="button">Phân tích lại ${esc(s.symbol)}</button>`;
+  box.classList.remove('hidden');
+  $('#pipeline').classList.add('hidden');
+  $('#btn-result').textContent = 'Làm mới';
+
+  const target = $('#rc-reason');
+  if (type && reason) {
+    let i = 0;
+    target.classList.add('typing-caret');
+    state.card.typer = setInterval(() => {
+      i += 4;
+      target.textContent = reason.slice(0, i);
+      if (i >= reason.length) { clearInterval(state.card.typer); target.classList.remove('typing-caret'); }
+    }, 30);
+  } else {
+    target.textContent = reason;
+  }
+  updateResultCard();
+  updateScanButtons();
+}
+
+function ladderRr(s) {
+  const avg = Number(s.ladder.avgEntry);
+  const sl = Number(s.stopLoss);
+  const tp = Number(s.takeProfit1);
+  if (![avg, sl, tp].every(Number.isFinite) || avg === sl) return '--';
+  const reward = s.direction === 'SELL' ? avg - tp : tp - avg;
+  return reward > 0 ? `1 : ${(reward / Math.abs(avg - sl)).toFixed(2)}` : 'TP1 không còn lợi nhuận so với giá TB';
+}
+
+function ladderBox(s, price) {
+  const L = s.ladder;
+  const prices = L.legs.map(leg => leg.price);
+  const unit = L.size ? `${sizeText(s.symbol, L.size)} mỗi lệnh` : 'nhập vốn & risk để tính volume';
+  return `<div class="rc-box">
+      <div class="rc-reason-head"><span class="k">Entry</span><span class="rc-sub" id="rc-ladder-fill"></span></div>
+      <div class="rc-val">${price(Math.min(...prices))} - ${price(Math.max(...prices))}</div>
+      <div class="rc-legs">${L.legs.map((leg, i) => `<div class="rc-leg" id="rc-leg-${i}"><span>[ L${i + 1} ]</span><b>${price(leg.price)}</b></div>`).join('')}</div>
+      <div class="rc-sub">Chia đều volume: ${unit} · mỗi tầng cách ${price(L.step)} giá<br>L1 lấy lúc ${timeVN(s.createdAt)} · ${esc(SYMBOLS[s.symbol]?.feed || '')}</div>
+    </div>`;
+}
+
+function closeResultCard() {
+  clearInterval(state.card.typer);
+  state.card = { open: false, id: null, typer: null };
+  $('#result-card')?.classList.add('hidden');
+  $('#pipeline')?.classList.remove('hidden');
+  const btn = $('#btn-result');
+  if (btn) btn.textContent = 'Xem kết quả';
+}
+
+function toggleResultCard() {
+  if (state.card.open) { closeResultCard(); setPipe(0, 'reset'); return; }
+  openResultCard();
+}
+
+// Cập nhật phần thay đổi theo thời gian: trạng thái, đếm ngược, giá đối chiếu.
+function updateResultCard() {
+  if (!state.card.open) return;
+  const s = state.history.find(item => item.id === state.card.id);
+  if (!s) return;
+  $('#rc-status').textContent = `● ${(STATUS[s.status] || ['--'])[0].toUpperCase()}`;
+  const created = new Date(s.createdAt).getTime();
+  if (s.ladder) {
+    s.ladder.legs.forEach((leg, i) => $(`#rc-leg-${i}`)?.classList.toggle('filled', leg.filled));
+    const fillEl = $('#rc-ladder-fill');
+    if (fillEl) fillEl.textContent = `Đã khớp ${ladderFilled(s)}/${LADDER_LEGS}`;
+  }
+  $('#rc-timer').textContent = s.engine === 'v2' && s.validUntil && s.direction !== 'WAIT'
+    ? (Date.now() < s.validUntil ? `Tín hiệu còn hiệu lực tới ${dateTimeVN(s.validUntil)}; sau đó không vào đuổi.` : `Tín hiệu đã hết hiệu lực lúc ${dateTimeVN(s.validUntil)}. Không vào lệnh mới.`)
+    : s.status === 'pending' && s.ladder
+    ? `Thời gian còn lại của nhịp: ${fmtDuration(Math.max(0, Math.ceil((new Date(s.ladder.expiresAt).getTime() - Date.now()) / 1000)))}`
+    : s.status === 'expired' && s.ladder ? 'Nhịp đã hết 10 phút mà chưa khớp L1 — bấm “Phân tích lại” để mở nhịp mới.'
+    : s.status === 'pending'
+    ? `Thời gian chờ khớp còn lại: ${fmtDuration(Math.max(0, Math.ceil((created + PENDING_EXPIRE_MS - Date.now()) / 1000)))}`
+    : `Tạo lúc ${dateTimeVN(s.createdAt)}`;
+  const live = $('#rc-live');
+  if (s.symbol !== prefs.symbol || state.price === null) { live.textContent = 'Đang chờ giá đối chiếu...'; return; }
+  const diff = state.price - Number(s.entry);
+  const diffText = s.direction === 'WAIT' || !Number.isFinite(diff) ? '' : ` · Chênh so với entry: ${diff >= 0 ? '+' : ''}${diff.toFixed(2)} giá`;
+  live.innerHTML = `Giá đối chiếu hiện tại: <b>${fmtSym(state.price, s.symbol)}</b> · ${timeVN()} · ${esc(SYMBOLS[s.symbol].feed)}${diffText}<br><span class="rc-sub">Giá cập nhật mỗi 2 giây. Các mức Entry/SL/TP giữ cố định; trạng thái TP/SL được theo dõi khi trang đang mở.</span>`;
+}
+
+// ---------- quét phân tích ----------
+function cooldownLeft() { return Math.max(0, Math.ceil((state.cooldownUntil - Date.now()) / 1000)); }
+
+function fmtDuration(sec) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h) return `${h} giờ ${m} phút`;
+  if (m) return `${m} phút ${s}s`;
+  return `${s}s`;
+}
+
+function updateScanButtons() {
+  const left = cooldownLeft();
+  const supported = SYMBOLS[prefs.symbol].analyzable;
+  $$('[data-action="scan"]').forEach(btn => {
+    btn.disabled = state.scanning || left > 0 || !supported;
+    if (btn.classList.contains('scan-btn')) {
+      btn.textContent = state.scanning ? 'Đang phân tích...' : left > 0 ? `Chờ ${fmtDuration(left)} để quét tiếp` : `Quét phân tích ${prefs.symbol}`;
+    }
+  });
+  const note = !supported
+    ? `AI Signal hiện chỉ phát tín hiệu cho XAUUSD (đã backtest). ${prefs.symbol} chỉ xem chart & cấu trúc.`
+    : left > 0 ? 'Đang trong thời gian chờ giữa hai lần phân tích.'
+      : prefs.tf === '30m' ? 'Thuật toán chưa có khung M30, kết quả sẽ tính theo 1H.' : '';
+  bindText('scanNote', note);
+}
+
+function setPipe(step, mode) {
+  $$('#pipe-steps .pipe-step').forEach(el => {
+    const i = Number(el.dataset.step);
+    el.classList.remove('run', 'done', 'fail');
+    const stateEl = $('.pipe-state', el);
+    if (mode === 'reset') { stateEl.textContent = ''; return; }
+    if (i < step || mode === 'done') { el.classList.add('done'); stateEl.textContent = 'OK'; }
+    else if (i === step) { el.classList.add(mode === 'fail' ? 'fail' : 'run'); stateEl.textContent = mode === 'fail' ? 'LỖI' : 'ĐANG CHẠY'; }
+    else stateEl.textContent = '';
+  });
+  const titles = ['Lấy dữ liệu thị trường', 'Đọc cấu trúc & vùng phản ứng', 'Đo động lượng và volatility', 'Tính Entry / SL / TP', 'Khoá quyết định'];
+  const title = $('#pipe-title');
+  if (title) {
+    if (mode === 'done') title.textContent = 'Hoàn tất · đã khoá quyết định';
+    else if (mode === 'fail') title.textContent = 'Phân tích không thành công';
+    else if (mode === 'reset') title.textContent = 'Sẵn sàng phân tích';
+    else title.textContent = titles[step] || titles[0];
+  }
+}
+
+async function runScan() {
+  if (state.scanning) return;
+  const sym = prefs.symbol;
+  if (!SYMBOLS[sym].analyzable) { toast('AI Signal hiện chỉ phát tín hiệu cho XAUUSD.', true); return; }
+  if (cooldownLeft() > 0) { toast(`Vui lòng chờ ${fmtDuration(cooldownLeft())} trước khi phân tích tiếp.`); return; }
+  if (state.usage && state.usage.dailyLimit !== null && state.usage.remaining <= 0) { openQuotaModal(); return; }
+
+  readRiskInputs();
+  closeResultCard();
+  state.scanning = true;
+  updateScanButtons();
+  let step = 0;
+  setPipe(step, 'run');
+  const ticker = setInterval(() => { if (step < 3) { step += 1; setPipe(step, 'run'); } }, PIPE_STEP_MS);
+
+  try {
+    const result = await postJson('/api/ai/signal', {
+      symbol: sym,
+      timeframe: prefs.tf,
+      userEmail: user.email,
+      riskSettings: { balance: Number(prefs.balance) || 0, riskPercent: Number(prefs.risk) || 0 },
+    });
+    clearInterval(ticker);
+    setPipe(4, 'run');
+    const signal = normalizeSignal({ ...result, symbol: result.symbol || sym, id: null, createdAt: null, status: null });
+    signal.riskPlan = calculateRiskPlan(signal);
+    if (prefs.ladder) signal.ladder = buildLadder(signal);
+    delete signal.usage;
+    state.history = [signal, ...state.history];
+    saveHistory();
+    if (result.usage) {
+      state.usage = result.usage;
+      if (result.usage.cooldownSec) setCooldown(result.usage.cooldownSec);
+    }
+    await new Promise(r => setTimeout(r, 350));
+    setPipe(5, 'done');
+    renderSignalCard();
+    renderHistory();
+    renderQuota();
+    if (state.price !== null) trackHistory(sym, state.price);
+    if (sym === prefs.symbol) openResultCard(signal.id, { type: true });
+    toast(`Đã phân tích ${sym}: ${signal.direction === 'WAIT' ? 'WAIT – đứng ngoài' : signal.orderType || signal.direction}`);
+  } catch (err) {
+    clearInterval(ticker);
+    setPipe(step, 'fail');
+    handleApiError(err);
+  } finally {
+    state.scanning = false;
+    updateScanButtons();
+    loadUsage();
+  }
+}
+
+function handleApiError(err) {
+  const message = String(err?.message || err || 'Lỗi không xác định');
+  const plain = message.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  if (/het luot|nang cap|limit|quota/.test(plain)) { openQuotaModal(message); return; }
+  const wait = plain.match(/cho them (\d+) giay/);
+  if (wait) { setCooldown(Number(wait[1])); toast(message); return; }
+  toast(message === 'Failed to fetch' ? 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.' : message, true);
+}
+
+function setCooldown(seconds) {
+  state.cooldownUntil = Date.now() + seconds * 1000;
+  localStorage.setItem(COOLDOWN_KEY, String(state.cooldownUntil));
+  updateScanButtons();
+}
+
+function readRiskInputs() {
+  const b = Number($('#risk-balance')?.value);
+  const r = Number($('#risk-percent')?.value);
+  if (Number.isFinite(b) && b >= 0) prefs.balance = b;
+  if (Number.isFinite(r) && r > 0 && r <= 10) prefs.risk = r;
+  savePrefs();
+}
+
+// ---------- lượt dùng ----------
+async function loadUsage() {
+  if (!user.email) return;
+  try {
+    state.usage = await getJson(`/api/signal/usage?email=${encodeURIComponent(user.email)}`);
+  } catch {
+    // giữ số cũ nếu lỗi mạng
+  }
+  renderQuota();
+}
+
+function quotaText() {
+  const u = state.usage;
+  if (!u) return 'Quota: --';
+  if (u.dailyLimit === null) return `Quota: ${u.accessLevel || u.plan} không giới hạn`;
+  return `Quota: ${u.remaining}/${u.dailyLimit} lượt hôm nay`;
+}
+
+function renderQuota() {
+  $('#status-user').textContent = `${user.name}${user.email ? ` · ${user.email}` : ''}`;
+  $('#status-quota').textContent = quotaText();
+  const u = state.usage;
+  $('#welcome-quota').textContent = !u ? 'Hiện còn: -- lượt'
+    : u.dailyLimit === null ? `Hiện còn: không giới hạn — gói ${u.accessLevel || u.plan}.`
+      : `Hiện còn: ${u.remaining} lượt — reset vào ngày mai.`;
+}
+
+// ---------- lịch kinh tế ----------
+async function loadCalendar(force = false) {
+  if (state.calendar && !force) { renderCalendar(); return; }
+  $('#cal-meta').textContent = 'Đang tải lịch kinh tế...';
+  try {
+    state.calendar = await getJson('/api/feed/calendar');
+    renderCalendar();
+  } catch (err) {
+    $('#cal-meta').textContent = `Không tải được lịch kinh tế: ${err.message}`;
+    $('#cal-body').innerHTML = '<tr class="empty"><td colspan="9">Không có dữ liệu. Bấm “Làm mới dữ liệu” để thử lại.</td></tr>';
+  }
+}
+
+function nextEvent() {
+  const now = Date.now();
+  return state.calendar?.events.find(e => new Date(e.date).getTime() > now) || null;
+}
+
+const biasClass = b => (b === 'Tăng' ? 'bias-up' : b === 'Giảm' ? 'bias-down' : b === 'Trung tính' ? 'bias-flat' : '');
+
+function renderCalendar() {
+  const cal = state.calendar;
+  if (!cal) return;
+  const now = Date.now();
+  const todayKey = dayKeyVN(new Date());
+  $('#cal-meta').textContent = `${cal.events.length} sự kiện trong tuần · giờ Việt Nam (UTC+7) · nguồn ${cal.source} · cập nhật: ${dateTimeVN(cal.fetchedAt)}${cal.stale ? ' · (bản lưu tạm)' : ''}`;
+  const next = nextEvent();
+  $('#cal-next').textContent = next ? `${next.country} · ${next.title}` : 'Hết sự kiện trong tuần';
+  ['xau', 'btc'].forEach(k => {
+    const el = $(`#cal-bias-${k}`);
+    el.textContent = cal.bias[k];
+    el.className = `cal-big ${biasClass(cal.bias[k])}`;
+  });
+  updateCountdown();
+
+  const f = state.calFilter;
+  const rows = cal.events.filter(e => {
+    if (f === 'usd') return e.country === 'USD';
+    if (f === 'high') return e.impact === 'High';
+    if (f === 'today') return dayKeyVN(e.date) === todayKey;
+    if (f === 'upcoming') return new Date(e.date).getTime() > now;
+    return true;
+  });
+  if (!rows.length) { $('#cal-body').innerHTML = '<tr class="empty"><td colspan="9">Không có sự kiện phù hợp bộ lọc.</td></tr>'; return; }
+  let lastDay = '';
+  $('#cal-body').innerHTML = rows.map(e => {
+    const day = dayKeyVN(e.date);
+    const dayRow = day !== lastDay
+      ? `<tr class="day-row"><td colspan="9">${new Date(e.date).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' })}${day === todayKey ? ' · HÔM NAY' : ''}</td></tr>`
+      : '';
+    lastDay = day;
+    const t = new Date(e.date).getTime();
+    const cls = next && e === next ? 'next' : t < now ? 'past' : '';
+    return `${dayRow}<tr class="${cls}" ${cls === 'next' ? 'id="cal-next-row"' : ''}>
+      <td>${esc(dateTimeVN(e.date))}</td>
+      <td>${esc(e.country)}</td>
+      <td style="text-align:left"><span class="impact ${esc(e.impact)}"><i></i>${esc(e.impactLabel)}</span></td>
+      <td>${esc(e.title)}</td>
+      <td>${esc(e.actual || '—')}</td>
+      <td>${esc(e.forecast || '—')}</td>
+      <td>${esc(e.previous || '—')}</td>
+      <td class="${biasClass(e.bias.xau)}">${esc(e.bias.xau)}</td>
+      <td class="${biasClass(e.bias.btc)}">${esc(e.bias.btc)}</td>
+    </tr>`;
+  }).join('');
+}
+
+function updateCountdown() {
+  const el = $('#cal-countdown');
+  if (!el || !state.calendar) return;
+  const next = nextEvent();
+  if (!next) { el.textContent = '--'; return; }
+  let diff = Math.max(0, Math.floor((new Date(next.date).getTime() - Date.now()) / 1000));
+  const d = Math.floor(diff / 86400); diff %= 86400;
+  const h = Math.floor(diff / 3600); diff %= 3600;
+  const m = Math.floor(diff / 60); const s = diff % 60;
+  el.textContent = `${d ? `${d} ngày ` : ''}${h} giờ ${m} phút ${s} giây`;
+  if (h === 0 && m === 0 && s === 0 && !d) setTimeout(renderCalendar, 1200);
+}
+
+// ---------- tin tức ----------
+async function loadNews(force = false) {
+  const sym = prefs.symbol;
+  if (state.news && state.news.symbol === sym && !force) { renderNews(); return; }
+  $('#news-grid').innerHTML = '<div class="card news-card"><div class="news-title">Đang tải tin tức...</div></div>';
+  try {
+    const data = await getJson(`/api/feed/news?symbol=${encodeURIComponent(sym)}`);
+    if (sym !== prefs.symbol) return;
+    state.news = data;
+    renderNews();
+  } catch (err) {
+    $('#news-grid').innerHTML = `<div class="card news-card"><div class="news-title">Không tải được tin tức</div><div class="news-tone">${esc(err.message)}</div></div>`;
+  }
+}
+
+function relTime(iso) {
+  if (!iso) return '';
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return 'vừa xong';
+  if (mins < 60) return `${mins} phút trước`;
+  const h = Math.round(mins / 60);
+  return h < 24 ? `${h} giờ trước` : `${Math.round(h / 24)} ngày trước`;
+}
+
+const TONE_TEXT = {
+  'Tích cực': 'Tiêu đề nghiêng về lực tăng giá (từ khoá: tăng, phục hồi, kỷ lục...).',
+  'Tiêu cực': 'Tiêu đề nghiêng về áp lực giảm giá (từ khoá: giảm, bán tháo, áp lực...).',
+  'Trung tính': 'Tiêu đề trung tính, chưa thể hiện rõ thiên hướng giá.',
+};
+
+function renderNews() {
+  const n = state.news;
+  if (!n) return;
+  $('#news-meta').textContent = `${n.items.length} tin · ${n.source} · ${timeVN(n.fetchedAt)}`;
+  if (!n.items.length) { $('#news-grid').innerHTML = '<div class="card news-card"><div class="news-title">Chưa có tin mới.</div></div>'; return; }
+  $('#news-grid').innerHTML = n.items.map(item => {
+    const cls = item.tone === 'Tích cực' ? 'pos' : item.tone === 'Tiêu cực' ? 'neg' : '';
+    const tag = item.link ? 'a' : 'div';
+    const href = item.link ? ` href="${esc(item.link)}" target="_blank" rel="noopener noreferrer"` : '';
+    return `<${tag} class="card news-card"${href}>
+      <div class="news-top"><span class="score ${cls}" title="Điểm tâm lý tiêu đề (50 = trung tính)">${Number(item.score).toFixed(1)}</span><span class="news-src">${esc(item.source)}</span><span class="news-time">${esc(relTime(item.publishedAt))}</span></div>
+      <div class="news-title">${esc(item.title)}</div>
+      <div class="news-tone">${esc(item.tone)} · ${esc(TONE_TEXT[item.tone] || '')}</div>
+    </${tag}>`;
+  }).join('');
+}
+
+// ---------- trợ lý ----------
+function addBubble(kind, text, meta) {
+  const log = $('#chat-log');
+  const div = document.createElement('div');
+  div.className = `bubble ${kind}`;
+  div.innerHTML = `${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${esc(text)}`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  return div;
+}
+
+async function askAssistant(question) {
+  const q = String(question || '').trim();
+  if (!q || state.chatBusy) return;
+  state.chatBusy = true;
+  $('#chat-send').disabled = true;
+  addBubble('me', q, user.name);
+  const typing = addBubble('bot', '', 'X Capital Agent');
+  typing.insertAdjacentHTML('beforeend', '<span class="typing"><span></span><span></span><span></span></span>');
+  try {
+    const data = await postJson('/api/ai/chat', { question: q, symbol: SYMBOLS[prefs.symbol].analyzable ? prefs.symbol : 'XAUUSD', timeframe: prefs.tf, userEmail: user.email });
+    typing.innerHTML = `<div class="meta">X Capital Agent · ${timeVN()}</div>${esc(data.answer || 'Chưa có câu trả lời.')}`;
+    if (data.usage) { state.usage = data.usage; renderQuota(); }
+  } catch (err) {
+    typing.classList.add('err');
+    typing.innerHTML = `<div class="meta">Lỗi</div>${esc(err.message === 'Failed to fetch' ? 'Không kết nối được máy chủ.' : err.message)}`;
+    handleApiError(err);
+  } finally {
+    state.chatBusy = false;
+    $('#chat-send').disabled = false;
+    $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
+  }
+}
+
+// ---------- modal, hub, sheet ----------
+function openModal(id) { document.getElementById(id)?.classList.add('open'); }
+function closeModals() {
+  $$('.modal-backdrop.open').forEach(m => {
+    if (m.id === 'welcome-modal' && $('#welcome-hide')?.checked) localStorage.setItem(`${WELCOME_KEY}:${user.email}`, '1');
+    m.classList.remove('open');
+  });
+}
+function openQuotaModal(message) {
+  if (message) $('#quota-text').textContent = message;
+  openModal('quota-modal');
+}
+
+function openHub() {
+  $('#hub-user').textContent = `${user.name}${user.email ? ` · ${user.email}` : ''}`;
+  $('#hub-quota').textContent = quotaText();
+  const s = latestSignal();
+  $('#hub-signal').textContent = s
+    ? `${s.symbol} ${TF_LABEL[s.timeframe] || s.timeframe} · ${s.direction === 'WAIT' ? 'WAIT' : s.orderType || s.direction} @ ${fmtSym(s.entry, s.symbol)} · ${(STATUS[s.status] || ['--'])[0]}`
+    : 'Chưa có tín hiệu cho mã đang chọn.';
+  const ev = nextEvent();
+  $('#hub-event').textContent = ev ? `${dateTimeVN(ev.date)} · ${ev.country} · ${ev.title}` : 'Mở “Lịch kinh tế” để tải dữ liệu.';
+  if (!state.calendar) loadCalendar().then(() => {
+    const e = nextEvent();
+    if (e) $('#hub-event').textContent = `${dateTimeVN(e.date)} · ${e.country} · ${e.title}`;
+  });
+  $('#hub').classList.add('open');
+  $('#hub-backdrop').classList.add('open');
+}
+function closeHub() { $('#hub')?.classList.remove('open'); $('#hub-backdrop')?.classList.remove('open'); }
+function closeSheets() { $('#m-more')?.classList.remove('open'); $('#sheet-backdrop')?.classList.remove('open'); }
+
+function openTelegram() { window.open(TELEGRAM_URL, '_blank', 'noopener'); }
+
+function maybeShowWelcome() {
+  if (localStorage.getItem(`${WELCOME_KEY}:${user.email}`) === '1') return;
+  if (sessionStorage.getItem('xc_welcome_shown') === '1') return;
+  sessionStorage.setItem('xc_welcome_shown', '1');
+  setTimeout(() => openModal('welcome-modal'), 600);
+}
+
+// ---------- sự kiện ----------
+function handleAction(action, el) {
+  switch (action) {
+    case 'scan': runScan(); break;
+    case 'show-result': toggleResultCard(); break;
+    case 'clear-history':
+      if (!state.history.length) return;
+      if (window.confirm('Xoá toàn bộ lịch sử tín hiệu trên trình duyệt này?')) {
+        state.history = [];
+        saveHistory();
+        renderHistory();
+        renderSignalCard();
+        closeResultCard();
+      }
+      break;
+    case 'refresh-structure': loadStructure(true); loadTimeframeStrip(); break;
+    case 'refresh-calendar': state.calScrolled = false; loadCalendar(true); break;
+    case 'refresh-news': loadNews(true); break;
+    case 'popout': {
+      const url = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(SYMBOLS[prefs.symbol].tv[prefs.source])}&interval=${encodeURIComponent(TV_INTERVAL[prefs.tf])}`;
+      window.open(url, '_blank', 'noopener');
+      break;
+    }
+    case 'open-hub': openHub(); break;
+    case 'close-hub': closeHub(); break;
+    case 'open-more': $('#m-more').classList.add('open'); $('#sheet-backdrop').classList.add('open'); break;
+    case 'close-sheets': closeSheets(); break;
+    case 'settings-mobile': closeSheets(); openModal('settings-modal'); break;
+    case 'telegram': openTelegram(); break;
+    case 'show-welcome': closeHub(); openModal('welcome-modal'); break;
+    case 'close-modal': closeModals(); break;
+    case 'logout': el.disabled = true; logout(); break;
+    default: break;
+  }
+}
+
+function bindEvents() {
+  document.addEventListener('click', event => {
+    const viewBtn = event.target.closest('[data-view]');
+    if (viewBtn) { closeHub(); setView(viewBtn.dataset.view); return; }
+    const actionEl = event.target.closest('[data-action]');
+    if (actionEl) { event.preventDefault(); handleAction(actionEl.dataset.action, actionEl); return; }
+    const row = event.target.closest('#history-body tr[data-id]');
+    if (row) { showResult(row.dataset.id); return; }
+    const promptBtn = event.target.closest('[data-prompt]');
+    if (promptBtn) { askAssistant(promptBtn.dataset.prompt); return; }
+    if (event.target.classList.contains('modal-backdrop')) closeModals();
+  });
+
+  $$('[data-bind]').forEach(sel => sel.addEventListener('change', () => onControlChange(sel.dataset.bind, sel.value)));
+  $('#cal-filters').addEventListener('click', event => {
+    const btn = event.target.closest('[data-filter]');
+    if (!btn) return;
+    state.calFilter = btn.dataset.filter;
+    $$('#cal-filters .filter-btn').forEach(b => b.classList.toggle('active', b === btn));
+    renderCalendar();
+  });
+  $('#chat-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const input = $('#chat-input');
+    const q = input.value;
+    input.value = '';
+    askAssistant(q);
+  });
+  ['#risk-balance', '#risk-percent'].forEach(id => $(id).addEventListener('change', readRiskInputs));
+  $('#ladder-toggle').addEventListener('change', event => {
+    prefs.ladder = event.target.checked;
+    savePrefs();
+    toast(prefs.ladder ? 'Đã bật chuỗi lệnh 3 tầng cho lần phân tích tiếp theo.' : 'Đã tắt chuỗi lệnh.');
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { closeModals(); closeHub(); closeSheets(); return; }
+    const tag = (event.target.tagName || '').toLowerCase();
+    if (['input', 'textarea', 'select'].includes(tag) || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (/^[1-7]$/.test(event.key)) setView(VIEWS[Number(event.key) - 1]);
+    else if (event.key.toLowerCase() === 's') runScan();
+    else if (event.key.toLowerCase() === 'h') openHub();
+  });
+
+  window.addEventListener('popstate', () => setView(viewFromPath(), { push: false }));
+  window.addEventListener('pageshow', event => { if (event.persisted) { refreshPrice(); loadUsage(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPrice(); });
+}
+
+// ---------- thanh chạy giá (giữ từ bản trước) ----------
+const watchPrices = {};
+const TICKER_REFRESH_MS = 3000;
+async function refreshTicker() {
+  await fetchWatchPrices(CONFIG.WATCH_SYMBOLS, watchPrices);
+  buildTicker(CONFIG.WATCH_SYMBOLS, watchPrices);
+}
+function updateTickerClock() {
+  const el = document.getElementById('tb-clock');
+  if (el) el.textContent = timeVN();
+}
+
+// ---------- khởi động ----------
+function init() {
+  $('#risk-balance').value = prefs.balance;
+  $('#risk-percent').value = prefs.risk;
+  $('#ladder-toggle').checked = Boolean(prefs.ladder);
+  syncControls();
+  bindEvents();
+  renderQuota();
+  renderSignalCard();
+  renderHistory();
+  setView(viewFromPath(), { push: false });
+  if (location.pathname !== VIEW_PATH[state.view]) history.replaceState({ view: state.view }, '', VIEW_PATH[state.view]);
+
+  refreshPrice();
+  loadStructure();
+  loadUsage();
+  refreshTicker();
+  updateTickerClock();
+  setInterval(() => { if (!document.hidden) refreshTicker(); }, TICKER_REFRESH_MS);
+  setInterval(() => { if (!document.hidden) refreshPrice(); }, PRICE_REFRESH_MS);
+  setInterval(() => { if (!document.hidden) loadStructure(); }, STRUCTURE_REFRESH_MS);
+  setInterval(() => {
+    updateCountdown();
+    updateTickerClock();
+    updateResultCard();
+    if (state.cooldownUntil && cooldownLeft() >= 0) updateScanButtons();
+  }, 1000);
+  maybeShowWelcome();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();

@@ -134,6 +134,9 @@ If Supabase variables are empty, the app falls back to `data/auth-store.json`.
 - `GET /api/market/klines?symbol=BTCUSDT&interval=1h`
 - `GET /api/market/ticker24h?symbol=BTCUSDT`
 - `GET /api/market/tickers24h?symbols=BTCUSDT,ETHUSDT`
+- `GET /api/market/structure?symbol=XAUUSD&interval=1h` (trend / volatility / volume / opportunity)
+- `GET /api/feed/calendar` (Forex Factory weekly calendar, cached 15 min)
+- `GET /api/feed/news?symbol=XAUUSD` (Google News RSS, cached 10 min)
 - `POST /api/ai/chat`
 - `POST /api/auth/send-otp`
 - `POST /api/auth/register`

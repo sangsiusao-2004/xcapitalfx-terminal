@@ -68,4 +68,15 @@ async function getTechnicals(tickers, interval) {
   });
 }
 
-module.exports = { getQuotes, getTechnicals };
+// Quét tuỳ cột trên một thị trường của TradingView scanner (cfd, crypto...).
+async function scan(market, tickers, columns) {
+  return requestJson(`${CONFIG.tradingViewScannerBaseUrl}/${market}/scan`, {
+    method: 'POST',
+    body: {
+      symbols: { tickers, query: { types: [] } },
+      columns,
+    },
+  });
+}
+
+module.exports = { getQuotes, getTechnicals, scan, intervalSuffix };
