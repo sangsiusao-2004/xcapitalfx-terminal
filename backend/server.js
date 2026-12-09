@@ -62,6 +62,14 @@ const STATIC_ALIASES = new Map([
 
 const MIN = 60 * 1000;
 
+// Header an toàn cho mọi trang tĩnh: không cho nhúng vào iframe của trang khác
+// (chống clickjacking, quan trọng với /admin), không đoán MIME, không rò Referer.
+const SECURITY_HEADERS = {
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'same-origin',
+};
+
 // Giới hạn theo IP và theo email/tài khoản để chống dò mật khẩu & OTP.
 function limitAuth(req, scope, body, ipLimit, idLimit, windowMs) {
   const ip = clientIp(req);
@@ -98,6 +106,23 @@ function safeKeyEquals(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
+// Cổng cho mọi thao tác quản trị. Ưu tiên PHIÊN ADMIN: đăng nhập bằng tài khoản có
+// role='admin' (trang /admin dùng cách này — hiện đại, không phải dán khoá). Nếu không
+// có phiên admin thì chấp nhận Admin Key qua header (cho automation/bootstrap), có giới
+// hạn tần suất + so khoá thời gian cố định để chống dò khoá. Sai hết -> 403, không lộ gì.
+async function assertAdmin(req, scope) {
+  const session = sessionService.getSession(req);
+  if (session && session.email) {
+    const user = await authService.getPublicUser(session.email);
+    if (user && user.role === 'admin') return user.email;
+  }
+  rateLimit(`${scope}:ip:${clientIp(req)}`, 10, 15 * MIN);
+  const providedKey = String(req.headers['x-admin-plan-key'] || '').trim();
+  const expectedKey = String(CONFIG.adminPlanKey || '').trim();
+  if (expectedKey && safeKeyEquals(providedKey, expectedKey)) return null;
+  throw new HttpError(403, 'Bạn không có quyền thực hiện thao tác quản trị này.');
+}
+
 function readRequestBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -130,22 +155,6 @@ async function routeApi(req, res, url) {
     return;
   }
 
-  if (req.method === 'POST' && url.pathname === '/api/auth/send-otp') {
-    const body = await readRequestBody(req);
-    limitAuth(req, 'send-otp', body, 15, 5, 10 * MIN);
-    const data = await authService.sendOtp(body);
-    sendSuccess(res, data, 'Đã gửi mã xác thực');
-    return;
-  }
-
-  if (req.method === 'POST' && url.pathname === '/api/auth/register') {
-    const body = await readRequestBody(req);
-    limitAuth(req, 'register', body, 30, 10, 10 * MIN);
-    const data = await authService.register(body);
-    sendSuccess(res, data, 'Đăng ký thành công');
-    return;
-  }
-
   if (req.method === 'POST' && url.pathname === '/api/auth/login') {
     const body = await readRequestBody(req);
     limitAuth(req, 'login', body, 30, 8, 15 * MIN);
@@ -174,34 +183,67 @@ async function routeApi(req, res, url) {
     return;
   }
 
-  if (req.method === 'POST' && url.pathname === '/api/auth/verify-otp') {
+  // Người dùng tự đổi mật khẩu: email lấy từ phiên (không tin body), cần đúng mật khẩu hiện tại.
+  if (req.method === 'POST' && url.pathname === '/api/auth/change-password') {
+    const email = requireSession(req);
+    rateLimit(`change-pw:ip:${clientIp(req)}`, 20, 15 * MIN);
     const body = await readRequestBody(req);
-    limitAuth(req, 'verify-otp', body, 30, 10, 10 * MIN);
-    const data = await authService.verifyOtp(body);
-    sendSuccess(res, data, 'Xác minh thành công');
+    const data = await authService.changePassword({
+      email,
+      currentPassword: body.currentPassword,
+      newPassword: body.newPassword,
+    });
+    sessionService.setSessionCookie(req, res, email);
+    sendSuccess(res, data, 'Đổi mật khẩu thành công');
     return;
   }
 
-  if (req.method === 'POST' && url.pathname === '/api/auth/reset-password') {
+  // Admin tự cấp tài khoản cho khách (thay cho tự đăng ký email/OTP đã bỏ). Trả về
+  // mật khẩu tạm MỘT LẦN để admin đưa khách; khách bị bắt đổi khi đăng nhập.
+  if (req.method === 'POST' && url.pathname === '/api/auth/admin/create-user') {
+    await assertAdmin(req, 'admin-create');
     const body = await readRequestBody(req);
-    limitAuth(req, 'reset-password', body, 30, 10, 10 * MIN);
-    const data = await authService.resetPassword(body);
-    sendSuccess(res, data, 'Cập nhật mật khẩu thành công');
+    // CHỈ nhận các trường hồ sơ/gói. KHÔNG bao giờ nhận `role`/`password` từ client: nếu
+    // không, bất kỳ ai có khoá admin (hoặc XSS trong phiên admin) tự cấp được admin mới.
+    const { name, email, plan, durationDays, expiresAt } = body;
+    const data = await authService.createUser({ name, email, plan, durationDays, expiresAt });
+    sendSuccess(res, data, 'Đã cấp tài khoản');
     return;
   }
 
+  // Admin đặt lại mật khẩu cho khách (thay cho quên-mật-khẩu qua email cũ).
+  if (req.method === 'POST' && url.pathname === '/api/auth/admin/reset-password') {
+    await assertAdmin(req, 'admin-reset');
+    const body = await readRequestBody(req);
+    const data = await authService.adminResetPassword({ email: body.email });
+    sendSuccess(res, data, 'Đã đặt lại mật khẩu');
+    return;
+  }
+
+  // Danh sách tài khoản cho bảng điều khiển admin (không bao giờ trả passwordHash).
+  if (req.method === 'GET' && url.pathname === '/api/auth/admin/users') {
+    await assertAdmin(req, 'admin-list');
+    const data = await authService.listUsers();
+    sendSuccess(res, data);
+    return;
+  }
+
+  // Nâng/hạ gói, gia hạn cho khách. Chỉ nhận trường gói/hạn — không nhận role/hash.
+  if (req.method === 'POST' && url.pathname === '/api/auth/admin/set-plan') {
+    await assertAdmin(req, 'admin-plan');
+    const body = await readRequestBody(req);
+    const { email, plan, durationDays, expiresAt, telegramVerified } = body;
+    const data = await authService.updatePlan({ email, plan, durationDays, expiresAt, telegramVerified });
+    sendSuccess(res, data, 'Đã cập nhật gói');
+    return;
+  }
+
+  // Giữ endpoint cũ cho tương thích (admin.html cũ / script đang dùng): vẫn qua cổng admin.
   if (req.method === 'POST' && url.pathname === '/api/auth/update-plan') {
-    // Giới hạn trước khi so khoá: không cho dò khoá quản trị bằng cách thử liên tục.
-    rateLimit(`admin-plan:ip:${clientIp(req)}`, 10, 15 * MIN);
-    const providedKey = String(req.headers['x-admin-plan-key'] || '').trim();
-    const expectedKey = String(CONFIG.adminPlanKey || '').trim();
-    if (!expectedKey || !safeKeyEquals(providedKey, expectedKey)) {
-      sendError(res, 403, 'Bạn không có quyền thay đổi gói tài khoản.');
-      return;
-    }
-
+    await assertAdmin(req, 'admin-plan');
     const body = await readRequestBody(req);
-    const data = await authService.updatePlan(body);
+    const { email, plan, durationDays, expiresAt, telegramVerified } = body;
+    const data = await authService.updatePlan({ email, plan, durationDays, expiresAt, telegramVerified });
     sendSuccess(res, data);
     return;
   }
@@ -319,6 +361,7 @@ async function sendProtectedApp(req, res, filePath) {
       'Content-Type': MIME_TYPES['.html'],
       'Content-Length': buf.length,
       'Cache-Control': 'no-store',
+      ...SECURITY_HEADERS,
     });
     res.end(req.method === 'HEAD' ? undefined : buf);
   } catch (err) {
@@ -401,6 +444,7 @@ function sendStatic(req, res, url) {
       'Content-Type': contentType,
       'Content-Length': stat.size,
       'Cache-Control': 'no-store',
+      ...SECURITY_HEADERS,
     });
 
     if (req.method === 'HEAD') {

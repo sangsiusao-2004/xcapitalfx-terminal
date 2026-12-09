@@ -1,10 +1,10 @@
 const fs = require('fs');
 const path = require('path');
 const { CONFIG } = require('../config');
+const { HttpError } = require('../utils/jsonResponse');
 
 const STORE_PATH = path.resolve(__dirname, '..', '..', 'data', 'auth-store.json');
 const USERS_TABLE = 'xcapital_users';
-const OTPS_TABLE = 'email_otps';
 
 function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
@@ -34,11 +34,20 @@ async function supabaseRequest(method, table, query = '', body) {
     headers.Prefer = 'return=representation';
   }
 
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (err) {
+    // Không kết nối được Supabase (DNS, mạng, timeout, project bị xoá/pause...).
+    const reason = err?.cause?.code || err?.name || 'UNKNOWN';
+    console.error(`[supabase] Không kết nối được ${supabaseBaseUrl()} (${reason}):`, err?.cause?.message || err.message);
+    throw new HttpError(503, 'Hệ thống đang gián đoạn kết nối cơ sở dữ liệu. Vui lòng thử lại sau ít phút.');
+  }
 
   if (!res.ok) {
     const text = await res.text();
@@ -50,14 +59,28 @@ async function supabaseRequest(method, table, query = '', body) {
   return text ? JSON.parse(text) : null;
 }
 
-function isMissingTelegramColumnError(err) {
-  const message = String(err?.message || '');
-  return message.includes('PGRST204')
-    && (
-      message.includes("'telegram_id' column") ||
-      message.includes("'telegram_username' column") ||
-      message.includes("'telegram_verified' column")
-    );
+// Các cột "tuỳ chọn" có thể chưa tồn tại trên schema Supabase cũ. Nếu thiếu cột nào
+// (PGRST204) thì tự bỏ ĐÚNG cột đó rồi thử lại, nên việc tạo/sửa tài khoản không bao
+// giờ gãy khi schema chưa thêm cột mới (vd must_change_password). Thêm cột vào bảng để
+// giá trị được lưu lại đầy đủ: ALTER TABLE xcapital_users ADD COLUMN must_change_password boolean DEFAULT false;
+const OPTIONAL_USER_COLUMNS = ['telegram_id', 'telegram_username', 'telegram_verified', 'must_change_password'];
+
+async function upsertUserRow(row) {
+  let attempt = { ...row };
+  for (let i = 0; i <= OPTIONAL_USER_COLUMNS.length; i++) {
+    try {
+      return await supabaseRequest('POST', USERS_TABLE, '?on_conflict=email', attempt);
+    } catch (err) {
+      const message = String(err?.message || '');
+      const missing = OPTIONAL_USER_COLUMNS.find(
+        col => message.includes('PGRST204') && message.includes(`'${col}' column`) && (col in attempt)
+      );
+      if (!missing) throw err;
+      attempt = { ...attempt };
+      delete attempt[missing];
+    }
+  }
+  throw new Error('Supabase upsert thất bại sau khi đã bỏ các cột tuỳ chọn còn thiếu');
 }
 
 function toDbUser(user) {
@@ -67,21 +90,15 @@ function toDbUser(user) {
     password_hash: user.passwordHash,
     plan: user.plan || 'Free',
     plan_expires_at: user.planExpiresAt || null,
+    role: user.role === 'admin' ? 'admin' : 'user',
     verified: Boolean(user.verified),
+    must_change_password: Boolean(user.mustChangePassword),
     telegram_id: user.telegramId || null,
     telegram_username: user.telegramUsername || null,
     telegram_verified: Boolean(user.telegramVerified),
     created_at: user.createdAt || new Date().toISOString(),
     updated_at: user.updatedAt || new Date().toISOString(),
   };
-}
-
-function toDbUserWithoutTelegram(user) {
-  const row = toDbUser(user);
-  delete row.telegram_id;
-  delete row.telegram_username;
-  delete row.telegram_verified;
-  return row;
 }
 
 function fromDbUser(row) {
@@ -92,7 +109,9 @@ function fromDbUser(row) {
     passwordHash: row.password_hash,
     plan: row.plan || 'Free',
     planExpiresAt: row.plan_expires_at,
+    role: row.role === 'admin' ? 'admin' : 'user',
     verified: Boolean(row.verified),
+    mustChangePassword: Boolean(row.must_change_password),
     telegramId: row.telegram_id || '',
     telegramUsername: row.telegram_username || '',
     telegramVerified: Boolean(row.telegram_verified),
@@ -101,53 +120,21 @@ function fromDbUser(row) {
   };
 }
 
-function toDbOtp(record) {
-  return {
-    id: record.id,
-    email: normalizeEmail(record.email),
-    name: record.name || '',
-    purpose: record.purpose,
-    code: record.code,
-    used: Boolean(record.used),
-    expires_at: record.expiresAt,
-    created_at: record.createdAt || new Date().toISOString(),
-    used_at: record.usedAt || null,
-  };
-}
-
-function fromDbOtp(row) {
-  if (!row) return null;
-  return {
-    id: row.id,
-    email: row.email,
-    name: row.name,
-    purpose: row.purpose,
-    code: row.code,
-    used: Boolean(row.used),
-    expiresAt: row.expires_at,
-    createdAt: row.created_at,
-    usedAt: row.used_at,
-  };
-}
-
 function ensureStore() {
   if (!fs.existsSync(STORE_PATH)) {
     fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
-    fs.writeFileSync(STORE_PATH, JSON.stringify({ users: {}, otps: [] }, null, 2));
+    fs.writeFileSync(STORE_PATH, JSON.stringify({ users: {} }, null, 2));
   }
 }
 
 function readStore() {
   ensureStore();
   try {
-    const raw = fs.readFileSync(STORE_PATH, 'utf8').replace(/^\uFEFF/, '');
+    const raw = fs.readFileSync(STORE_PATH, 'utf8').replace(/^﻿/, '');
     const parsed = JSON.parse(raw);
-    return {
-      users: parsed.users || {},
-      otps: Array.isArray(parsed.otps) ? parsed.otps : [],
-    };
+    return { users: parsed.users || {} };
   } catch (err) {
-    return { users: {}, otps: [] };
+    return { users: {} };
   }
 }
 
@@ -176,23 +163,7 @@ async function saveUser(email, user) {
   const normalizedUser = { ...user, email: normalizedEmail };
 
   if (useSupabase()) {
-    let rows;
-    try {
-      rows = await supabaseRequest(
-        'POST',
-        USERS_TABLE,
-        '?on_conflict=email',
-        toDbUser(normalizedUser)
-      );
-    } catch (err) {
-      if (!isMissingTelegramColumnError(err)) throw err;
-      rows = await supabaseRequest(
-        'POST',
-        USERS_TABLE,
-        '?on_conflict=email',
-        toDbUserWithoutTelegram(normalizedUser)
-      );
-    }
+    const rows = await upsertUserRow(toDbUser(normalizedUser));
     return fromDbUser(rows?.[0]) || normalizedUser;
   }
 
@@ -202,75 +173,25 @@ async function saveUser(email, user) {
   return normalizedUser;
 }
 
-async function saveOtp(record) {
-  const normalizedRecord = { ...record, email: normalizeEmail(record.email) };
-
-  if (useSupabase()) {
-    await supabaseRequest(
-      'PATCH',
-      OTPS_TABLE,
-      `?email=eq.${encodeURIComponent(normalizedRecord.email)}&purpose=eq.${encodeURIComponent(normalizedRecord.purpose)}&used=eq.false`,
-      { used: true, used_at: new Date().toISOString() }
-    );
-    const rows = await supabaseRequest('POST', OTPS_TABLE, '', toDbOtp(normalizedRecord));
-    return fromDbOtp(rows?.[0]) || normalizedRecord;
-  }
-
-  const store = readStore();
-  const now = Date.now();
-  store.otps = store.otps
-    .filter(otp => !otp.used && new Date(otp.expiresAt).getTime() > now)
-    .filter(otp => !(otp.email === normalizedRecord.email && otp.purpose === normalizedRecord.purpose));
-  store.otps.push(normalizedRecord);
-  writeStore(store);
-  return normalizedRecord;
-}
-
-async function findActiveOtp(email, purpose, code) {
-  const normalizedEmail = normalizeEmail(email);
-  const normalizedCode = String(code || '').trim();
-
+async function listUsers() {
   if (useSupabase()) {
     const rows = await supabaseRequest(
       'GET',
-      OTPS_TABLE,
-      `?email=eq.${encodeURIComponent(normalizedEmail)}&purpose=eq.${encodeURIComponent(purpose)}&code=eq.${encodeURIComponent(normalizedCode)}&used=eq.false&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=*&limit=1`
+      USERS_TABLE,
+      '?select=*&order=created_at.desc&limit=1000'
     );
-    return fromDbOtp(rows?.[0]);
+    return (rows || []).map(fromDbUser);
   }
 
   const store = readStore();
-  const now = Date.now();
-  return store.otps.find(otp =>
-    otp.email === normalizedEmail &&
-    otp.purpose === purpose &&
-    otp.code === normalizedCode &&
-    !otp.used &&
-    new Date(otp.expiresAt).getTime() > now
-  ) || null;
-}
-
-async function markOtpUsed(id) {
-  if (useSupabase()) {
-    await supabaseRequest(
-      'PATCH',
-      OTPS_TABLE,
-      `?id=eq.${encodeURIComponent(id)}`,
-      { used: true, used_at: new Date().toISOString() }
-    );
-    return;
-  }
-
-  const store = readStore();
-  store.otps = store.otps.map(otp => otp.id === id ? { ...otp, used: true, usedAt: new Date().toISOString() } : otp);
-  writeStore(store);
+  return Object.values(store.users).sort(
+    (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+  );
 }
 
 module.exports = {
   normalizeEmail,
   getUserByEmail,
   saveUser,
-  saveOtp,
-  findActiveOtp,
-  markOtpUsed,
+  listUsers,
 };

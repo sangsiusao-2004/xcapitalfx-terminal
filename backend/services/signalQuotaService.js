@@ -9,6 +9,7 @@ const PLAN_RULES = {
   Free: { dailyLimit: 5, cooldownSec: 90 },
   Pro: { dailyLimit: 50, cooldownSec: 30 },
   Premium: { dailyLimit: Infinity, cooldownSec: 5 },
+  VIP: { dailyLimit: Infinity, cooldownSec: 3 },
 };
 const EMAIL_ONLY_RULES = { dailyLimit: 2, cooldownSec: 120 * 60 };
 

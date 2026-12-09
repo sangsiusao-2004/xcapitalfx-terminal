@@ -3,280 +3,409 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
 <title>XCapital Admin</title>
 <link rel="icon" type="image/png" href="/assets/favicon.png?v=2">
 <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&family=Be+Vietnam+Pro:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg: #070b0f;
-  --panel: #0d1418;
-  --panel2: #111b20;
-  --border: rgba(0,200,150,0.22);
-  --accent: #00c896;
-  --accent2: #00e5b0;
-  --red: #ff5d6c;
-  --yellow: #ffd76a;
-  --text: #e4f7f1;
-  --muted: #71958c;
+  --bg: #070b0f; --panel: #0d1418; --panel2: #111b20;
+  --border: rgba(0,200,150,0.22); --accent: #00c896; --accent2: #00e5b0;
+  --red: #ff5d6c; --yellow: #ffd76a; --gold: #f5c542;
+  --text: #e4f7f1; --muted: #71958c;
   --mono: 'Share Tech Mono', 'Be Vietnam Pro', monospace;
   --head: 'Rajdhani', 'Be Vietnam Pro', sans-serif;
   --body: 'Inter', 'Be Vietnam Pro', sans-serif;
 }
 body {
-  min-height: 100vh;
-  background:
-    radial-gradient(circle at 50% 110%, rgba(0,229,176,0.18), transparent 34%),
-    linear-gradient(180deg, #061013, var(--bg));
-  color: var(--text);
-  font-family: var(--body);
-  display: grid;
-  place-items: center;
-  padding: 18px;
+  min-height: 100vh; color: var(--text); font-family: var(--body);
+  background: radial-gradient(circle at 50% 110%, rgba(0,229,176,0.16), transparent 34%), linear-gradient(180deg, #061013, var(--bg));
 }
-.shell {
-  width: min(560px, 100%);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: rgba(13,20,24,0.94);
-  box-shadow: 0 24px 80px rgba(0,0,0,0.55), 0 0 42px rgba(0,200,150,0.08);
-  overflow: hidden;
-}
-.head {
-  padding: 20px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.brand {
-  font-family: var(--head);
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 2px;
-}
+.hidden { display: none !important; }
+.brand { font-family: var(--head); font-size: 22px; font-weight: 700; letter-spacing: 2px; }
 .brand span { color: var(--accent); }
-.tag {
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--accent);
-  font-family: var(--mono);
-  font-size: 10px;
-  padding: 4px 7px;
-}
-.body {
-  display: grid;
-  gap: 14px;
-  padding: 20px;
-}
-.grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
+.tag { border: 1px solid var(--border); border-radius: 5px; color: var(--accent); font-family: var(--mono); font-size: 10px; padding: 4px 7px; }
+.hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
+label { color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; }
 .field { display: grid; gap: 6px; }
-.full { grid-column: 1 / -1; }
-label {
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-}
 input, select {
-  width: 100%;
-  min-height: 42px;
-  border: 1px solid rgba(0,200,150,0.2);
-  border-radius: 8px;
-  background: #071013;
-  color: var(--text);
-  font: 13px var(--mono);
-  outline: none;
-  padding: 10px 12px;
+  width: 100%; min-height: 42px; border: 1px solid rgba(0,200,150,0.2); border-radius: 8px;
+  background: #071013; color: var(--text); font: 13px var(--mono); outline: none; padding: 10px 12px;
 }
-input:focus, select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(0,200,150,0.1);
-}
-.check {
-  align-items: center;
-  background: var(--panel2);
-  border: 1px solid rgba(0,200,150,0.16);
-  border-radius: 8px;
-  display: flex;
-  gap: 10px;
-  padding: 12px;
-}
-.check input {
-  width: 18px;
-  min-height: 18px;
-  accent-color: var(--accent);
-}
-.check strong {
-  color: var(--text);
-  font-size: 13px;
-}
-.actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
+input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,200,150,0.1); }
 button {
-  min-height: 44px;
-  border: 1px solid rgba(0,200,150,0.35);
-  border-radius: 8px;
-  background: rgba(0,200,150,0.1);
-  color: var(--accent);
-  cursor: pointer;
-  font: 700 11px var(--mono);
-  letter-spacing: 1px;
+  min-height: 42px; border: 1px solid rgba(0,200,150,0.35); border-radius: 8px;
+  background: rgba(0,200,150,0.1); color: var(--accent); cursor: pointer;
+  font: 700 11px var(--mono); letter-spacing: 1px; padding: 0 14px;
 }
-button.primary {
-  background: linear-gradient(135deg, var(--accent2), var(--accent));
-  color: #03100c;
+button:hover { background: rgba(0,200,150,0.18); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: linear-gradient(135deg, var(--accent2), var(--accent)); color: #03100c; border-color: transparent; }
+button.danger { border-color: rgba(255,93,108,0.38); background: rgba(255,93,108,0.08); color: var(--red); }
+button.small { min-height: 32px; padding: 0 10px; font-size: 10px; }
+.msg { min-height: 20px; font: 12px/1.5 var(--mono); color: var(--muted); }
+.msg.ok { color: var(--accent2); } .msg.err { color: var(--red); }
+.card { border: 1px solid var(--border); border-radius: 14px; background: rgba(13,20,24,0.94); box-shadow: 0 24px 80px rgba(0,0,0,0.45); }
+
+/* Login */
+#login-view { min-height: 100vh; display: grid; place-items: center; padding: 18px; }
+#login-view .card { width: min(420px, 100%); padding: 26px; display: grid; gap: 16px; }
+
+/* Dashboard */
+#app-view { max-width: 1100px; margin: 0 auto; padding: 18px; display: grid; gap: 16px; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 20px; }
+.topbar .who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.stat { padding: 14px 16px; }
+.stat b { display: block; font: 700 26px var(--head); color: var(--accent2); }
+.stat span { color: var(--muted); font: 10px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; }
+.two { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
+.pad { padding: 18px; display: grid; gap: 12px; }
+h2 { font: 700 15px var(--head); letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent); }
+.tablewrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--muted); font: 10px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+td { padding: 10px 12px; border-bottom: 1px solid rgba(0,200,150,0.08); vertical-align: middle; }
+td .sub { color: var(--muted); font: 11px var(--mono); }
+.badge { display: inline-block; border-radius: 5px; padding: 3px 8px; font: 700 10px var(--mono); letter-spacing: 1px; border: 1px solid var(--border); color: var(--accent); }
+.badge.VIP { color: var(--gold); border-color: rgba(245,197,66,.5); background: rgba(245,197,66,.08); }
+.badge.Premium { color: #b79cff; border-color: rgba(183,156,255,.45); }
+.badge.Free { color: var(--muted); }
+.badge.admin { color: var(--red); border-color: rgba(255,93,108,.4); margin-left: 6px; }
+.expired { color: var(--red); }
+.secret {
+  display: none; border: 1px dashed var(--gold); border-radius: 8px; background: rgba(245,197,66,.06);
+  padding: 12px; gap: 8px;
 }
-button.danger {
-  border-color: rgba(255,93,108,0.38);
-  background: rgba(255,93,108,0.08);
-  color: var(--red);
-}
-.result {
-  min-height: 42px;
-  border: 1px solid rgba(0,200,150,0.14);
-  border-radius: 8px;
-  background: rgba(0,0,0,0.18);
-  color: var(--muted);
-  font: 12px/1.55 var(--mono);
-  padding: 12px;
-  white-space: pre-wrap;
-}
-.result.ok { color: var(--accent2); }
-.result.err { color: var(--red); }
-.hint {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-@media (max-width: 520px) {
-  .grid, .actions { grid-template-columns: 1fr; }
-  .head { align-items: flex-start; flex-direction: column; }
-}
+.secret.show { display: grid; }
+.secret code { font: 700 16px var(--mono); color: var(--gold); word-break: break-all; user-select: all; }
+.modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: grid; place-items: center; padding: 18px; z-index: 50; }
+.modal { width: min(440px, 100%); padding: 22px; display: grid; gap: 14px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 860px) { .two { grid-template-columns: 1fr; } .row { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-  <main class="shell">
-    <div class="head">
-      <div>
-        <div class="brand"><span>X</span>Capital Admin</div>
-        <div class="hint">Kích hoạt gói và xác minh Telegram thủ công.</div>
-      </div>
-      <div class="tag">PRIVATE</div>
+
+<!-- ĐĂNG NHẬP ADMIN -->
+<div id="login-view">
+  <form class="card" id="login-form" autocomplete="on">
+    <div>
+      <div class="brand"><span>X</span>Capital Admin</div>
+      <div class="hint">Khu vực riêng của quản trị viên. Đăng nhập bằng tài khoản admin.</div>
     </div>
+    <div class="field"><label for="login-user">Tên đăng nhập / Email</label>
+      <input id="login-user" type="text" autocomplete="username" spellcheck="false" autocapitalize="off" required></div>
+    <div class="field"><label for="login-pw">Mật khẩu</label>
+      <input id="login-pw" type="password" autocomplete="current-password" required></div>
+    <button class="primary" id="login-btn" type="submit">ĐĂNG NHẬP</button>
+    <div class="msg" id="login-msg" role="alert"></div>
+  </form>
+</div>
 
-    <div class="body">
-      <div class="grid">
-        <div class="field full">
-          <label>Admin key</label>
-          <input id="admin-key" type="password" placeholder="Nhập ADMIN_PLAN_KEY">
-        </div>
-        <div class="field full">
-          <label>Email khách hàng</label>
-          <input id="email" type="email" placeholder="email-khach@example.com">
-        </div>
-        <div class="field">
-          <label>Gói tài khoản</label>
-          <select id="plan">
-            <option value="">Chỉ cập nhật Verify</option>
-            <option value="Free">Free</option>
-            <option value="Pro">Pro</option>
-            <option value="Premium">Premium</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Số ngày</label>
-          <input id="days" type="number" min="1" step="1" value="30">
-        </div>
-        <label class="check full">
-          <input id="telegram-verified" type="checkbox" checked>
-          <span>
-            <strong>Xác minh Telegram</strong><br>
-            <span class="hint">Bật để khách nhận quyền lợi Free/Pro/Premium.</span>
-          </span>
-        </label>
-      </div>
-
-      <div class="actions">
-        <button class="primary" id="apply-btn" type="button">CẬP NHẬT</button>
-        <button class="danger" id="free-btn" type="button">HẠ VỀ FREE</button>
-      </div>
-
-      <div class="result" id="result">Sẵn sàng.</div>
+<!-- BẢNG ĐIỀU KHIỂN -->
+<main id="app-view" class="hidden">
+  <div class="card topbar">
+    <div>
+      <div class="brand"><span>X</span>Capital Admin</div>
+      <div class="hint">Cấp tài khoản, nâng VIP, đặt lại mật khẩu cho khách.</div>
     </div>
-  </main>
+    <div class="who">
+      <span class="tag" id="who-tag">ADMIN</span>
+      <button class="small" id="change-pw-btn" type="button">ĐỔI MẬT KHẨU</button>
+      <button class="small danger" id="logout-btn" type="button">ĐĂNG XUẤT</button>
+    </div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="two">
+    <section class="card pad">
+      <h2>Cấp tài khoản mới</h2>
+      <div class="field"><label for="c-name">Họ và tên</label><input id="c-name" type="text" maxlength="80"></div>
+      <div class="field"><label for="c-email">Email / tên đăng nhập</label><input id="c-email" type="email" spellcheck="false" autocapitalize="off"></div>
+      <div class="row">
+        <div class="field"><label for="c-plan">Gói</label>
+          <select id="c-plan"><option>Free</option><option>Pro</option><option>Premium</option><option selected>VIP</option></select></div>
+        <div class="field"><label for="c-days">Số ngày</label><input id="c-days" type="number" min="1" step="1" value="30"></div>
+      </div>
+      <button class="primary" id="create-btn" type="button">CẤP TÀI KHOẢN</button>
+      <div class="msg" id="create-msg" role="alert"></div>
+      <div class="secret" id="secret-box">
+        <label>Mật khẩu tạm — chỉ hiện MỘT LẦN</label>
+        <code id="secret-pw"></code>
+        <div class="hint" id="secret-for"></div>
+        <button class="small" id="copy-btn" type="button">SAO CHÉP</button>
+        <div class="hint">Gửi cho khách qua kênh riêng. Khách sẽ bị bắt đổi mật khẩu ở lần đăng nhập đầu.</div>
+      </div>
+    </section>
+
+    <section class="card pad">
+      <h2>Danh sách tài khoản</h2>
+      <input id="search" type="search" placeholder="Tìm theo tên hoặc email…" aria-label="Tìm tài khoản">
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Khách hàng</th><th>Gói</th><th>Hết hạn</th><th></th></tr></thead>
+          <tbody id="users-body"></tbody>
+        </table>
+      </div>
+      <div class="msg" id="list-msg" role="alert"></div>
+    </section>
+  </div>
+</main>
+
+<!-- MODAL: sửa gói / reset MK -->
+<div class="modal-back hidden" id="edit-modal">
+  <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="edit-title">
+    <h2 id="edit-title">Quản lý tài khoản</h2>
+    <div class="hint" id="edit-who"></div>
+    <div class="row">
+      <div class="field"><label for="e-plan">Gói</label>
+        <select id="e-plan"><option>Free</option><option>Pro</option><option>Premium</option><option>VIP</option></select></div>
+      <div class="field"><label for="e-days">Số ngày (từ hôm nay)</label><input id="e-days" type="number" min="1" step="1" value="30"></div>
+    </div>
+    <div class="actions">
+      <button class="primary" id="e-apply" type="button">ÁP DỤNG GÓI</button>
+      <button class="danger" id="e-reset" type="button">ĐẶT LẠI MẬT KHẨU</button>
+      <button id="e-close" type="button">ĐÓNG</button>
+    </div>
+    <div class="msg" id="edit-msg" role="alert"></div>
+    <div class="secret" id="edit-secret">
+      <label>Mật khẩu tạm mới — chỉ hiện MỘT LẦN</label>
+      <code id="edit-secret-pw"></code>
+      <button class="small" id="edit-copy" type="button">SAO CHÉP</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: đổi mật khẩu -->
+<div class="modal-back hidden" id="pw-modal">
+  <form class="card modal" id="pw-form" autocomplete="off">
+    <h2 id="pw-title">Đổi mật khẩu</h2>
+    <div class="hint" id="pw-hint">Dùng mật khẩu dài, khó đoán, không trùng với dịch vụ khác.</div>
+    <div class="field"><label for="pw-cur">Mật khẩu hiện tại</label><input id="pw-cur" type="password" autocomplete="current-password" required></div>
+    <div class="field"><label for="pw-new">Mật khẩu mới (≥ 8 ký tự)</label><input id="pw-new" type="password" autocomplete="new-password" minlength="8" required></div>
+    <div class="actions">
+      <button class="primary" type="submit">LƯU MẬT KHẨU</button>
+      <button type="button" id="pw-cancel">HỦY</button>
+    </div>
+    <div class="msg" id="pw-msg" role="alert"></div>
+  </form>
+</div>
 
 <script>
-const keyInput = document.getElementById('admin-key');
-const emailInput = document.getElementById('email');
-const planInput = document.getElementById('plan');
-const daysInput = document.getElementById('days');
-const verifyInput = document.getElementById('telegram-verified');
-const resultEl = document.getElementById('result');
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { me: null, users: [], editing: null };
 
-keyInput.value = localStorage.getItem('xcapital_admin_key') || '';
-
-function showResult(message, ok = false) {
-  resultEl.textContent = message;
-  resultEl.className = `result ${ok ? 'ok' : 'err'}`;
-}
-
-async function updateAccount({ forceFree = false } = {}) {
-  const adminKey = keyInput.value.trim();
-  const email = emailInput.value.trim().toLowerCase();
-  const selectedPlan = forceFree ? 'Free' : planInput.value;
-  const durationDays = Number(daysInput.value || 0);
-
-  if (!adminKey) return showResult('Thiếu admin key.');
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showResult('Email khách hàng không hợp lệ.');
-
-  localStorage.setItem('xcapital_admin_key', adminKey);
-  const body = {
-    email,
-    telegramVerified: forceFree ? true : verifyInput.checked,
-  };
-  if (selectedPlan) body.plan = selectedPlan;
-  if (selectedPlan && selectedPlan !== 'Free' && durationDays > 0) body.durationDays = durationDays;
-
-  showResult('Đang cập nhật...', true);
-
-  try {
-    const res = await fetch('/api/auth/update-plan', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-admin-plan-key': adminKey,
-      },
-      body: JSON.stringify(body),
+  // ---- API ---------------------------------------------------------------
+  async function api(path, opts) {
+    opts = opts || {};
+    var res = await fetch(path, {
+      method: opts.method || 'GET',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
     });
-    const payload = await res.json();
+    var payload = {};
+    try { payload = await res.json(); } catch (e) { /* không phải JSON */ }
     if (!res.ok || payload.ok === false) {
-      throw new Error(payload.error?.message || 'Không thể cập nhật tài khoản.');
+      var err = new Error((payload.error && payload.error.message) || payload.message || 'Có lỗi xảy ra');
+      err.status = res.status;
+      throw err;
     }
-    const user = payload.data;
-    showResult([
-      'Cập nhật thành công.',
-      `Email: ${user.email}`,
-      `Plan: ${user.plan}`,
-      `Telegram: ${user.telegramVerified ? 'Verified' : 'Not verified'}`,
-      `Hết hạn: ${user.planExpiresAt || 'Không giới hạn / Free'}`,
-    ].join('\n'), true);
-  } catch (err) {
-    showResult(`Lỗi: ${err.message || err}`);
+    return payload.data;
   }
-}
 
-document.getElementById('apply-btn').addEventListener('click', () => updateAccount());
-document.getElementById('free-btn').addEventListener('click', () => updateAccount({ forceFree: true }));
+  function setMsg(el, text, ok) { el.textContent = text || ''; el.className = 'msg' + (text ? (ok ? ' ok' : ' err') : ''); }
+
+  // ---- DOM helpers (KHÔNG dùng innerHTML với dữ liệu người dùng → chống XSS) ----
+  function el(tag, props, children) {
+    var n = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      if (k === 'class') n.className = props[k];
+      else if (k === 'text') n.textContent = props[k];
+      else n.setAttribute(k, props[k]);
+    });
+    (children || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    return isNaN(d) ? '—' : d.toLocaleDateString('vi-VN');
+  }
+  function isExpired(iso) { return !!iso && new Date(iso).getTime() <= Date.now(); }
+
+  // ---- Views -------------------------------------------------------------
+  function showLogin() { $('app-view').classList.add('hidden'); $('login-view').classList.remove('hidden'); }
+  function showApp() { $('login-view').classList.add('hidden'); $('app-view').classList.remove('hidden'); }
+
+  async function boot() {
+    try {
+      var me = await api('/api/auth/me');
+      if (me.role !== 'admin') { showLogin(); setMsg($('login-msg'), 'Tài khoản này không có quyền quản trị. Hãy đăng nhập bằng tài khoản admin.'); return; }
+      await enterApp(me);
+    } catch (e) { showLogin(); }
+  }
+
+  async function enterApp(me) {
+    state.me = me;
+    $('who-tag').textContent = 'ADMIN · ' + me.email;
+    showApp();
+    await loadUsers();
+    if (me.mustChangePassword) openPwModal(true);
+  }
+
+  // ---- Đăng nhập ---------------------------------------------------------
+  $('login-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var btn = $('login-btn'); btn.disabled = true; setMsg($('login-msg'), 'Đang đăng nhập…', true);
+    try {
+      var user = await api('/api/auth/login', { method: 'POST', body: { user: $('login-user').value.trim(), password: $('login-pw').value } });
+      $('login-pw').value = '';
+      if (user.role !== 'admin') {
+        await api('/api/auth/logout', { method: 'POST' }).catch(function () {});
+        setMsg($('login-msg'), 'Tài khoản này không có quyền quản trị.');
+      } else { setMsg($('login-msg'), ''); await enterApp(user); }
+    } catch (err) { setMsg($('login-msg'), err.message); }
+    btn.disabled = false;
+  });
+
+  $('logout-btn').addEventListener('click', async function () {
+    await api('/api/auth/logout', { method: 'POST' }).catch(function () {});
+    state = { me: null, users: [], editing: null };
+    hideSecret($('secret-box'), $('secret-pw')); showLogin();
+  });
+
+  // ---- Danh sách + thống kê ---------------------------------------------
+  async function loadUsers() {
+    try { state.users = await api('/api/auth/admin/users'); setMsg($('list-msg'), ''); }
+    catch (err) { setMsg($('list-msg'), err.message); if (err.status === 401 || err.status === 403) showLogin(); return; }
+    renderStats(); renderUsers();
+  }
+
+  function renderStats() {
+    var users = state.users, soon = Date.now() + 7 * 864e5, c = { Free: 0, Pro: 0, Premium: 0, VIP: 0 }, expSoon = 0;
+    users.forEach(function (u) {
+      var plan = isExpired(u.planExpiresAt) ? 'Free' : u.plan; c[plan] = (c[plan] || 0) + 1;
+      if (u.planExpiresAt && !isExpired(u.planExpiresAt) && new Date(u.planExpiresAt).getTime() < soon) expSoon++;
+    });
+    var box = $('stats'); box.textContent = '';
+    [['Tổng tài khoản', users.length], ['VIP', c.VIP], ['Premium', c.Premium], ['Pro', c.Pro], ['Free', c.Free], ['Sắp hết hạn (7 ngày)', expSoon]]
+      .forEach(function (s) { box.appendChild(el('div', { class: 'card stat' }, [el('b', { text: String(s[1]) }), el('span', { text: s[0] })])); });
+  }
+
+  function renderUsers() {
+    var q = $('search').value.trim().toLowerCase(), body = $('users-body'); body.textContent = '';
+    var rows = state.users.filter(function (u) { return !q || (u.name + ' ' + u.email).toLowerCase().indexOf(q) >= 0; });
+    if (!rows.length) { body.appendChild(el('tr', {}, [el('td', { colspan: '4', class: 'hint', text: 'Chưa có tài khoản nào.' })])); return; }
+    rows.forEach(function (u) {
+      var expired = isExpired(u.planExpiresAt), plan = expired ? 'Free' : u.plan;
+      var planCell = el('td', {}, [el('span', { class: 'badge ' + plan, text: plan })]);
+      if (u.role === 'admin') planCell.appendChild(el('span', { class: 'badge admin', text: 'ADMIN' }));
+      var btn = el('button', { class: 'small', type: 'button', text: 'QUẢN LÝ' });
+      btn.addEventListener('click', function () { openEdit(u); });
+      body.appendChild(el('tr', {}, [
+        el('td', {}, [el('div', { text: u.name || '(chưa đặt tên)' }), el('div', { class: 'sub', text: u.email })]),
+        planCell,
+        el('td', { class: expired ? 'expired' : '', text: expired ? 'Đã hết hạn (' + fmtDate(u.planExpiresAt) + ')' : fmtDate(u.planExpiresAt) }),
+        el('td', {}, [btn])
+      ]));
+    });
+  }
+  $('search').addEventListener('input', renderUsers);
+
+  // ---- Mật khẩu tạm hiển thị một lần ------------------------------------
+  function showSecret(box, pwEl, pw) { pwEl.textContent = pw; box.classList.add('show'); }
+  function hideSecret(box, pwEl) { pwEl.textContent = ''; box.classList.remove('show'); }
+  function wireCopy(btn, pwEl) {
+    btn.addEventListener('click', async function () {
+      try { await navigator.clipboard.writeText(pwEl.textContent); btn.textContent = 'ĐÃ SAO CHÉP ✓'; }
+      catch (e) { btn.textContent = 'HÃY BÔI ĐEN & COPY TAY'; }
+      setTimeout(function () { btn.textContent = 'SAO CHÉP'; }, 2000);
+    });
+  }
+  wireCopy($('copy-btn'), $('secret-pw')); wireCopy($('edit-copy'), $('edit-secret-pw'));
+
+  // ---- Cấp tài khoản -----------------------------------------------------
+  $('create-btn').addEventListener('click', async function () {
+    var name = $('c-name').value.trim(), email = $('c-email').value.trim().toLowerCase(), plan = $('c-plan').value, days = Number($('c-days').value || 0);
+    hideSecret($('secret-box'), $('secret-pw'));
+    if (!name) return setMsg($('create-msg'), 'Vui lòng nhập họ và tên.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setMsg($('create-msg'), 'Email / tên đăng nhập không hợp lệ.');
+    var body = { name: name, email: email, plan: plan };
+    if (plan !== 'Free' && days > 0) body.durationDays = days;
+    var btn = $('create-btn'); btn.disabled = true; setMsg($('create-msg'), 'Đang tạo…', true);
+    try {
+      var data = await api('/api/auth/admin/create-user', { method: 'POST', body: body });
+      setMsg($('create-msg'), 'Đã cấp tài khoản ' + data.user.email + ' (' + data.user.plan + ').', true);
+      $('secret-for').textContent = 'Tài khoản: ' + data.user.email;
+      showSecret($('secret-box'), $('secret-pw'), data.tempPassword);
+      $('c-name').value = ''; $('c-email').value = '';
+      await loadUsers();
+    } catch (err) { setMsg($('create-msg'), err.message); }
+    btn.disabled = false;
+  });
+
+  // ---- Sửa gói / reset MK ------------------------------------------------
+  function openEdit(u) {
+    state.editing = u;
+    $('edit-who').textContent = (u.name || '') + ' · ' + u.email;
+    $('e-plan').value = isExpired(u.planExpiresAt) ? 'Free' : u.plan;
+    $('e-days').value = 30;
+    setMsg($('edit-msg'), ''); hideSecret($('edit-secret'), $('edit-secret-pw'));
+    $('edit-modal').classList.remove('hidden');
+  }
+  function closeEdit() { $('edit-modal').classList.add('hidden'); hideSecret($('edit-secret'), $('edit-secret-pw')); state.editing = null; }
+  $('e-close').addEventListener('click', closeEdit);
+
+  $('e-apply').addEventListener('click', async function () {
+    var u = state.editing; if (!u) return;
+    var plan = $('e-plan').value, days = Number($('e-days').value || 0), body = { email: u.email, plan: plan, telegramVerified: true };
+    if (plan !== 'Free') { if (!(days > 0)) return setMsg($('edit-msg'), 'Nhập số ngày > 0.'); body.durationDays = days; }
+    try {
+      var r = await api('/api/auth/admin/set-plan', { method: 'POST', body: body });
+      setMsg($('edit-msg'), 'Đã cập nhật: ' + r.plan + (r.planExpiresAt ? ' đến ' + fmtDate(r.planExpiresAt) : ''), true);
+      await loadUsers();
+    } catch (err) { setMsg($('edit-msg'), err.message); }
+  });
+
+  $('e-reset').addEventListener('click', async function () {
+    var u = state.editing; if (!u) return;
+    if (!window.confirm('Đặt lại mật khẩu cho ' + u.email + '?\nMật khẩu cũ sẽ vô hiệu ngay.')) return;
+    try {
+      var r = await api('/api/auth/admin/reset-password', { method: 'POST', body: { email: u.email } });
+      setMsg($('edit-msg'), 'Đã đặt lại mật khẩu. Gửi mật khẩu tạm cho khách.', true);
+      showSecret($('edit-secret'), $('edit-secret-pw'), r.tempPassword);
+    } catch (err) { setMsg($('edit-msg'), err.message); }
+  });
+
+  // ---- Đổi mật khẩu của chính admin -------------------------------------
+  var pwForced = false;
+  function openPwModal(forced) {
+    pwForced = !!forced;
+    $('pw-title').textContent = forced ? 'Bắt buộc đổi mật khẩu' : 'Đổi mật khẩu';
+    $('pw-hint').textContent = forced ? 'Bạn đang dùng mật khẩu tạm. Hãy đặt mật khẩu mới trước khi tiếp tục.' : 'Dùng mật khẩu dài, khó đoán, không trùng với dịch vụ khác.';
+    $('pw-cancel').classList.toggle('hidden', pwForced);
+    $('pw-form').reset(); setMsg($('pw-msg'), '');
+    $('pw-modal').classList.remove('hidden');
+  }
+  $('change-pw-btn').addEventListener('click', function () { openPwModal(false); });
+  $('pw-cancel').addEventListener('click', function () { $('pw-modal').classList.add('hidden'); });
+  $('pw-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    try {
+      var me = await api('/api/auth/change-password', { method: 'POST', body: { currentPassword: $('pw-cur').value, newPassword: $('pw-new').value } });
+      state.me = me; $('pw-form').reset(); $('pw-modal').classList.add('hidden');
+    } catch (err) { setMsg($('pw-msg'), err.message); }
+  });
+
+  boot();
+})();
 </script>
 </body>
 </html>
