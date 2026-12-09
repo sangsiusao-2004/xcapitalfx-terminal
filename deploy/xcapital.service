@@ -1,0 +1,38 @@
+# Dịch vụ systemd của XCapital AI. File này là MẪU: setup-vps.sh điền __PORT__, __NODE__, __APP_DIR__
+# rồi ghi vào /etc/systemd/system/xcapital.service. Không sửa tay bản mẫu để chạy thật.
+[Unit]
+Description=XCapital AI Terminal (Node.js)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xcapital
+Group=xcapital
+WorkingDirectory=__APP_DIR__
+# BẮT BUỘC production: nếu thiếu, server bật chế độ OTP thử và trả mã OTP về trình duyệt.
+Environment=NODE_ENV=production
+Environment=PORT=__PORT__
+# Chỉ nghe trong máy, mọi truy cập phải đi qua Nginx (HTTPS).
+Environment=HOST=127.0.0.1
+Environment=NODE_OPTIONS=--max-old-space-size=384
+# Khoá bí mật (Supabase, email, SESSION_SECRET...) nằm trong __APP_DIR__/.env, server tự đọc.
+ExecStart=__NODE__ backend/server.js
+Restart=always
+RestartSec=3
+
+# Giới hạn tài nguyên: nếu web này lỗi hoặc bị tấn công thì không làm chậm các dự án khác trên cùng VPS.
+MemoryMax=512M
+CPUQuota=60%
+TasksMax=200
+Nice=5
+
+# Bảo vệ hệ thống: tiến trình chỉ được ghi vào thư mục data/ của web.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=__APP_DIR__/data
+
+[Install]
+WantedBy=multi-user.target
