@@ -2,7 +2,10 @@ const crypto = require('crypto');
 const repository = require('../repositories/authRepository');
 const { HttpError } = require('../utils/jsonResponse');
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Tên đăng nhập tự do: 3–32 ký tự, chỉ gồm chữ thường a-z, số, dấu . _ - và @ (để các tài
+// khoản cũ dạng email vẫn hợp lệ). Phải bắt đầu bằng chữ hoặc số, không có khoảng trắng.
+// Không phân biệt hoa/thường ("Ryan" và "ryan" là một tài khoản) vì đã chuẩn hoá về chữ thường.
+const USERNAME_RE = /^[a-z0-9][a-z0-9._@-]{2,31}$/;
 const MIN_PASSWORD = 8;
 const ALLOWED_PLANS = new Set(['Free', 'Pro', 'Premium', 'VIP']);
 
@@ -49,7 +52,9 @@ function generateTempPassword() {
 
 function validateEmail(email) {
   const normalized = repository.normalizeEmail(email);
-  if (!EMAIL_RE.test(normalized)) throw badRequest('Email không hợp lệ');
+  if (!USERNAME_RE.test(normalized)) {
+    throw badRequest('Tên đăng nhập 3–32 ký tự, chỉ gồm chữ không dấu, số và các dấu . _ - (không có khoảng trắng)');
+  }
   return normalized;
 }
 

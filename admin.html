@@ -125,7 +125,7 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
     <section class="card pad">
       <h2>Cấp tài khoản mới</h2>
       <div class="field"><label for="c-name">Họ và tên</label><input id="c-name" type="text" maxlength="80"></div>
-      <div class="field"><label for="c-email">Email / tên đăng nhập</label><input id="c-email" type="email" spellcheck="false" autocapitalize="off"></div>
+      <div class="field"><label for="c-email">Tên đăng nhập (tự đặt)</label><input id="c-email" type="text" placeholder="vd: khach.vip01" maxlength="32" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
       <div class="row">
         <div class="field"><label for="c-plan">Gói</label>
           <select id="c-plan"><option>Free</option><option>Pro</option><option>Premium</option><option selected>VIP</option></select></div>
@@ -336,7 +336,7 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
     var name = $('c-name').value.trim(), email = $('c-email').value.trim().toLowerCase(), plan = $('c-plan').value, days = Number($('c-days').value || 0);
     hideSecret($('secret-box'), $('secret-pw'));
     if (!name) return setMsg($('create-msg'), 'Vui lòng nhập họ và tên.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setMsg($('create-msg'), 'Email / tên đăng nhập không hợp lệ.');
+    if (!/^[a-z0-9][a-z0-9._@-]{2,31}$/.test(email)) return setMsg($('create-msg'), 'Tên đăng nhập 3–32 ký tự, chỉ gồm chữ không dấu, số và . _ - (không có khoảng trắng).');
     var body = { name: name, email: email, plan: plan };
     if (plan !== 'Free' && days > 0) body.durationDays = days;
     var btn = $('create-btn'); btn.disabled = true; setMsg($('create-msg'), 'Đang tạo…', true);

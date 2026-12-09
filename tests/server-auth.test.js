@@ -288,6 +288,30 @@ test('Khoá Admin Key đúng (header) vẫn dùng được cho automation; khoá
   assert.strictEqual(good.data.data.user.role, 'user');
 });
 
+test('Tên đăng nhập tự đặt (không cần dạng email): cấp được, tự đưa về chữ thường, đăng nhập được', async () => {
+  const { cookie } = await loginCookie(ADMIN_EMAIL, ADMIN_PASSWORD);
+  const res = await request('/api/auth/admin/create-user', {
+    method: 'POST', headers: { Cookie: cookie },
+    body: { name: 'Ryan Tran', email: 'Ryan.VIP_01', plan: 'VIP', durationDays: 30 },
+  });
+  assert.strictEqual(res.status, 200, res.raw);
+  assert.strictEqual(res.data.data.user.email, 'ryan.vip_01', 'phải chuẩn hoá về chữ thường');
+  const login = await request('/api/auth/login', {
+    method: 'POST', body: { user: 'RYAN.vip_01', password: res.data.data.tempPassword },
+  });
+  assert.strictEqual(login.status, 200, 'đăng nhập không phân biệt hoa/thường');
+});
+
+test('Tên đăng nhập không hợp lệ bị từ chối 400: khoảng trắng, quá ngắn, có dấu, ký tự lạ, bắt đầu bằng dấu', async () => {
+  const { cookie } = await loginCookie(ADMIN_EMAIL, ADMIN_PASSWORD);
+  for (const bad of ['co khoang trang', 'ab', 'Trần Văn A', 'ten;drop', '-batdau', 'x'.repeat(33)]) {
+    const res = await request('/api/auth/admin/create-user', {
+      method: 'POST', headers: { Cookie: cookie }, body: { name: 'X', email: bad, plan: 'Free' },
+    });
+    assert.strictEqual(res.status, 400, `"${bad}" phải bị từ chối 400, nhận ${res.status}`);
+  }
+});
+
 test('Trang /admin kèm header chống nhúng khung (X-Frame-Options: DENY) và noindex', async () => {
   const res = await request('/admin');
   assert.strictEqual(res.status, 200);
