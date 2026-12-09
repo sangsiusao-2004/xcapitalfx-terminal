@@ -1180,6 +1180,7 @@ function loadSignalHistory() {
 
 function saveSignalHistory() {
   localStorage.setItem(SIGNAL_HISTORY_KEY, JSON.stringify(signalHistory.slice(0, SIGNAL_HISTORY_LIMIT)));
+  window.dispatchEvent(new CustomEvent('xc:signal'));
 }
 
 function formatHistoryTime(createdAt) {
@@ -1415,7 +1416,7 @@ function mountRealtimeXauChart(force = false) {
 
   container.innerHTML = '<div id="realtime-tv-widget-container" style="width:100%;height:100%"></div>';
   const isLightTheme = getUiTheme() === 'light';
-  new TradingView.widget({
+  const options = {
     container_id: 'realtime-tv-widget-container',
     width: '100%',
     height: '100%',
@@ -1460,7 +1461,32 @@ function mountRealtimeXauChart(force = false) {
       'MAExp@tv-basicstudies',
       'BB@tv-basicstudies',
     ],
-  });
+  };
+
+  // Điện thoại: khung chart nền trắng kiểu TradingView gốc (thanh công cụ, chú giải, khối lượng, phạm vi ngày).
+  if (isMobileLayout()) {
+    Object.assign(options, {
+      theme: 'light',
+      toolbar_bg: '#ffffff',
+      backgroundColor: '#ffffff',
+      gridColor: 'rgba(19,23,34,0.07)',
+      hide_top_toolbar: false,
+      hide_legend: false,
+      withdateranges: true,
+      disabled_features: [
+        'left_toolbar',
+        'header_symbol_search',
+        'header_compare',
+        'header_undo_redo',
+        'header_screenshot',
+        'header_fullscreen_button',
+        'context_menus',
+      ],
+      studies: [], // khối lượng mặc định của TradingView, nằm đè dưới nến
+    });
+  }
+
+  new TradingView.widget(options);
   realtimeChartMounted = true;
 }
 
