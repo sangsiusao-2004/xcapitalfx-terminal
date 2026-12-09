@@ -112,6 +112,12 @@ printf 'port=__PORT__ node=__NODE__ dir=__APP_DIR__\n' >"$T/tpl"
 check "thay đủ các chỗ" "port=3101 node=/usr/bin/node dir=/opt/xcapital" "$(render_template "$T/tpl" PORT=3101 NODE=/usr/bin/node APP_DIR=/opt/xcapital)"
 check "giá trị có ký tự & | \\ không làm hỏng" 'dir=/a&b|c\d' "$(printf 'dir=__X__\n' >"$T/tpl2"; render_template "$T/tpl2" 'X=/a&b|c\d')"
 
+echo "Node có dùng chung được không"
+check "node ở /usr/bin: dùng được" "OK" "$(node_path_usable /usr/bin/node && echo OK || echo NO)"
+check "node ở /usr/local/bin: dùng được" "OK" "$(node_path_usable /usr/local/bin/node && echo OK || echo NO)"
+check "node cài bằng nvm trong /root: không dùng chung được" "NO" "$(node_path_usable /root/.nvm/versions/node/v22.1.0/bin/node && echo OK || echo NO)"
+check "node trong /home/ubuntu: không dùng chung được" "NO" "$(node_path_usable /home/ubuntu/.nvm/bin/node && echo OK || echo NO)"
+
 echo "Phiên bản Node và file unit systemd"
 check "v22.11.0 -> 22" "22" "$(node_major_of v22.11.0)"
 check "18.19.1 -> 18" "18" "$(node_major_of 18.19.1)"

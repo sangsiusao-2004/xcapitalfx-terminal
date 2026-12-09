@@ -1,76 +1,108 @@
-# Chạy XCapital AI trên VPS riêng (không bao giờ ngủ)
+# Chạy XCapital AI trên VPS đang có dự án khác (không đụng tới dự án kia)
 
-Render bản miễn phí tắt web sau khoảng 15 phút không ai truy cập; lần mở đầu tiên sau đó chờ 30–60 giây.
-Trên VPS, web chạy như một dịch vụ hệ thống (systemd): luôn bật, tự chạy lại nếu lỗi, tự bật khi VPS khởi động lại.
+Render bản miễn phí tắt web sau khoảng 15 phút không ai truy cập. Trên VPS, web chạy như một dịch vụ hệ thống
+(systemd): luôn bật, tự chạy lại nếu lỗi, tự bật khi VPS khởi động lại.
 
 ```
-Internet ──HTTPS──> Nginx (cổng 80/443) ──> Node (127.0.0.1:3000) ──> data/, Supabase
+Internet ──HTTPS──> Nginx (80/443, dùng chung) ──> Node của XCapital (127.0.0.1:cổng-riêng) ──> data/, Supabase
 ```
+
+## Nguyên tắc an toàn của bộ script
+Script **chỉ THÊM, không SỬA, không XOÁ** thứ gì của dự án khác. Cụ thể:
+
+| Việc | Cách xử lý |
+|---|---|
+| Cổng | Tự chọn cổng trống trong 3100–3199, chỉ nghe ở `127.0.0.1`. Không dùng cổng nào đang có chương trình khác giữ |
+| Nginx | Thêm **một file riêng** `xcapital-<tên miền>.conf`. Không sửa/xoá site nào khác. Chạy `nginx -t` trước và sau; lỗi thì gỡ đúng file vừa thêm. Chỉ `reload` (không khởi động lại, không ngắt kết nối đang chạy) |
+| Cổng 80/443 do chương trình khác giữ (Apache, Caddy...) | Dừng, không đè. Dùng `NO_NGINX=1` rồi tự gắn proxy của bạn |
+| Trùng tên miền với site khác | Dừng, không sửa cấu hình site kia |
+| Node.js | Dùng Node có sẵn nếu từ bản 20 trở lên. Nếu không, cài **riêng** vào `/opt/xcapital-node` (có kiểm tra mã checksum), không đụng Node chung |
+| Gói hệ thống | Chỉ cài gói còn thiếu, dùng `--no-upgrade` nên không nâng cấp gói nào đang có (không chạy `apt upgrade`) |
+| Tường lửa ufw | Nếu đang bật: chỉ **thêm** luật cho 80/443. Nếu đang tắt: **không bật** (bật lên có thể chặn dịch vụ khác) |
+| Thư mục cài | `/opt/xcapital`. Từ chối nếu thư mục đã có dự án khác. Có dịch vụ `xcapital` của dự án khác: từ chối |
+| Quyền | Web chạy bằng người dùng riêng `xcapital` (không root, không đăng nhập được), chỉ ghi được vào `data/` |
+| Tài nguyên | Giới hạn 512MB RAM, 60% một nhân CPU. Lỗi hoặc bị tấn công cũng không làm chậm dự án khác |
+
+Bộ script đã được kiểm thử bằng 60 bài mô phỏng nhiều kiểu VPS (nhiều dự án, Apache giữ cổng 80, trùng tên miền,
+Nginx hỏng sẵn, thư mục đã có dự án khác...). Chạy lại bất cứ lúc nào: `bash deploy/test-lib.sh` và `bash deploy/test-setup-dryrun.sh`.
+Chưa chạy được trên VPS thật vì không có quyền truy cập, nên **luôn xem trước bằng DRY_RUN** (bước 2).
 
 ## Cần chuẩn bị
-- VPS chạy **Ubuntu 22.04/24.04** (hoặc Debian 12), RAM từ 1 GB, có quyền root.
-- **VPS không đặt ở Mỹ**: Binance chặn máy chủ ở Mỹ, bot sẽ không lấy được nến vàng. Singapore, Nhật, Việt Nam, châu Âu đều được.
-- Tên miền (ví dụ `xcapitalfx.net`): tạo bản ghi **A** trỏ về IP của VPS (thêm `www` nếu muốn). Chờ DNS cập nhật vài phút.
-- Bản code mới nhất đã được đẩy lên GitHub (script tải code từ GitHub).
+- VPS **Ubuntu 22.04/24.04 hoặc Debian 12**, quyền root (sudo), còn trống khoảng 1GB đĩa và 300MB RAM.
+- **VPS không đặt ở Mỹ**: Binance chặn máy chủ ở Mỹ, bot sẽ không lấy được nến vàng.
+- Tên miền: tạo bản ghi **A** (và `www`) trỏ về IP VPS. Dùng Cloudflare thì để **DNS only (đám mây xám)**.
+- Code đã được push lên GitHub (script tải code từ đó).
+- Các khoá bí mật trên Render (Supabase, email...) để điền vào `.env`. Chép cả `SESSION_SECRET` để người dùng không bị đăng xuất.
 
-## Cài đặt (khoảng 5–10 phút)
-1. Đăng nhập VPS: `ssh root@IP_CUA_VPS`
-2. Tải script và chạy:
+## Cài đặt
+1. Đăng nhập VPS rồi lấy bộ script (không cài gì, chỉ tải về thư mục tạm):
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/sangsiusao-2004/xcapitalfx-terminal/main/deploy/setup-vps.sh -o setup-vps.sh
-   sudo bash setup-vps.sh xcapitalfx.net email-cua-ban@gmail.com
+   git clone --depth 1 https://github.com/sangsiusao-2004/xcapitalfx-terminal.git /tmp/xcapital-setup
    ```
-3. Lần chạy đầu, script dừng lại và tạo file `/opt/xcapital/.env`. Mở file và điền **giống hệt các biến môi trường đang đặt trên Render**
-   (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, khoá email, `ADMIN_PLAN_KEY`...):
+2. **Xem trước, không thay đổi gì** (bắt buộc làm bước này):
    ```bash
-   nano /opt/xcapital/.env
+   sudo DRY_RUN=1 bash /tmp/xcapital-setup/deploy/setup-vps.sh xcapitalfx.net email-cua-ban@gmail.com
    ```
-   Không cần tự đặt `SESSION_SECRET`, script tự sinh. Nếu muốn người dùng **không bị đăng xuất** khi chuyển từ Render sang VPS,
-   chép đúng giá trị `SESSION_SECRET` từ Render sang.
-4. Chạy lại đúng lệnh ở bước 2. Script sẽ cài thư viện, chạy kiểm thử, bật dịch vụ, cấu hình Nginx, tường lửa và HTTPS.
-5. Mở `https://xcapitalfx.net` để kiểm tra.
+   Script in ra: cổng nó sẽ dùng, file Nginx nó sẽ thêm, và danh sách việc nó **không** làm. Có gì lạ hoặc báo lỗi
+   thì dừng lại, đừng cài; gửi nội dung cho người hỗ trợ.
+3. Cài thật (cùng lệnh, bỏ `DRY_RUN=1`):
+   ```bash
+   sudo bash /tmp/xcapital-setup/deploy/setup-vps.sh xcapitalfx.net email-cua-ban@gmail.com
+   ```
+   Lần đầu script dừng ở bước tạo `/opt/xcapital/.env`. Mở file, điền khoá giống Render (`nano /opt/xcapital/.env`,
+   lưu bằng Ctrl+O, Enter, thoát Ctrl+X), rồi chạy lại **đúng lệnh trên**.
+4. Mở `https://xcapitalfx.net` kiểm tra. `systemctl status xcapital` phải là `active (running)`.
 
-Script tự làm:
-- Chạy web bằng người dùng riêng `xcapital`, không dùng root.
-- Chỉ cho Node nghe trong máy (`127.0.0.1`), mọi truy cập phải đi qua Nginx.
-- Đặt `NODE_ENV=production`. **Bắt buộc**, vì nếu thiếu, server bật chế độ OTP thử và trả mã OTP thẳng về trình duyệt.
-- Tường lửa chỉ mở SSH, 80 và 443. Chứng chỉ HTTPS Let's Encrypt tự gia hạn.
+Tuỳ chọn (đặt trước lệnh, ví dụ `sudo NO_NGINX=1 bash ...`): `NO_NGINX=1` không đụng Nginx/HTTPS/tường lửa ·
+`SKIP_HTTPS=1` bỏ qua cấp HTTPS · `PORT=3150` ép cổng · `APP_DIR=/opt/ten-khac` đổi thư mục cài.
 
 ## Cập nhật khi có code mới
-Sau khi đẩy code lên GitHub:
 ```bash
 sudo bash /opt/xcapital/deploy/update.sh
 ```
-Script tải code mới, chạy kiểm thử rồi mới khởi động lại. Nếu kiểm thử lỗi, nó tự quay về bản cũ và web vẫn chạy bình thường.
+Tải code, chạy kiểm thử rồi mới khởi động lại. Kiểm thử lỗi hoặc bản mới không chạy được thì **tự quay về bản cũ**.
+
+## Gỡ cài đặt (chỉ xoá phần của XCapital)
+```bash
+sudo bash /opt/xcapital/deploy/uninstall.sh xcapitalfx.net           # gỡ dịch vụ + site Nginx, giữ code và dữ liệu
+sudo bash /opt/xcapital/deploy/uninstall.sh xcapitalfx.net --purge   # xoá luôn code, dữ liệu, Node riêng, chứng chỉ, người dùng
+```
 
 ## Lệnh hay dùng
 | Việc | Lệnh |
 |---|---|
-| Xem log trực tiếp | `journalctl -u xcapital -f` |
+| Xem log | `journalctl -u xcapital -f` |
 | Trạng thái | `systemctl status xcapital` |
 | Khởi động lại | `sudo systemctl restart xcapital` |
-| Kiểm tra web | `curl http://127.0.0.1:3000/api/health` |
+| Cổng web đang dùng | `grep PORT /etc/systemd/system/xcapital.service` |
 
-## Chuyển từ Render sang VPS an toàn
+## Chuyển từ Render sang VPS
 1. Cài xong trên VPS, kiểm tra kỹ bằng tên miền.
-2. Nếu dùng Supabase, tài khoản người dùng dùng chung nên không mất gì. Nếu **không** dùng Supabase, dữ liệu tài khoản nằm trong
-   `data/auth-store.json` của Render và sẽ không tự sang VPS.
-3. Khi VPS chạy ổn vài ngày, tạm dừng (Suspend) dịch vụ trên Render.
+2. Có Supabase thì tài khoản dùng chung, không mất gì. **Không** dùng Supabase thì dữ liệu nằm trong `data/auth-store.json`
+   trên Render và sẽ không tự sang VPS.
+3. Chạy ổn vài ngày thì Suspend dịch vụ trên Render.
 
 ## Repo đang công khai
-Hiện ai cũng đọc được toàn bộ code trên GitHub, kể cả thuật toán phân tích. Muốn giấu:
-1. GitHub → repo → Settings → Change visibility → **Private**.
-2. Trên VPS tạo khoá: `sudo -u xcapital mkdir -p -m 700 /home/xcapital/.ssh && sudo -u xcapital ssh-keygen -t ed25519 -N "" -f /home/xcapital/.ssh/id_ed25519`,
-   rồi `cat /home/xcapital/.ssh/id_ed25519.pub`.
-3. GitHub → repo → Settings → Deploy keys → Add deploy key, dán khoá vừa in ra (chỉ cần quyền đọc).
-4. Chạy setup với địa chỉ SSH:
-   `sudo bash setup-vps.sh xcapitalfx.net email@gmail.com git@github.com:sangsiusao-2004/xcapitalfx-terminal.git`
-   (nếu đã cài trước đó: `sudo -u xcapital git -C /opt/xcapital remote set-url origin git@github.com:sangsiusao-2004/xcapitalfx-terminal.git`).
-   Khi repo đã riêng tư, lệnh `curl` ở bước Cài đặt sẽ không tải được: hãy chép file `setup-vps.sh` lên VPS bằng `scp`.
+Ai cũng đọc được toàn bộ code, kể cả thuật toán. Muốn giấu: GitHub → Settings → Change visibility → Private, rồi:
+1. Trên VPS: `sudo -u xcapital mkdir -p -m 700 /home/xcapital/.ssh && sudo -u xcapital ssh-keygen -t ed25519 -N "" -f /home/xcapital/.ssh/id_ed25519`
+   và `cat /home/xcapital/.ssh/id_ed25519.pub`.
+2. GitHub → repo → Settings → Deploy keys → Add deploy key, dán khoá (chỉ cần quyền đọc).
+3. Đổi địa chỉ: `sudo -u xcapital git -C /opt/xcapital remote set-url origin git@github.com:sangsiusao-2004/xcapitalfx-terminal.git`.
+Khi repo riêng tư, lệnh `git clone` ở bước 1 sẽ không chạy: chép thư mục `deploy/` lên VPS bằng `scp`.
+
+## Gặp lỗi thì làm gì
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Script dừng với dòng `CÓ VẤN ĐỀ` | Đó là kiểm tra an toàn đã chặn một xung đột với dự án khác; đọc dòng `x` để biết cụ thể. Chưa có gì bị thay đổi |
+| Không tải được repo | Chưa push code, hoặc repo đã chuyển riêng tư (xem phần trên) |
+| Cấp HTTPS lỗi | Tên miền chưa trỏ đúng IP, hoặc nhà cung cấp VPS chặn cổng 80/443. Web vẫn chạy bằng http. Sửa rồi chạy lại lệnh cài |
+| 502 Bad Gateway | Dịch vụ không chạy: `journalctl -u xcapital -n 50` |
+| Bot báo không lấy được dữ liệu nến vàng | VPS bị Binance chặn (đặt ở Mỹ?) |
+| Đăng nhập báo lỗi máy chủ | Sai khoá Supabase trong `.env`. Sửa rồi `sudo systemctl restart xcapital` |
 
 ## Giải pháp tạm nếu chưa muốn rời Render
-Cho VPS "gõ cửa" Render mỗi 10 phút để Render không ngủ (bản miễn phí đủ 750 giờ/tháng cho 1 dịch vụ chạy liên tục):
+Cho VPS "gõ cửa" Render mỗi 10 phút để Render không ngủ:
 ```bash
 (crontab -l 2>/dev/null; echo "*/10 * * * * curl -fsS https://TEN-APP.onrender.com/api/health >/dev/null") | crontab -
 ```
-Cách này chỉ là tạm thời: Render có thể đổi chính sách, và Render vẫn tự khởi động lại web mỗi lần deploy.
+Chỉ là tạm thời: Render có thể đổi chính sách, và Render vẫn khởi động lại web mỗi lần deploy.

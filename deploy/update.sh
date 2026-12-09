@@ -1,35 +1,64 @@
 #!/usr/bin/env bash
-# Cập nhật web lên bản mới nhất trên GitHub (chạy bằng root trên VPS):
+# Cập nhật XCapital AI lên bản mới nhất trên GitHub (chạy bằng root trên VPS):
 #   sudo bash /opt/xcapital/deploy/update.sh
-# Nếu kiểm thử lỗi thì DỪNG, bản đang chạy vẫn giữ nguyên.
+# Chỉ đụng tới thư mục và dịch vụ của XCapital. Bản mới lỗi kiểm thử hoặc không khởi động
+# được thì TỰ QUAY VỀ bản cũ, web vẫn chạy như trước.
 set -euo pipefail
-APP_DIR=/opt/xcapital
-APP_USER=xcapital
-# Chạy lệnh dưới người dùng của web, với HOME riêng (npm/git cần ghi bộ nhớ đệm vào đó).
-as_app() { runuser -u "$APP_USER" -- env HOME="/home/$APP_USER" "$@"; }
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/lib.sh"
 
-if [ "$(id -u)" -ne 0 ]; then echo "Hãy chạy bằng root: sudo bash $0"; exit 1; fi
+APP_DIR="${APP_DIR:-/opt/xcapital}"
+APP_USER=xcapital
+SERVICE=xcapital
+UNIT="${UNIT_DIR:-/etc/systemd/system}/$SERVICE.service"
+
+die() { printf '\nDỪNG: %s\n' "$*" >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "Hãy chạy bằng root: sudo bash $0"
+[ -f "$UNIT" ] || die "Chưa thấy dịch vụ $SERVICE. Hãy chạy setup-vps.sh trước."
+
+PORT=$(unit_env "$UNIT" PORT)
+NODE_BIN=$(unit_exec_bin "$UNIT")
+NODE_DIR=$(dirname "$NODE_BIN")
+[ -n "$PORT" ] && [ -x "$NODE_BIN" ] || die "Không đọc được cổng hoặc Node từ $UNIT."
+as_app() { runuser -u "$APP_USER" -- env HOME="/home/$APP_USER" PATH="$NODE_DIR:$PATH" "$@"; }
+
+healthy() {
+  for _ in $(seq 1 20); do
+    curl -fsS -m 3 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
 
 cd "$APP_DIR"
-OLD=$(as_app git rev-parse --short HEAD)
-as_app git pull --ff-only
-NEW=$(as_app git rev-parse --short HEAD)
-echo "Mã nguồn: $OLD -> $NEW"
-
-if ! as_app bash -c "cd '$APP_DIR' && npm ci && npm test"; then
-  echo "!! Bản mới không qua kiểm thử. Quay về bản cũ $OLD, web vẫn chạy như trước."
-  as_app git reset --hard "$OLD"
-  as_app bash -c "cd '$APP_DIR' && npm ci"
-  exit 1
+if [ -n "$(as_app git status --porcelain --untracked-files=no)" ]; then
+  die "Code trên VPS đã bị sửa tay (git status không sạch). Hãy xử lý trước để khỏi mất thay đổi."
 fi
 
-cp "$APP_DIR/deploy/xcapital.service" /etc/systemd/system/xcapital.service
-systemctl daemon-reload
-systemctl restart xcapital
-sleep 2
-if curl -fsS http://127.0.0.1:3000/api/health >/dev/null; then
-  echo "Đã cập nhật và khởi động lại thành công."
-else
-  echo "!! Web không phản hồi sau khi khởi động lại. Xem log: journalctl -u xcapital -n 100"
+OLD=$(as_app git rev-parse HEAD)
+as_app git pull --ff-only
+NEW=$(as_app git rev-parse HEAD)
+echo "Mã nguồn: ${OLD:0:7} -> ${NEW:0:7}"
+
+if [ "$OLD" = "$NEW" ]; then
+  echo "Đã là bản mới nhất, không cần cập nhật."
+  exit 0
+fi
+
+rollback() {
+  echo "!! $1 Quay về bản cũ ${OLD:0:7}."
+  as_app git reset --hard "$OLD"
+  as_app bash -c "cd '$APP_DIR' && npm ci --no-audit --no-fund" || true
+  systemctl restart "$SERVICE" || true
+  healthy && echo "Web đã chạy lại bình thường ở bản cũ." || echo "!! Web chưa phản hồi, xem: journalctl -u $SERVICE -n 50"
   exit 1
+}
+
+as_app bash -c "cd '$APP_DIR' && npm ci --no-audit --no-fund && HOST=127.0.0.1 npm test" || rollback "Bản mới không qua kiểm thử."
+systemctl restart "$SERVICE"
+healthy || rollback "Bản mới không khởi động được."
+
+echo "Đã cập nhật và khởi động lại thành công."
+if as_app git diff --name-only "$OLD" "$NEW" -- deploy/ | grep -q .; then
+  echo "Lưu ý: cấu hình trong deploy/ có thay đổi. Chạy lại setup-vps.sh (cùng tên miền) để áp dụng vào dịch vụ/Nginx."
 fi

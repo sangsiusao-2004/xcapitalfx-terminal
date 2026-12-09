@@ -89,10 +89,20 @@ node_major_of() {
   echo "${v%%.*}"
 }
 
-# In đường dẫn node của hệ thống nếu phiên bản >= 20, ngược lại trả mã lỗi.
+# Node nằm trong thư mục cá nhân (/root, /home: thường là nvm) thì người dùng riêng 'xcapital'
+# không chạy được, nên không dùng.
+node_path_usable() {
+  case "$1" in
+    /root/* | /home/*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+# In đường dẫn node của hệ thống nếu phiên bản >= 20 và dùng chung được, ngược lại trả mã lỗi.
 find_system_node() {
   local n v
   n=$(command -v node 2>/dev/null) || return 1
+  node_path_usable "$n" || return 1
   v=$("$n" -v 2>/dev/null) || return 1
   [ "$(node_major_of "$v")" -ge 20 ] || return 1
   echo "$n"
@@ -115,4 +125,18 @@ valid_domain() {
 
 valid_email() {
   [[ $1 =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]
+}
+
+# ufw đang bật? Lưu kết quả vào biến rồi so, tránh `lệnh | grep -q` kết hợp pipefail báo sai do SIGPIPE.
+ufw_active() {
+  local out
+  command -v ufw >/dev/null || return 1
+  out=$(ufw status 2>/dev/null || true)
+  [[ $out == *'Status: active'* ]]
+}
+
+ufw_has_profile() { # $1 = tên profile, ví dụ 'Nginx Full'
+  local out
+  out=$(ufw app list 2>/dev/null || true)
+  [[ $out == *"$1"* ]]
 }
