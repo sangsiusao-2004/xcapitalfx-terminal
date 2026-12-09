@@ -914,6 +914,8 @@ function handleApiError(err) {
   // Cookie phiên hết hạn hoặc bị server từ chối: quay lại trang đăng nhập thay vì
   // để người dùng kẹt trên trang đã mất quyền truy cập.
   if (/chua dang nhap|phien da het han/.test(plain)) { logout(); return; }
+  // Còn dùng mật khẩu tạm: máy chủ chặn tính năng cho tới khi đổi mật khẩu.
+  if (/doi mat khau truoc|mat khau tam/.test(plain)) { window.location.href = '/auth/login?change=1'; return; }
   if (/het luot|nang cap|limit|quota/.test(plain)) { openQuotaModal(message); return; }
   const wait = plain.match(/cho them (\d+) giay/);
   if (wait) { setCooldown(Number(wait[1])); toast(message); return; }
@@ -1194,6 +1196,7 @@ function handleAction(action, el) {
     case 'settings-mobile': closeSheets(); openModal('settings-modal'); break;
     case 'telegram': openTelegram(); break;
     case 'show-welcome': closeHub(); openModal('welcome-modal'); break;
+    case 'change-password': window.location.href = '/auth/login?change=1'; break;
     case 'close-modal': closeModals(); break;
     case 'logout': el.disabled = true; logout(); break;
     default: break;

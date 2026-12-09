@@ -83,12 +83,17 @@ function limitAuth(req, scope, body, ipLimit, idLimit, windowMs) {
 // phân tích tín hiệu tin thẳng `userEmail` trong request, nên ai cũng tự xưng email
 // khác để có quota mới hoặc xem/phá lượt dùng của người khác. Đây là lỗ hổng thật
 // cần vá trước, không phải việc làm rối mã phía trình duyệt (xem ghi chú cuối file).
-function requireSession(req) {
-  const session = sessionService.getSession(req);
-  if (!session || !session.email) {
+// Ngoài cookie còn kiểm tra tài khoản còn tồn tại và cookie chưa bị thu hồi (đổi mật khẩu → cookie
+// cũ chết), và chặn tài khoản còn dùng mật khẩu tạm: phải đổi mật khẩu trước khi dùng tính năng khác.
+async function requireSession(req, { allowPasswordChange = false } = {}) {
+  const user = await authService.getSessionUser(sessionService.getSession(req));
+  if (!user) {
     throw new HttpError(401, 'Chưa đăng nhập hoặc phiên đã hết hạn. Vui lòng đăng nhập lại.');
   }
-  return session.email;
+  if (user.mustChangePassword && !allowPasswordChange) {
+    throw new HttpError(403, 'Bạn đang dùng mật khẩu tạm. Hãy đổi mật khẩu trước khi tiếp tục.');
+  }
+  return user.email;
 }
 
 // Giới hạn theo IP cho các API đọc công khai (không cần đăng nhập), để không ai
@@ -111,11 +116,8 @@ function safeKeyEquals(a, b) {
 // có phiên admin thì chấp nhận Admin Key qua header (cho automation/bootstrap), có giới
 // hạn tần suất + so khoá thời gian cố định để chống dò khoá. Sai hết -> 403, không lộ gì.
 async function assertAdmin(req, scope) {
-  const session = sessionService.getSession(req);
-  if (session && session.email) {
-    const user = await authService.getPublicUser(session.email);
-    if (user && user.role === 'admin') return user.email;
-  }
+  const user = await authService.getSessionUser(sessionService.getSession(req));
+  if (user && user.role === 'admin' && !user.mustChangePassword) return user.email;
   rateLimit(`${scope}:ip:${clientIp(req)}`, 10, 15 * MIN);
   const providedKey = String(req.headers['x-admin-plan-key'] || '').trim();
   const expectedKey = String(CONFIG.adminPlanKey || '').trim();
@@ -159,15 +161,14 @@ async function routeApi(req, res, url) {
     const body = await readRequestBody(req);
     limitAuth(req, 'login', body, 30, 8, 15 * MIN);
     const data = await authService.login(body);
-    sessionService.setSessionCookie(req, res, data.email);
+    sessionService.setSessionCookie(req, res, data.email, await authService.getSessionVersion(data.email));
     sendSuccess(res, data, 'Đăng nhập thành công');
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/auth/me') {
     limitPublic(req, 'auth-me', 120, 5 * MIN);
-    const session = sessionService.getSession(req);
-    const user = session ? await authService.getPublicUser(session.email) : null;
+    const user = await authService.getSessionUser(sessionService.getSession(req));
     if (!user) {
       sessionService.clearSessionCookie(req, res);
       sendError(res, 401, 'Chưa đăng nhập hoặc phiên đã hết hạn');
@@ -185,7 +186,7 @@ async function routeApi(req, res, url) {
 
   // Người dùng tự đổi mật khẩu: email lấy từ phiên (không tin body), cần đúng mật khẩu hiện tại.
   if (req.method === 'POST' && url.pathname === '/api/auth/change-password') {
-    const email = requireSession(req);
+    const email = await requireSession(req, { allowPasswordChange: true });
     rateLimit(`change-pw:ip:${clientIp(req)}`, 20, 15 * MIN);
     const body = await readRequestBody(req);
     const data = await authService.changePassword({
@@ -193,7 +194,8 @@ async function routeApi(req, res, url) {
       currentPassword: body.currentPassword,
       newPassword: body.newPassword,
     });
-    sessionService.setSessionCookie(req, res, email);
+    // Mật khẩu đổi → cookie cũ đã chết; cấp cookie mới cho chính phiên đang đổi.
+    sessionService.setSessionCookie(req, res, email, await authService.getSessionVersion(email));
     sendSuccess(res, data, 'Đổi mật khẩu thành công');
     return;
   }
@@ -249,7 +251,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/signal/usage') {
-    const email = requireSession(req);
+    const email = await requireSession(req);
     const data = await signalQuotaService.getUsageStatus(email);
     sendJson(res, 200, { ok: true, data });
     return;
@@ -314,7 +316,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/ai/chat') {
-    const email = requireSession(req);
+    const email = await requireSession(req);
     rateLimit(`ai-chat:ip:${clientIp(req)}`, 60, 10 * MIN);
     const body = await readRequestBody(req);
     await signalQuotaService.assertCanAnalyze(email);
@@ -325,7 +327,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/ai/signal') {
-    const email = requireSession(req);
+    const email = await requireSession(req);
     rateLimit(`ai-signal:ip:${clientIp(req)}`, 60, 10 * MIN);
     const body = await readRequestBody(req);
     await signalQuotaService.assertCanAnalyze(email);
@@ -342,11 +344,16 @@ async function routeApi(req, res, url) {
 // Trang terminal chỉ phục vụ khi có cookie phiên hợp lệ; chưa đăng nhập thì chuyển về /auth/login.
 async function sendProtectedApp(req, res, filePath) {
   try {
-    const session = sessionService.getSession(req);
-    const user = session ? await authService.getPublicUser(session.email) : null;
+    const user = await authService.getSessionUser(sessionService.getSession(req));
     if (!user) {
       sessionService.clearSessionCookie(req, res);
       res.writeHead(302, { Location: '/auth/login', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    // Còn dùng mật khẩu tạm: đưa tới màn đổi mật khẩu thay vì vào ứng dụng.
+    if (user.mustChangePassword) {
+      res.writeHead(302, { Location: '/auth/login?change=1', 'Cache-Control': 'no-store' });
       res.end();
       return;
     }

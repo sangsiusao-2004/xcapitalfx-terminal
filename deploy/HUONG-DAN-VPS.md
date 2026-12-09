@@ -32,7 +32,11 @@ Chưa chạy được trên VPS thật vì không có quyền truy cập, nên *
 - **VPS không đặt ở Mỹ**: Binance chặn máy chủ ở Mỹ, bot sẽ không lấy được nến vàng.
 - Tên miền: tạo bản ghi **A** (và `www`) trỏ về IP VPS. Dùng Cloudflare thì để **DNS only (đám mây xám)**.
 - Code đã được push lên GitHub (script tải code từ đó).
-- Các khoá bí mật trên Render (Supabase, email...) để điền vào `.env`. Chép cả `SESSION_SECRET` để người dùng không bị đăng xuất.
+- Các khoá Supabase (và email nếu có) trên Render để điền vào `.env`.
+- **KHÔNG chép `SESSION_SECRET` từ Render.** Khoá này ký cookie đăng nhập; bản cũ có thể từng lộ (file `data/session-secret`
+  của bản cũ từng bị phục vụ công khai). Script tự sinh khoá **mới** trên VPS. Hệ quả: mọi người đăng nhập một lần lại, và
+  mọi cookie cũ (kể cả của kẻ xấu) mất hiệu lực. Đây là điều mong muốn.
+- Bảng `xcapital_users` đang có trên Supabase cần **thêm cột mới** (xem mục "Cập nhật bảng Supabase" bên dưới) trước khi chạy.
 
 ## Cài đặt
 1. Đăng nhập VPS rồi lấy bộ script (không cài gì, chỉ tải về thư mục tạm):
@@ -76,11 +80,24 @@ sudo bash /opt/xcapital/deploy/uninstall.sh xcapitalfx.net --purge   # xoá luô
 | Khởi động lại | `sudo systemctl restart xcapital` |
 | Cổng web đang dùng | `grep PORT /etc/systemd/system/xcapital.service` |
 
+## Cập nhật bảng Supabase (làm MỘT LẦN, trước khi chạy bản mới)
+Bản mới thêm cột `role` và `must_change_password`. `supabase/schema.sql` chỉ tạo bảng khi chưa có nên **không** sửa bảng cũ.
+Vào Supabase Dashboard → SQL Editor → New query → dán toàn bộ file `supabase/migrations/001-add-role-and-must-change-password.sql`
+→ Run. Chạy lại nhiều lần vẫn an toàn và không xoá dữ liệu.
+
+## Tạo tài khoản admin đầu tiên
+Sau khi cài xong và đã có `.env` đúng khoá Supabase:
+```bash
+cd /opt/xcapital && sudo -u xcapital node scripts/create-admin.js
+```
+Đăng nhập admin rồi vào `/admin` để cấp tài khoản cho khách. Khách nhận mật khẩu tạm và bị bắt đổi ngay lần đăng nhập đầu.
+
 ## Chuyển từ Render sang VPS
 1. Cài xong trên VPS, kiểm tra kỹ bằng tên miền.
 2. Có Supabase thì tài khoản dùng chung, không mất gì. **Không** dùng Supabase thì dữ liệu nằm trong `data/auth-store.json`
    trên Render và sẽ không tự sang VPS.
 3. Chạy ổn vài ngày thì Suspend dịch vụ trên Render.
+4. Trên Render (hoặc khi tắt hẳn), **đổi `SESSION_SECRET` sang giá trị mới** nếu còn để chạy, để cookie cũ không dùng được nữa.
 
 ## Repo đang công khai
 Ai cũng đọc được toàn bộ code, kể cả thuật toán. Muốn giấu: GitHub → Settings → Change visibility → Private, rồi:

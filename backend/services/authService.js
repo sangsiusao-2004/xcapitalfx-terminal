@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const repository = require('../repositories/authRepository');
 const { HttpError } = require('../utils/jsonResponse');
+const sessionService = require('./sessionService');
 
 // Tên đăng nhập tự do: 3–32 ký tự, chỉ gồm chữ thường a-z, số, dấu . _ - và @ (để các tài
 // khoản cũ dạng email vẫn hợp lệ). Phải bắt đầu bằng chữ hoặc số, không có khoảng trắng.
@@ -61,6 +62,21 @@ function validateEmail(email) {
 async function getPublicUser(email) {
   const user = await repository.getUserByEmail(email);
   return user ? publicUser(user) : null;
+}
+
+// Người dùng ứng với một cookie phiên, hoặc null nếu tài khoản không còn tồn tại hay mật khẩu đã
+// đổi/đặt lại kể từ lúc cấp cookie (phiên cũ bị thu hồi).
+async function getSessionUser(session) {
+  if (!session || !session.email) return null;
+  const user = await repository.getUserByEmail(session.email);
+  if (!user || !sessionService.matchesVersion(session, user.passwordHash)) return null;
+  return publicUser(user);
+}
+
+// Giá trị "phiên bản" để gắn vào cookie mới (gọi sau khi đăng nhập hoặc đổi mật khẩu thành công).
+async function getSessionVersion(email) {
+  const user = await repository.getUserByEmail(email);
+  return user ? sessionService.versionFor(user.passwordHash) : null;
 }
 
 async function login({ user, email, password } = {}) {
@@ -209,6 +225,8 @@ async function listUsers() {
 
 module.exports = {
   getPublicUser,
+  getSessionUser,
+  getSessionVersion,
   listUsers,
   login,
   createUser,

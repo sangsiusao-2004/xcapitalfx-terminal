@@ -22,6 +22,9 @@ function getSecret() {
     cachedSecret = '';
   }
   if (!cachedSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('[session] Chưa đặt SESSION_SECRET trong môi trường: đang dùng khoá lưu trong data/session-secret. Hãy đặt SESSION_SECRET riêng trong .env.');
+    }
     cachedSecret = crypto.randomBytes(32).toString('hex');
     try {
       fs.mkdirSync(path.dirname(SECRET_PATH), { recursive: true });
@@ -37,9 +40,25 @@ function sign(payload) {
   return crypto.createHmac('sha256', getSecret()).update(payload).digest('base64url');
 }
 
-function createToken(email) {
+// "Phiên bản phiên" gắn với mật khẩu hiện tại của tài khoản (băm HMAC, không lộ mật khẩu).
+// Đổi hoặc đặt lại mật khẩu thì giá trị này đổi theo, nên mọi cookie đăng nhập cũ (kể cả cookie
+// bị đánh cắp) mất hiệu lực ngay, không phải chờ hết 7 ngày.
+function versionFor(passwordHash) {
+  return crypto.createHmac('sha256', getSecret()).update('sv1:' + String(passwordHash || '')).digest('base64url').slice(0, 22);
+}
+
+// Cookie có đúng phiên bản của mật khẩu hiện tại không? Cookie không có phiên bản coi là không hợp lệ.
+function matchesVersion(session, passwordHash) {
+  if (!session || typeof session.v !== 'string' || !session.v) return false;
+  const expected = Buffer.from(versionFor(passwordHash));
+  const actual = Buffer.from(session.v);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+function createToken(email, version) {
   const payload = Buffer.from(JSON.stringify({
     email,
+    v: version,
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SEC,
   })).toString('base64url');
   return `${payload}.${sign(payload)}`;
@@ -88,8 +107,8 @@ function buildCookie(req, value, maxAgeSec) {
   return parts.join('; ');
 }
 
-function setSessionCookie(req, res, email) {
-  res.setHeader('Set-Cookie', buildCookie(req, createToken(email), SESSION_TTL_SEC));
+function setSessionCookie(req, res, email, version) {
+  res.setHeader('Set-Cookie', buildCookie(req, createToken(email, version), SESSION_TTL_SEC));
 }
 
 function clearSessionCookie(req, res) {
@@ -102,6 +121,8 @@ function getSession(req) {
 }
 
 module.exports = {
+  versionFor,
+  matchesVersion,
   setSessionCookie,
   clearSessionCookie,
   getSession,

@@ -256,7 +256,18 @@ test('Admin nâng khách lên VIP: /api/signal/usage của khách phản ánh g�
   assert.strictEqual(up.data.data.plan, 'VIP');
 
   const created = await authService.adminResetPassword({ email: 'khach-hai@vidu.com' });
-  const { cookie } = await loginCookie('khach-hai@vidu.com', created.tempPassword);
+  const first = await loginCookie('khach-hai@vidu.com', created.tempPassword);
+  // Còn mật khẩu tạm: chưa được dùng tính năng, phải đổi mật khẩu trước.
+  const blocked = await request('/api/signal/usage', { headers: { Cookie: first.cookie } });
+  assert.strictEqual(blocked.status, 403);
+  const changed = await request('/api/auth/change-password', {
+    method: 'POST', headers: { Cookie: first.cookie },
+    body: { currentPassword: created.tempPassword, newPassword: 'MatKhauVip#2026' },
+  });
+  assert.strictEqual(changed.status, 200);
+  const cookie = changed.headers && changed.headers['set-cookie']
+    ? changed.headers['set-cookie'][0].split(';')[0]
+    : (await loginCookie('khach-hai@vidu.com', 'MatKhauVip#2026')).cookie;
   const usage = await request('/api/signal/usage', { headers: { Cookie: cookie } });
   assert.strictEqual(usage.status, 200);
   assert.strictEqual(usage.data.data.plan, 'VIP');

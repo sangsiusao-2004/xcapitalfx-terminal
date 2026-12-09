@@ -181,6 +181,9 @@ input::placeholder { color: #565f6d; }
 }
 .alert.show { display: block; }
 .alert.success { color: var(--ok); background: rgba(20,184,166,0.08); border-color: rgba(20,184,166,0.4); }
+.change-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; }
+.link-btn { background: none; border: 0; padding: 4px 0; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+.link-btn:hover { color: var(--text); }
 
 .secure-note { margin-top: 14px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; color: var(--muted); }
 .secure-note svg { width: 14px; height: 14px; fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -336,6 +339,56 @@ input::placeholder { color: #565f6d; }
           <div class="secure-note">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
             Kết nối bảo mật · Phiên đăng nhập lưu 7 ngày
+          </div>
+        </form>
+      </div>
+
+      <!-- ĐỔI MẬT KHẨU -->
+      <div id="view-change" class="view" hidden>
+        <div class="lock-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        </div>
+        <h2 id="change-title">ĐỔI MẬT KHẨU</h2>
+        <div class="lead" id="change-lead">Đặt mật khẩu mới (tối thiểu 8 ký tự).</div>
+        <form id="form-change" novalidate>
+          <div id="change-alert" class="alert" role="alert"></div>
+          <div class="field">
+            <label for="chg-current">Mật khẩu hiện tại</label>
+            <div class="input-wrap">
+              <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+              <input type="password" id="chg-current" placeholder="••••••••" autocomplete="current-password">
+              <button type="button" class="toggle-pw" data-toggle-pw="chg-current" aria-label="Hiện mật khẩu" aria-pressed="false">
+                <svg class="eye-open" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="chg-new">Mật khẩu mới</label>
+            <div class="input-wrap">
+              <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+              <input type="password" id="chg-new" placeholder="••••••••" autocomplete="new-password">
+              <button type="button" class="toggle-pw" data-toggle-pw="chg-new" aria-label="Hiện mật khẩu" aria-pressed="false">
+                <svg class="eye-open" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="chg-confirm">Nhập lại mật khẩu mới</label>
+            <div class="input-wrap">
+              <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+              <input type="password" id="chg-confirm" placeholder="••••••••" autocomplete="new-password">
+              <button type="button" class="toggle-pw" data-toggle-pw="chg-confirm" aria-label="Hiện mật khẩu" aria-pressed="false">
+                <svg class="eye-open" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="btn-main" id="btn-change" data-label="ĐỔI MẬT KHẨU →">ĐỔI MẬT KHẨU →</button>
+          <div class="change-actions">
+            <button type="button" class="link-btn" id="change-back" hidden>← Quay lại</button>
+            <button type="button" class="link-btn" id="change-logout">Đăng xuất</button>
           </div>
         </form>
       </div>
@@ -583,6 +636,12 @@ document.addEventListener('DOMContentLoaded', function () {
       try {
         var profile = await apiPost('/api/auth/login', { user: user, password: password });
         if (!profile || !profile.email) throw new Error('Dữ liệu tài khoản không hợp lệ.');
+        // Mật khẩu tạm do admin cấp: bắt đổi ngay, chưa cho vào ứng dụng.
+        if (profile.mustChangePassword) {
+          setVal('login-pw', '');
+          openChange({ forced: true, current: password });
+          return;
+        }
         try {
           saveSession(profile);
         } catch (storageErr) {
@@ -595,6 +654,73 @@ document.addEventListener('DOMContentLoaded', function () {
         setVal('login-pw', '');
       }
     });
+  });
+
+  // ---------------------------------------------------------------
+  // ĐỔI MẬT KHẨU (bắt buộc với mật khẩu tạm, hoặc tự nguyện qua /auth/login?change=1)
+  // ---------------------------------------------------------------
+  var changeForced = false;
+
+  function showView(name) {
+    var login = $('view-login');
+    var change = $('view-change');
+    if (login) login.hidden = name !== 'login';
+    if (change) change.hidden = name !== 'change';
+  }
+
+  function openChange(opts) {
+    opts = opts || {};
+    changeForced = Boolean(opts.forced);
+    showView('change');
+    clearAlert('change-alert');
+    setVal('chg-new', '');
+    setVal('chg-confirm', '');
+    setVal('chg-current', opts.current || '');
+    var title = $('change-title');
+    var lead = $('change-lead');
+    var back = $('change-back');
+    if (title) title.textContent = changeForced ? 'BẮT BUỘC ĐỔI MẬT KHẨU' : 'ĐỔI MẬT KHẨU';
+    if (lead) lead.textContent = changeForced
+      ? 'Bạn đang dùng mật khẩu tạm do admin cấp. Hãy đặt mật khẩu mới (tối thiểu 8 ký tự) để tiếp tục.'
+      : 'Đặt mật khẩu mới (tối thiểu 8 ký tự). Mọi thiết bị khác đang đăng nhập sẽ bị đăng xuất.';
+    if (back) back.hidden = changeForced;
+    var next = $(opts.current ? 'chg-new' : 'chg-current');
+    if (next) { try { next.focus({ preventScroll: true }); } catch (e) { next.focus(); } }
+  }
+
+  on($('form-change'), 'submit', function (e) {
+    e.preventDefault();
+    runWithButton($('btn-change'), 'ĐANG XỬ LÝ...', async function () {
+      clearAlert('change-alert');
+      var current = val('chg-current', false);
+      var next = val('chg-new', false);
+      var confirm = val('chg-confirm', false);
+
+      if (!current || !next || !confirm) { showAlert('change-alert', '⚠ Vui lòng nhập đầy đủ thông tin'); return; }
+      if (next.length < 8) { showAlert('change-alert', '⚠ Mật khẩu mới tối thiểu 8 ký tự'); return; }
+      if (next !== confirm) { showAlert('change-alert', '⚠ Hai lần nhập mật khẩu mới không khớp'); return; }
+      if (next === current) { showAlert('change-alert', '⚠ Mật khẩu mới phải khác mật khẩu hiện tại'); return; }
+
+      try {
+        var profile = await apiPost('/api/auth/change-password', { currentPassword: current, newPassword: next });
+        if (profile && profile.email) {
+          try { saveSession(profile); } catch (storageErr) { /* storage bị chặn: trang chính vẫn đọc phiên từ cookie */ }
+        }
+        showAlert('change-alert', '✓ Đã đổi mật khẩu. Đang chuyển hướng...', 'success');
+        window.location.replace(DASHBOARD_URL);
+      } catch (err) {
+        showAlert('change-alert', '✗ ' + (err.message || 'Không đổi được mật khẩu'));
+      }
+    });
+  });
+
+  on($('change-back'), 'click', function () { window.location.replace(DASHBOARD_URL); });
+  on($('change-logout'), 'click', async function () {
+    try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch (err) { /* vẫn đăng xuất phía trình duyệt */ }
+    clearSession();
+    showView('login');
+    var u = $('login-user');
+    if (u) u.focus();
   });
 
   // ---------------------------------------------------------------
@@ -620,6 +746,9 @@ document.addEventListener('DOMContentLoaded', function () {
       var res = await fetch('/api/auth/me', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
       var payload = res.ok ? await res.json() : null;
       if (payload && payload.data && payload.data.email) {
+        var wantsChange = new URLSearchParams(window.location.search).get('change') === '1';
+        if (payload.data.mustChangePassword) { openChange({ forced: true }); return true; }
+        if (wantsChange) { openChange({ forced: false }); return true; }
         saveSession(payload.data);
         window.location.replace(DASHBOARD_URL);
         return true;
