@@ -38,7 +38,7 @@
         <div class="brand-mark"><img src="/assets/favicon.png?v=2" alt="X Capital"></div>
         <div>
           <div class="brand-name">X Capital AI</div>
-          <div class="brand-sub">Trade Intelligence V1.0</div>
+          <div class="brand-sub">Trade Intelligence V2.5</div>
         </div>
       </div>
       <nav class="nav" id="nav">
@@ -91,6 +91,7 @@
             <option value="30m">M30 (30 phút)</option>
             <option value="1h">1H (1 giờ)</option>
             <option value="4h">4H (4 giờ)</option>
+            <option value="1d">1D (1 ngày)</option>
           </select>
         </label>
         <label class="control"><span class="k">Nguồn</span>
@@ -125,7 +126,7 @@
         <div class="brand-mark"><img src="/assets/favicon.png?v=2" alt="X Capital"></div>
         <div>
           <div class="brand-name">X Capital AI</div>
-          <div class="brand-sub">Trade Intel v1</div>
+          <div class="brand-sub">Trade Intel v2.5</div>
         </div>
       </div>
       <div class="m-controls">
@@ -142,6 +143,7 @@
           <option value="30m">M30</option>
           <option value="1h">1H</option>
           <option value="4h">4H</option>
+          <option value="1d">1D</option>
         </select>
         <button class="btn-exit" data-action="logout" type="button">Thoát</button>
       </div>
@@ -220,11 +222,11 @@
           <div class="pipe-top"><span style="display:flex;align-items:center;gap:8px"><span class="dot"></span>X CAPITAL AI ANALYSIS LIVE</span><span data-bind-text="symtf">XAUUSD · 1H</span></div>
           <div class="pipe-title" id="pipe-title">Sẵn sàng phân tích</div>
           <div class="pipe-steps" id="pipe-steps">
-            <div class="pipe-step" data-step="0"><b>MARKET DATA</b><span>Lấy nến 1H vàng, gộp thành nến 4H đã đóng</span><span class="pipe-state"></span></div>
-            <div class="pipe-step" data-step="1"><b>STRUCTURE</b><span>Dựng kênh đỉnh/đáy 20 nến 4H</span><span class="pipe-state"></span></div>
-            <div class="pipe-step" data-step="2"><b>MOMENTUM</b><span>Đo biến động ATR(14) 4H, kiểm tra tin USD mạnh</span><span class="pipe-state"></span></div>
+            <div class="pipe-step" data-step="0"><b>MARKET DATA</b><span>Lấy nến vàng đúng khung bạn chọn (M1 → 1D), chỉ dùng nến đã đóng</span><span class="pipe-state"></span></div>
+            <div class="pipe-step" data-step="1"><b>STRUCTURE</b><span>Dựng kênh đỉnh/đáy 20 nến của khung đang chọn</span><span class="pipe-state"></span></div>
+            <div class="pipe-step" data-step="2"><b>MOMENTUM</b><span>Đo biến động ATR(14) của khung, kiểm tra tin USD mạnh</span><span class="pipe-state"></span></div>
             <div class="pipe-step" data-step="3"><b>SCORING</b><span>Dừng lỗ 2 ATR, chốt lời 3R, dời dừng lỗ theo 10 nến</span><span class="pipe-state"></span></div>
-            <div class="pipe-step" data-step="4"><b>DECISION</b><span>BUY / SELL chỉ khi vừa phá vỡ (≤ 4 giờ), còn lại WAIT</span><span class="pipe-state"></span></div>
+            <div class="pipe-step" data-step="4"><b>DECISION</b><span>BUY / SELL chỉ khi vừa phá vỡ (còn trong 1 nến), còn lại WAIT</span><span class="pipe-state"></span></div>
           </div>
           <div class="risk-row">
             <label class="field"><span class="k">Vốn (USD)</span><input class="input" id="risk-balance" type="number" min="0" step="100" value="1000"></label>
@@ -456,7 +458,7 @@
       <h3>Bạn đang sử dụng X Capital AI Terminal.</h3>
       <div>Đặc quyền phiên bản:</div>
       <ul class="checks">
-        <li>Thuật toán theo xu hướng khung 4H cho Vàng, đã backtest 2020–2026, kèm Entry/SL/TP.</li>
+        <li>Phân tích Vàng theo đúng khung bạn chọn, từ lướt sóng M1 đến giữ lệnh 1D; mỗi khung có số liệu backtest riêng.</li>
         <li>Theo dõi trạng thái từng tín hiệu: chờ khớp, đang chạy, chạm TP hoặc SL.</li>
         <li>Lịch kinh tế, radar tin tức và trợ lý phân tích trong cùng một màn hình.</li>
       </ul>
@@ -520,6 +522,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/terminal.js?v=11"></script>
+<script type="module" src="/js/terminal.js?v=12"></script>
 </body>
 </html>

@@ -13,6 +13,7 @@ const { rateLimit, clientIp } = require('./utils/rateLimit');
 const signalQuotaService = require('./services/signalQuotaService');
 const feedService = require('./services/feedService');
 const { HttpError, sendJson, sendSuccess, sendError } = require('./utils/jsonResponse');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -67,6 +68,34 @@ function limitAuth(req, scope, body, ipLimit, idLimit, windowMs) {
   rateLimit(`${scope}:ip:${ip}`, ipLimit, windowMs);
   const id = String((body && (body.email || body.user)) || '').trim().toLowerCase();
   if (id) rateLimit(`${scope}:id:${id}`, idLimit, windowMs);
+}
+
+// Bắt buộc có cookie phiên hợp lệ và trả về email thật của người đang đăng nhập.
+// Không bao giờ lấy email từ body/query do client tự gửi lên: trước đây các API
+// phân tích tín hiệu tin thẳng `userEmail` trong request, nên ai cũng tự xưng email
+// khác để có quota mới hoặc xem/phá lượt dùng của người khác. Đây là lỗ hổng thật
+// cần vá trước, không phải việc làm rối mã phía trình duyệt (xem ghi chú cuối file).
+function requireSession(req) {
+  const session = sessionService.getSession(req);
+  if (!session || !session.email) {
+    throw new HttpError(401, 'Chưa đăng nhập hoặc phiên đã hết hạn. Vui lòng đăng nhập lại.');
+  }
+  return session.email;
+}
+
+// Giới hạn theo IP cho các API đọc công khai (không cần đăng nhập), để không ai
+// biến server của mình thành proxy xịt dữ liệu miễn phí hoặc gây quá tải/bị chặn
+// bởi Binance, TradingView, Forex Factory, Google News ở phía sau.
+function limitPublic(req, scope, limit, windowMs) {
+  rateLimit(`${scope}:ip:${clientIp(req)}`, limit, windowMs);
+}
+
+// So khoá quản trị bằng thời gian cố định (băm trước rồi so độ dài bằng nhau) để
+// chống dò khoá qua độ trễ phản hồi (timing attack) thay vì so sánh chuỗi `!==` thường.
+function safeKeyEquals(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
 }
 
 function readRequestBody(req) {
@@ -127,6 +156,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/auth/me') {
+    limitPublic(req, 'auth-me', 120, 5 * MIN);
     const session = sessionService.getSession(req);
     const user = session ? await authService.getPublicUser(session.email) : null;
     if (!user) {
@@ -161,9 +191,11 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/auth/update-plan') {
+    // Giới hạn trước khi so khoá: không cho dò khoá quản trị bằng cách thử liên tục.
+    rateLimit(`admin-plan:ip:${clientIp(req)}`, 10, 15 * MIN);
     const providedKey = String(req.headers['x-admin-plan-key'] || '').trim();
     const expectedKey = String(CONFIG.adminPlanKey || '').trim();
-    if (!expectedKey || providedKey !== expectedKey) {
+    if (!expectedKey || !safeKeyEquals(providedKey, expectedKey)) {
       sendError(res, 403, 'Bạn không có quyền thay đổi gói tài khoản.');
       return;
     }
@@ -175,12 +207,14 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/signal/usage') {
-    const data = await signalQuotaService.getUsageStatus(url.searchParams.get('email'));
+    const email = requireSession(req);
+    const data = await signalQuotaService.getUsageStatus(email);
     sendJson(res, 200, { ok: true, data });
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market/klines') {
+    limitPublic(req, 'market', 120, 5 * MIN);
     const data = await marketService.getKlines(
       url.searchParams.get('symbol'),
       url.searchParams.get('interval')
@@ -190,18 +224,21 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market/ticker24h') {
+    limitPublic(req, 'market', 120, 5 * MIN);
     const data = await marketService.getTicker24h(url.searchParams.get('symbol'));
     sendJson(res, 200, { ok: true, data });
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market/tickers24h') {
+    limitPublic(req, 'market', 120, 5 * MIN);
     const data = await marketService.getTickers24h(url.searchParams.get('symbols'));
     sendJson(res, 200, { ok: true, data });
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market/technical-summary') {
+    limitPublic(req, 'market', 120, 5 * MIN);
     const data = await marketService.getTechnicalSummary(
       url.searchParams.get('symbol'),
       url.searchParams.get('interval')
@@ -211,6 +248,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market/structure') {
+    limitPublic(req, 'market', 120, 5 * MIN);
     const data = await marketService.getMarketStructure(
       url.searchParams.get('symbol'),
       url.searchParams.get('interval')
@@ -220,31 +258,37 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/feed/calendar') {
+    limitPublic(req, 'feed', 60, 10 * MIN);
     const data = await feedService.getCalendar();
     sendJson(res, 200, { ok: true, data });
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/feed/news') {
+    limitPublic(req, 'feed', 60, 10 * MIN);
     const data = await feedService.getNews(url.searchParams.get('symbol'));
     sendJson(res, 200, { ok: true, data });
     return;
   }
 
   if (req.method === 'POST' && url.pathname === '/api/ai/chat') {
+    const email = requireSession(req);
+    rateLimit(`ai-chat:ip:${clientIp(req)}`, 60, 10 * MIN);
     const body = await readRequestBody(req);
-    await signalQuotaService.assertCanAnalyze(body.userEmail);
-    const data = await aiService.askTradingAssistant(body);
-    const usage = await signalQuotaService.recordUsage(body.userEmail);
+    await signalQuotaService.assertCanAnalyze(email);
+    const data = await aiService.askTradingAssistant({ ...body, userEmail: email });
+    const usage = await signalQuotaService.recordUsage(email);
     sendJson(res, 200, { ok: true, data: { ...data, usage } });
     return;
   }
 
   if (req.method === 'POST' && url.pathname === '/api/ai/signal') {
+    const email = requireSession(req);
+    rateLimit(`ai-signal:ip:${clientIp(req)}`, 60, 10 * MIN);
     const body = await readRequestBody(req);
-    await signalQuotaService.assertCanAnalyze(body.userEmail);
-    const signal = await signalEngine.analyzeSignal(body);
-    const usage = await signalQuotaService.recordUsage(body.userEmail);
+    await signalQuotaService.assertCanAnalyze(email);
+    const signal = await signalEngine.analyzeSignal({ ...body, userEmail: email });
+    const usage = await signalQuotaService.recordUsage(email);
     const data = { ...signal, usage };
     sendJson(res, 200, { ok: true, data });
     return;
@@ -283,6 +327,41 @@ async function sendProtectedApp(req, res, filePath) {
   }
 }
 
+// Ưu tiên bản JS/CSS đã gộp + nén (xem scripts/build.js) nếu `npm run build` đã
+// tạo ra dist/; nếu chưa build hoặc build lỗi thì tự quay lại phục vụ mã nguồn gốc
+// (vẫn chạy đúng, chỉ là không được gộp/nén) — route cho trình duyệt không đổi.
+const DIST_DIR = path.join(ROOT_DIR, 'dist');
+const DIST_ASSETS = new Map([
+  ['js/terminal.js', 'terminal.js'],
+  ['css/terminal.css', 'terminal.css'],
+]);
+function resolveAssetPath(relativePath) {
+  const distName = DIST_ASSETS.get(relativePath);
+  if (distName) {
+    const distPath = path.join(DIST_DIR, distName);
+    if (fs.existsSync(distPath)) return distPath;
+  }
+  return path.resolve(ROOT_DIR, relativePath);
+}
+
+// Allow-list để KHÔNG bao giờ phục vụ file nhạy cảm qua HTTP. Trước đây static server
+// trả về bất kỳ file nào nằm dưới thư mục gốc (chỉ chặn `../` ra ngoài), nên ai cũng
+// tải được `/.env`, `/data/session-secret` (giả mạo được cookie đăng nhập của mọi
+// người), `/data/auth-store.json` (hash mật khẩu), `/backend/...` (mã nguồn). Giờ chỉ
+// các file HTML công khai ở gốc và các thư mục tài nguyên tĩnh mới được phục vụ; mọi
+// thứ khác -> 404 (dùng 404, không phải 403, để không lộ ra file có tồn tại hay không).
+const PUBLIC_ROOT_FILES = new Set(
+  ['index.html', 'login.html', 'admin.html', 'login_gold.html', 'favicon.ico', 'robots.txt']
+    .map(name => path.join(ROOT_DIR, name))
+);
+const PUBLIC_DIRS = ['css', 'js', 'assets', 'dist']
+  .map(dir => path.join(ROOT_DIR, dir) + path.sep);
+
+function isPublicAsset(filePath) {
+  if (PUBLIC_ROOT_FILES.has(filePath)) return true;
+  return PUBLIC_DIRS.some(dir => filePath.startsWith(dir));
+}
+
 function sendStatic(req, res, url) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendError(res, 405, 'Method not allowed');
@@ -292,10 +371,17 @@ function sendStatic(req, res, url) {
   const requestedPath = decodeURIComponent(url.pathname);
   const relativePath = STATIC_ALIASES.get(requestedPath)
     || requestedPath.replace(/^\/+/, '');
-  const filePath = path.resolve(ROOT_DIR, relativePath);
+  const filePath = resolveAssetPath(relativePath);
 
   if (!filePath.startsWith(ROOT_DIR + path.sep)) {
     sendError(res, 403, 'Forbidden');
+    return;
+  }
+
+  // Ngoài allow-list -> coi như không tồn tại (chặn .env, data/, backend/, node_modules/,
+  // package.json, .git/, tests/, scripts/, ... bị lộ qua HTTP).
+  if (!isPublicAsset(filePath)) {
+    sendError(res, 404, 'File not found');
     return;
   }
 
@@ -357,6 +443,12 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(CONFIG.port, () => {
-  console.log(`TradeX backend listening on http://localhost:${CONFIG.port}`);
+// HOST=127.0.0.1 khi chạy sau Nginx trên VPS: chỉ nhận kết nối từ chính máy chủ,
+// bên ngoài không gọi thẳng được vào cổng Node (bỏ qua Nginx/HTTPS).
+const HOST = process.env.HOST || undefined;
+server.listen(CONFIG.port, HOST, () => {
+  console.log(`TradeX backend listening on http://${HOST || 'localhost'}:${CONFIG.port}`);
 });
+
+// Xuất ra để test (tests/server-auth.test.js) có thể đóng server sau khi kiểm tra xong.
+module.exports = { server };

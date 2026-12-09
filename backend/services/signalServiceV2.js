@@ -1,42 +1,70 @@
-// Dịch vụ tín hiệu v2: lấy dữ liệu, chạy trendEngine, lọc tin mạnh, trả về đúng định dạng giao diện đang dùng.
+// Dịch vụ tín hiệu v2: phân tích ĐÚNG khung thời gian người dùng chọn (M1 → 1D),
+// lấy dữ liệu, chạy trendEngine, lọc tin mạnh, trả về đúng định dạng giao diện đang dùng.
 const engine = require('./trendEngine');
 const marketService = require('./marketService');
 const feedService = require('./feedService');
+const STATS = require('./backtestStats');
 
-// Số liệu backtest của đúng code trendEngine (PAXG 1H → 4H, 09/2020–12/2026, phí 2 bp). Xem backtest/KET-QUA-V2.md.
-const BACKTEST = Object.freeze({
-  period: '2020–2026',
-  trades: 335,
-  winRate: 38.8,
-  expectancyR: 0.155,
-  avgWinR: 1.48,
-  maxDrawdownR: 11,
-  longestLosingStreak: 9,
-  losingYears: '2020, 2022',
-});
+/*
+ Cho phép ra Entry/SL/TP ở khung nào, dựa trên backtest riêng từng khung (backtestStats.js):
+ - proven / promising: ra lệnh bình thường.
+ - neutral: ra lệnh, kèm cảnh báo lịch sử hoà vốn.
+ - losing: vẫn phân tích, nêu thiên hướng, nhưng KHÔNG đưa Entry/SL/TP vì backtest cho thấy
+   lệnh ở khung này thua chắc sau phí. Muốn vẫn cho ra lệnh thì đổi thành true (tự chịu rủi ro).
+*/
+const TRADE_ON_LOSING_TIMEFRAMES = false;
 
 const NEWS_BEFORE_MS = 30 * 60000;
 const NEWS_AFTER_MS = 60 * 60000;
-const SOURCES = [
-  { name: 'Binance XAUUSDT', url: 'https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval=1h&limit=1000' },
-  { name: 'Binance PAXGUSDT', url: 'https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1h&limit=1000' },
-  { name: 'Binance PAXGUSDT', url: 'https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=1h&limit=1000' },
-];
-const CACHE_MS = 60000;
-let cache = null;
+const CACHE_MS = 30000;
+const cache = new Map();
 
-async function fetchHourly() {
-  if (cache && Date.now() - cache.at < CACHE_MS) return cache.value;
+// Nguồn nến: XAUUSDT (hợp đồng vàng) ưu tiên, PAXG dự phòng (kể cả máy chủ bị chặn Binance chính).
+function sourcesFor(interval) {
+  return [
+    { name: 'Binance XAUUSDT', base: 'https://fapi.binance.com/fapi/v1/klines', symbol: 'XAUUSDT', max: 1500 },
+    { name: 'Binance PAXGUSDT', base: 'https://api.binance.com/api/v3/klines', symbol: 'PAXGUSDT', max: 1000 },
+    { name: 'Binance PAXGUSDT', base: 'https://data-api.binance.vision/api/v3/klines', symbol: 'PAXGUSDT', max: 1000 },
+  ].map(s => ({ ...s, interval }));
+}
+
+// Số nến gốc cần tải để dựng đủ nến của khung (vàng nghỉ cuối tuần nên lấy dư).
+function sourceCountFor(params) {
+  const sourceMs = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '30m': 1800e3, '1h': 3600e3 }[params.source];
+  const perBar = Math.max(1, Math.round(params.barMs / sourceMs));
+  const weekendGap = Math.ceil((50 * 3600e3) / sourceMs); // vàng nghỉ ~49 giờ cuối tuần
+  return Math.min(Math.ceil(params.replayBars * perBar * 1.45) + weekendGap, 7000);
+}
+
+async function fetchPage(src, limit, endTime) {
+  const url = `${src.base}?symbol=${src.symbol}&interval=${src.interval}&limit=${limit}${endTime ? `&endTime=${endTime}` : ''}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('dữ liệu không hợp lệ');
+  return rows.map(r => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4] }));
+}
+
+async function fetchSource(params) {
+  const want = sourceCountFor(params);
+  const key = `${params.source}:${want}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   let lastErr;
-  for (const src of SOURCES) {
+  for (const src of sourcesFor(params.source)) {
     try {
-      const res = await fetch(src.url, { signal: AbortSignal.timeout(10000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const rows = await res.json();
-      if (!Array.isArray(rows) || rows.length < 300) throw new Error('not enough candles');
-      const hourly = rows.map(r => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4] }));
-      const value = { hourly, live: hourly[hourly.length - 1].c, source: src.name };
-      cache = { at: Date.now(), value };
+      let rows = [];
+      let endTime = null;
+      while (rows.length < want) {
+        const page = await fetchPage(src, Math.min(src.max, want - rows.length), endTime);
+        if (!page.length) break;
+        rows = page.concat(rows);
+        endTime = page[0].t - 1;
+        if (page.length < Math.min(src.max, want)) break;
+      }
+      if (rows.length < 200) throw new Error('không đủ nến');
+      const value = { candles: rows, live: rows[rows.length - 1].c, source: src.name };
+      cache.set(key, { at: Date.now(), value });
       return value;
     } catch (err) {
       lastErr = err;
@@ -48,6 +76,12 @@ async function fetchHourly() {
 const timeVN = ms => new Date(ms).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hour12: false });
 const r2 = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
 const fmt = v => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '--');
+function durationText(ms) {
+  const min = Math.round(ms / 60000);
+  if (min < 60) return `${min} phút`;
+  if (min < 1440) return `${Math.round(min / 60)} giờ`;
+  return `${Math.round(min / 1440)} ngày`;
+}
 
 async function upcomingHighImpactUsd(now) {
   try {
@@ -56,20 +90,57 @@ async function upcomingHighImpactUsd(now) {
       && new Date(e.date).getTime() - now <= NEWS_BEFORE_MS
       && now - new Date(e.date).getTime() <= NEWS_AFTER_MS) || null;
   } catch {
-    return null; // lịch lỗi: không chặn tín hiệu, ghi chú bên dưới
+    return null; // lịch lỗi: không chặn tín hiệu
   }
 }
 
-function historyLine() {
-  return `Lịch sử ${BACKTEST.period}: thắng ${BACKTEST.winRate}% số lệnh, trung bình +${BACKTEST.expectancyR}R mỗi lệnh sau phí; `
-    + `có lúc thua ${BACKTEST.longestLosingStreak} lệnh liên tiếp và có năm lỗ (${BACKTEST.losingYears}).`;
+// Gói số liệu backtest của khung để giao diện hiển thị (thắng lịch sử, kỳ vọng...).
+function backtestFor(tf) {
+  const s = STATS[tf];
+  if (!s) return null;
+  return {
+    timeframe: tf,
+    period: /1H/.test(s.data) ? '2020–2026' : '2024–2026',
+    data: s.data,
+    trades: s.trades,
+    perYear: s.perYear,
+    winRate: s.winRate,
+    expectancyR: s.expectancyR,
+    ci95: s.ci95,
+    avgWinR: s.avgWinR,
+    maxDrawdownR: s.maxDrawdownR,
+    longestLosingStreak: s.longestLosingStreak,
+    tier: s.tier,
+  };
 }
 
-function waitResponse(symbol, reason, extra = {}) {
+function historyLine(tf) {
+  const s = STATS[tf];
+  if (!s) return '';
+  const sign = s.expectancyR >= 0 ? '+' : '';
+  const verdict = {
+    proven: 'có lợi thế thống kê rõ',
+    promising: 'các giai đoạn đều dương nhưng chưa đủ chắc chắn',
+    neutral: 'lịch sử hoà vốn — chưa chứng minh được lợi thế',
+    losing: 'lịch sử THUA sau phí',
+  }[s.tier];
+  return `Lịch sử khung ${s.label} (${s.data}): ${s.trades} lệnh, thắng ${s.winRate}%, trung bình ${sign}${s.expectancyR}R mỗi lệnh sau phí — ${verdict}. `
+    + `Có lúc thua ${s.longestLosingStreak} lệnh liên tiếp.`;
+}
+
+// Gợi ý khung gần nhất có lợi thế cho người muốn lướt sóng / giữ lệnh.
+function betterTimeframe(tf) {
+  const order = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
+  const i = order.indexOf(tf);
+  const good = order.filter(k => ['proven', 'promising'].includes(STATS[k]?.tier));
+  return good.sort((a, b) => Math.abs(order.indexOf(a) - i) - Math.abs(order.indexOf(b) - i))[0] || '4h';
+}
+
+function waitResponse(symbol, tf, reason, extra = {}) {
   return {
     engine: 'v2',
     symbol,
-    timeframe: '4h',
+    timeframe: tf,
     direction: 'WAIT',
     orderType: 'WAIT',
     confidence: 0,
@@ -82,20 +153,23 @@ function waitResponse(symbol, reason, extra = {}) {
     conclusion: reason,
     entryReason: reason,
     mtf: { bias: 'WAIT', setup: 'WAIT', entry: 'WAIT', aligned: false, reason },
-    backtest: BACKTEST,
+    backtest: backtestFor(tf),
     ...extra,
   };
 }
 
-async function analyzeSignal({ symbol }) {
+async function analyzeSignal({ symbol, timeframe }) {
   const sym = String(symbol || '').trim().toUpperCase();
+  const tf = engine.normalizeTf(timeframe);
+  const params = engine.paramsFor(tf);
+  const L = params.label;
   if (sym !== 'XAUUSD') {
-    return waitResponse(sym || '--', `Chưa có thuật toán đã kiểm chứng cho ${sym || 'mã này'}. Hiện chỉ phát tín hiệu cho XAUUSD; mã khác luôn ĐỨNG NGOÀI để bảo vệ vốn.`);
+    return waitResponse(sym || '--', tf, `Chưa có thuật toán đã kiểm chứng cho ${sym || 'mã này'}. Hiện chỉ phát tín hiệu cho XAUUSD; mã khác luôn ĐỨNG NGOÀI để bảo vệ vốn.`);
   }
 
   const now = Date.now();
   const [data, oanda, news] = await Promise.all([
-    fetchHourly(),
+    fetchSource(params),
     marketService.getTicker24h('XAUUSD').catch(() => null),
     upcomingHighImpactUsd(now),
   ]);
@@ -104,56 +178,75 @@ async function analyzeSignal({ symbol }) {
   const oandaPrice = Number(oanda?.price);
   const basis = Number.isFinite(oandaPrice) ? oandaPrice - data.live : 0;
   const px = v => r2(v + basis);
-  const d = engine.decide(data.hourly, data.live, now);
+  const d = engine.decide(data.candles, data.live, now, params);
   const priceNow = Number.isFinite(oandaPrice) ? r2(oandaPrice) : r2(data.live);
-  const source = `${data.source} 1H→4H${basis ? `, quy đổi giá OANDA (${basis >= 0 ? '+' : ''}${basis.toFixed(2)})` : ''}`;
-  const common = { price: priceNow, source, watch: { high: px(d.channelHigh), low: px(d.channelLow) }, nextCheckAt: d.nextBarClose };
+  const sourceTf = params.source === tf ? L : `${params.source.toUpperCase()}→${L}`;
+  const source = `${data.source} ${sourceTf}${basis ? `, quy đổi giá OANDA (${basis >= 0 ? '+' : ''}${basis.toFixed(2)})` : ''}`;
+  const common = { price: priceNow, source, style: params.style, watch: { high: px(d.channelHigh), low: px(d.channelLow) }, nextCheckAt: d.nextBarClose };
 
-  if (d.state === 'no-data') return waitResponse(sym, d.reason, common);
+  if (d.state === 'no-data') return waitResponse(sym, tf, d.reason, common);
 
-  const channelText = `Kênh 20 nến 4H hiện tại: đỉnh ${fmt(px(d.channelHigh))} – đáy ${fmt(px(d.channelLow))}.`;
-  const nextText = `Nến 4H kế tiếp đóng lúc ${timeVN(d.nextBarClose)}.`;
+  const channelText = `Kênh 20 nến ${L}: đỉnh ${fmt(px(d.channelHigh))} – đáy ${fmt(px(d.channelLow))}.`;
+  const nextText = `Nến ${L} kế tiếp đóng lúc ${timeVN(d.nextBarClose)}.`;
+  const tier = STATS[tf]?.tier;
+  const better = betterTimeframe(tf);
+  const betterText = `Muốn ${tf === '1m' || tf === '5m' || tf === '15m' ? 'lướt sóng' : 'giao dịch'} có lợi thế hơn, hãy chọn khung ${engine.paramsFor(better).label}.`;
 
   if (d.direction !== 'WAIT' && news) {
-    const reason = `Có tín hiệu ${d.direction === 'BUY' ? 'MUA' : 'BÁN'} nhưng sắp/đang có tin USD tác động mạnh: ${news.title} lúc ${timeVN(new Date(news.date).getTime())}. `
+    const reason = `Có tín hiệu ${d.direction === 'BUY' ? 'MUA' : 'BÁN'} trên ${L} nhưng sắp/đang có tin USD tác động mạnh: ${news.title} lúc ${timeVN(new Date(news.date).getTime())}. `
       + 'Đứng ngoài từ 30 phút trước đến 60 phút sau tin vì giá có thể giật mạnh và giãn spread.';
-    return waitResponse(sym, reason, common);
+    return waitResponse(sym, tf, reason, common);
   }
+
+  // Thiên hướng hiện tại của hệ thống ở khung này (để mọi khung đều có nhận định).
+  const biasDir = d.direction !== 'WAIT' ? d.direction : d.running?.dir || null;
+  const biasText = biasDir ? `Thiên hướng ${L}: ${biasDir === 'BUY' ? 'TĂNG' : 'GIẢM'}.` : `Thiên hướng ${L}: đi ngang, chưa rõ xu hướng.`;
 
   if (d.direction === 'WAIT') {
     let reason;
     if (d.state === 'flat') {
-      reason = `Chưa có phá vỡ. ${channelText} Chỉ có tín hiệu MUA khi một nến 4H đóng trên ${fmt(px(d.channelHigh))}, BÁN khi đóng dưới ${fmt(px(d.channelLow))}. ${nextText}`;
+      reason = `${biasText} Chưa có phá vỡ. ${channelText} MUA khi một nến ${L} đóng trên ${fmt(px(d.channelHigh))}, BÁN khi đóng dưới ${fmt(px(d.channelLow))}. ${nextText}`;
     } else {
       const run = d.running;
       const dirText = run.dir === 'BUY' ? 'MUA' : 'BÁN';
       const why = d.state === 'stopped' ? 'giá đã chạm dừng lỗ của lệnh này'
-        : d.state === 'chased' ? 'giá đã chạy quá 1 ATR so với điểm phá vỡ' : 'tín hiệu đã quá 4 giờ';
-      reason = `Hệ thống đang theo lệnh ${dirText} mở lúc ${timeVN(run.openedAt)} (giá vào ${fmt(px(run.entry))}, dừng lỗ hiện tại ${fmt(px(run.stop))}, chốt lời ${fmt(px(run.target))}). `
+        : d.state === 'chased' ? 'giá đã chạy quá 1 ATR so với điểm phá vỡ'
+          : `tín hiệu đã quá ${durationText(params.freshBars * params.barMs)}`;
+      reason = `${biasText} Hệ thống đang theo lệnh ${dirText} mở lúc ${timeVN(run.openedAt)} (giá vào ${fmt(px(run.entry))}, dừng lỗ hiện tại ${fmt(px(run.stop))}, chốt lời ${fmt(px(run.target))}). `
         + `Không vào đuổi vì ${why}. Chờ phá vỡ mới. ${nextText}`;
     }
-    return waitResponse(sym, reason, { ...common, mtf: { bias: d.running?.dir || 'WAIT', setup: 'WAIT', entry: 'WAIT', aligned: false, reason } });
+    return waitResponse(sym, tf, reason, { ...common, conclusion: `${reason}\n${historyLine(tf)}`, mtf: { bias: biasDir || 'WAIT', setup: 'WAIT', entry: 'WAIT', aligned: false, reason } });
   }
 
   const buy = d.direction === 'BUY';
+  const dirText = buy ? 'MUA' : 'BÁN';
+  const trigger = `Nến ${L} đóng lúc ${timeVN(d.openedAt)} ${buy ? 'vượt lên trên đỉnh' : 'thủng xuống dưới đáy'} 20 nến trước (${fmt(px(buy ? d.channelHigh : d.channelLow))}) → phá vỡ ${dirText} theo xu hướng.`;
+
+  // Khung có lịch sử thua sau phí: vẫn báo nhận định nhưng không đưa điểm vào lệnh.
+  if (tier === 'losing' && !TRADE_ON_LOSING_TIMEFRAMES) {
+    const reason = `${biasText} ${trigger} Tuy nhiên backtest khung ${L} cho thấy lệnh phá vỡ ở tốc độ này THUA sau phí `
+      + `(dừng lỗ chỉ khoảng ${STATS[tf].medianRiskUsd} USD nên spread ăn phần lớn lợi nhuận), nên không đưa Entry/SL/TP. ${betterText}`;
+    return waitResponse(sym, tf, reason, { ...common, conclusion: `${reason}\n${historyLine(tf)}`, mtf: { bias: d.direction, setup: 'WAIT', entry: 'WAIT', aligned: false, reason } });
+  }
+
   const entry = priceNow;
   const stopLoss = px(d.stopLoss);
   const takeProfit = px(d.takeProfit);
   if (!(buy ? stopLoss < entry && takeProfit > entry : stopLoss > entry && takeProfit < entry)) {
-    return waitResponse(sym, `Mức giá hiện tại đã vượt khỏi vùng an toàn của tín hiệu. ${channelText} ${nextText}`, common);
+    return waitResponse(sym, tf, `Mức giá hiện tại đã vượt khỏi vùng an toàn của tín hiệu. ${channelText} ${nextText}`, common);
   }
-  const dirText = buy ? 'MUA' : 'BÁN';
-  const reason = `Nến 4H đóng lúc ${timeVN(d.openedAt)} ${buy ? 'vượt lên trên đỉnh' : 'thủng xuống dưới đáy'} 20 nến trước (${fmt(px(buy ? d.channelHigh : d.channelLow))}) → tín hiệu ${dirText} theo xu hướng.`;
-  const plan = `Vào lệnh thị trường quanh ${fmt(entry)}. Dừng lỗ ${fmt(stopLoss)} (2 ATR). Chốt lời ${fmt(takeProfit)} (3 lần rủi ro). `
-    + `Sau mỗi nến 4H, dời dừng lỗ theo ${buy ? 'đáy' : 'đỉnh'} 10 nến 4H gần nhất (bấm phân tích lại để xem mức mới). `
+  const plan = `Vào lệnh thị trường quanh ${fmt(entry)}. Dừng lỗ ${fmt(stopLoss)} (2 ATR ${L}). Chốt lời ${fmt(takeProfit)} (3 lần rủi ro). `
+    + `Sau mỗi nến ${L}, dời dừng lỗ theo ${buy ? 'đáy' : 'đỉnh'} 10 nến gần nhất (bấm phân tích lại để xem mức mới). `
     + `Tín hiệu hết hiệu lực lúc ${timeVN(d.validUntil)}; sau thời điểm đó không vào đuổi.`;
+  const warn = tier === 'neutral' ? `\nLưu ý: khung ${L} lịch sử hoà vốn sau phí. ${betterText}` : '';
   return {
     engine: 'v2',
     symbol: sym,
-    timeframe: '4h',
+    timeframe: tf,
+    style: params.style,
     direction: d.direction,
     orderType: buy ? 'BUY' : 'SELL',
-    confidence: Math.round(BACKTEST.winRate),
+    confidence: Math.round(STATS[tf]?.winRate || 0),
     entry,
     stopLoss,
     takeProfit1: takeProfit,
@@ -164,12 +257,12 @@ async function analyzeSignal({ symbol }) {
     source,
     watch: common.watch,
     nextCheckAt: d.nextBarClose,
-    structure: reason,
+    structure: trigger,
     entryReason: plan,
-    conclusion: `${reason}\n${plan}\n${historyLine()}`,
-    mtf: { bias: d.direction, setup: d.direction, entry: d.direction, aligned: true, reason },
-    backtest: BACKTEST,
+    conclusion: `${trigger}\n${plan}${warn}\n${historyLine(tf)}`,
+    mtf: { bias: d.direction, setup: d.direction, entry: d.direction, aligned: true, reason: trigger },
+    backtest: backtestFor(tf),
   };
 }
 
-module.exports = { analyzeSignal, BACKTEST };
+module.exports = { analyzeSignal, TRADE_ON_LOSING_TIMEFRAMES };

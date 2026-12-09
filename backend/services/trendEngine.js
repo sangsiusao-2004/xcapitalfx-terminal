@@ -1,21 +1,60 @@
 // =========================================================
-//  THUẬT TOÁN v2 — Theo xu hướng khung 4H (phá vỡ kênh Donchian)
-//  Đã backtest trên vàng 2020–2026 (xem backtest/KET-QUA-V2.md).
+//  THUẬT TOÁN v2 — Theo xu hướng, phá vỡ kênh Donchian, chạy được ở MỌI khung
+//  (M1, M5, M15, M30 để lướt sóng; 1H, 4H cho trong ngày/vài ngày; 1D để giữ dài).
+//  Cùng một bộ quy tắc cho mọi khung — không chỉnh tham số riêng từng khung để
+//  tránh "mò số cho đẹp". Kết quả backtest RIÊNG từng khung: backtest/KET-QUA-V2.md.
 //  Hàm thuần: chỉ nhận dữ liệu, không gọi mạng, để kiểm thử được.
 // =========================================================
 
-const PARAMS = Object.freeze({
-  channel: 20,        // phá vỡ đỉnh/đáy 20 nến 4H đã đóng
-  trailBars: 10,      // dời dừng lỗ theo đáy/đỉnh 10 nến 4H
+const MIN = 60000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+// Quy tắc chung (đơn vị là "nến" của khung đang phân tích).
+const RULES = Object.freeze({
+  channel: 20,        // phá vỡ đỉnh/đáy 20 nến đã đóng
+  trailBars: 10,      // dời dừng lỗ theo đáy/đỉnh 10 nến
   atrPeriod: 14,
-  stopAtr: 2,         // dừng lỗ ban đầu = 2 ATR(4H)
+  stopAtr: 2,         // dừng lỗ ban đầu = 2 ATR của khung
   targetR: 3,         // chốt lời = 3 lần rủi ro ban đầu
-  freshHours: 4,      // tín hiệu chỉ còn hiệu lực 4 giờ sau khi nến 4H đóng
+  freshBars: 1,       // tín hiệu chỉ còn hiệu lực trong 1 nến sau khi nến phá vỡ đóng
   maxChaseAtr: 1,     // giá đã chạy quá 1 ATR so với điểm phá vỡ → không vào đuổi
-  replayBars: 160,    // số nến 4H dùng để dựng lại trạng thái hệ thống
+  replayBars: 160,    // số nến dùng để dựng lại trạng thái hệ thống
 });
 
-const H4 = 4 * 3600000;
+/*
+ Các khung hỗ trợ.
+ - barMs: độ dài một nến.
+ - offsetMs: dịch mốc chia nến. Nến ngày vàng tính từ 22:00 UTC hôm trước
+   (lúc thị trường mở lại) tới 22:00 UTC, nên dịch 2 giờ.
+ - source: khung nến gốc cần tải để dựng ra khung này.
+ - style: phong cách giao dịch để giải thích cho người dùng.
+*/
+const TIMEFRAMES = Object.freeze({
+  '1m': { barMs: MIN, offsetMs: 0, source: '1m', label: 'M1', style: 'Lướt sóng siêu ngắn (scalping)' },
+  '5m': { barMs: 5 * MIN, offsetMs: 0, source: '5m', label: 'M5', style: 'Lướt sóng (scalping)' },
+  '15m': { barMs: 15 * MIN, offsetMs: 0, source: '15m', label: 'M15', style: 'Lướt sóng / trong phiên' },
+  '30m': { barMs: 30 * MIN, offsetMs: 0, source: '30m', label: 'M30', style: 'Giao dịch trong ngày' },
+  '1h': { barMs: HOUR, offsetMs: 0, source: '1h', label: '1H', style: 'Giao dịch trong ngày' },
+  '4h': { barMs: 4 * HOUR, offsetMs: 0, source: '1h', label: '4H', style: 'Giữ lệnh vài ngày (swing)' },
+  '1d': { barMs: DAY, offsetMs: 2 * HOUR, source: '1h', label: '1D', style: 'Giữ lệnh dài hạn (vài tuần)' },
+});
+
+function normalizeTf(tf) {
+  const key = String(tf || '').trim();
+  if (TIMEFRAMES[key]) return key;
+  const lower = key.toLowerCase();
+  if (TIMEFRAMES[lower]) return lower;
+  return '4h';
+}
+
+function paramsFor(tf) {
+  const key = normalizeTf(tf);
+  return Object.freeze({ ...RULES, tf: key, ...TIMEFRAMES[key] });
+}
+
+// Giữ tương thích với code/test cũ: PARAMS mặc định là khung 4H.
+const PARAMS = paramsFor('4h');
 
 // Vàng spot nghỉ từ thứ 6 21:00 UTC đến chủ nhật 22:00 UTC.
 function goldOpen(t) {
@@ -25,25 +64,35 @@ function goldOpen(t) {
   return !(day === 6 || (day === 5 && h >= 21) || (day === 0 && h < 22));
 }
 
-// Gộp nến 1 giờ thành nến 4H (mốc UTC chia hết cho 4 giờ). Chỉ trả về nến đã đóng tại thời điểm `now`.
-function toClosed4h(hourly, now) {
+/*
+ Gộp nến gốc thành nến của khung cần phân tích (bỏ giờ vàng nghỉ cuối tuần).
+ Chỉ trả về nến ĐÃ ĐÓNG tại thời điểm `now` — không bao giờ dùng nến đang chạy
+ (tránh "nhìn trước" tương lai).
+*/
+function toClosedBars(source, now, params = PARAMS) {
+  const { barMs, offsetMs = 0 } = params;
   const out = [];
   let cur = null;
-  for (const k of hourly) {
+  for (const k of source) {
     if (!goldOpen(k.t)) continue;
-    const start = Math.floor(k.t / H4) * H4;
-    if (!cur || cur.t !== start) {
+    const key = Math.floor((k.t + offsetMs) / barMs);
+    if (!cur || cur.key !== key) {
       if (cur) out.push(cur);
-      cur = { t: start, o: k.o, h: k.h, l: k.l, c: k.c, lastHour: k.t };
+      const t = key * barMs - offsetMs;
+      cur = { key, t, end: t + barMs, o: k.o, h: k.h, l: k.l, c: k.c };
     } else {
       cur.h = Math.max(cur.h, k.h);
       cur.l = Math.min(cur.l, k.l);
       cur.c = k.c;
-      cur.lastHour = k.t;
     }
   }
   if (cur) out.push(cur);
-  return out.filter(b => b.t + H4 <= now);
+  return out.filter(b => b.end <= now);
+}
+
+// Giữ tương thích: gộp nến 1 giờ thành nến 4H.
+function toClosed4h(hourly, now) {
+  return toClosedBars(hourly, now, PARAMS);
 }
 
 function wilderAtr(bars, period) {
@@ -59,12 +108,13 @@ const hiOf = (bars, from, to) => { let m = -Infinity; for (let i = from; i <= to
 const loOf = (bars, from, to) => { let m = Infinity; for (let i = from; i <= to; i++) m = Math.min(m, bars[i].l); return m; };
 
 /*
- Dựng lại hệ thống trên các nến 4H đã đóng, đúng như backtest:
+ Dựng lại hệ thống trên các nến đã đóng, đúng như backtest:
  - Nến đóng trên đỉnh 20 nến trước → MUA; dưới đáy → BÁN.
  - Dừng lỗ ban đầu 2 ATR, chốt lời 3R, dời dừng lỗ theo đáy/đỉnh 10 nến.
  - Đang có lệnh thì không mở lệnh mới.
 */
 function replay(bars, params = PARAMS) {
+  const endOf = b => (Number.isFinite(b.end) ? b.end : b.t + params.barMs);
   const atr = wilderAtr(bars, params.atrPeriod);
   const start = Math.max(params.channel + 1, params.atrPeriod * 2);
   let pos = null;
@@ -77,7 +127,7 @@ function replay(bars, params = PARAMS) {
       const hitStop = pos.dir === 1 ? b.l <= pos.stop : b.h >= pos.stop;
       const hitTarget = pos.dir === 1 ? b.h >= pos.target : b.l <= pos.target;
       if (hitStop || hitTarget) {
-        last = { ...pos, closedAt: b.t + H4, result: hitStop ? 'stop' : 'target', exit: hitStop ? pos.stop : pos.target };
+        last = { ...pos, closedAt: endOf(b), result: hitStop ? 'stop' : 'target', exit: hitStop ? pos.stop : pos.target };
         trades.push(last);
         pos = null;
       } else {
@@ -99,7 +149,7 @@ function replay(bars, params = PARAMS) {
       initialStop: stop,
       target: entry + dir * params.targetR * Math.abs(entry - stop),
       atr: atr[i],
-      openedAt: b.t + H4,
+      openedAt: endOf(b),
       index: i,
     };
   }
@@ -116,32 +166,34 @@ function replay(bars, params = PARAMS) {
 }
 
 /*
- Quyết định cho người dùng tại thời điểm `now`:
- BUY / SELL chỉ khi phá vỡ xảy ra ở nến 4H vừa đóng (≤ 4 giờ), giá chưa chạy quá 1 ATR
- và chưa chạm dừng lỗ; còn lại là WAIT kèm các mức giá cần theo dõi.
- `livePrice` là giá hiện tại của cùng nguồn dữ liệu với nến.
+ Quyết định cho người dùng tại thời điểm `now`, trên khung `params.tf`:
+ BUY / SELL chỉ khi phá vỡ xảy ra ở nến vừa đóng (còn trong 1 nến), giá chưa chạy
+ quá 1 ATR và chưa chạm dừng lỗ; còn lại là WAIT kèm các mức giá cần theo dõi.
+ `source` là nến gốc của khung, `livePrice` là giá hiện tại cùng nguồn.
 */
-function decide(hourly, livePrice, now = Date.now(), params = PARAMS) {
-  const bars = toClosed4h(hourly, now).slice(-params.replayBars);
+function decide(source, livePrice, now = Date.now(), params = PARAMS) {
+  const bars = toClosedBars(source, now, params).slice(-params.replayBars);
   if (bars.length < params.channel + params.atrPeriod * 2 + 5) {
-    return { direction: 'WAIT', state: 'no-data', reason: 'Chưa đủ dữ liệu nến 4H để phân tích.' };
+    return { direction: 'WAIT', state: 'no-data', reason: `Chưa đủ dữ liệu nến ${params.label} để phân tích.` };
   }
   const sys = replay(bars, params);
+  const lastEnd = Number.isFinite(sys.lastBar.end) ? sys.lastBar.end : sys.lastBar.t + params.barMs;
   const base = {
     channelHigh: sys.channelHigh,
     channelLow: sys.channelLow,
     atr: sys.atr,
-    lastBarClose: sys.lastBar.t + H4,
-    nextBarClose: sys.lastBar.t + 2 * H4,
+    lastBarClose: lastEnd,
+    nextBarClose: lastEnd + params.barMs,
   };
   const pos = sys.position;
   if (!pos) {
     return { ...base, direction: 'WAIT', state: 'flat' };
   }
+  const freshMs = params.freshBars * params.barMs;
   const age = now - pos.openedAt;
   const moved = (livePrice - pos.entry) * pos.dir;
   const stopHit = pos.dir === 1 ? livePrice <= pos.stop : livePrice >= pos.stop;
-  const fresh = age >= 0 && age <= params.freshHours * 3600000;
+  const fresh = age >= 0 && age <= freshMs;
   if (fresh && !stopHit && moved <= params.maxChaseAtr * pos.atr) {
     return {
       ...base,
@@ -151,7 +203,7 @@ function decide(hourly, livePrice, now = Date.now(), params = PARAMS) {
       signalEntry: pos.entry,
       stopLoss: pos.stop,
       takeProfit: pos.target,
-      validUntil: pos.openedAt + params.freshHours * 3600000,
+      validUntil: pos.openedAt + freshMs,
       openedAt: pos.openedAt,
     };
   }
@@ -163,4 +215,4 @@ function decide(hourly, livePrice, now = Date.now(), params = PARAMS) {
   };
 }
 
-module.exports = { PARAMS, goldOpen, toClosed4h, replay, decide, wilderAtr };
+module.exports = { RULES, TIMEFRAMES, PARAMS, paramsFor, normalizeTf, goldOpen, toClosedBars, toClosed4h, replay, decide, wilderAtr };

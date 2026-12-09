@@ -1,0 +1,4 @@
+# Script chạy trên Linux phải giữ xuống dòng kiểu LF, nếu không bash sẽ báo lỗi.
+*.sh text eol=lf
+*.service text eol=lf
+deploy/*.conf text eol=lf

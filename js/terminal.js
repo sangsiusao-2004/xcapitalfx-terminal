@@ -830,7 +830,8 @@ function updateScanButtons() {
   const note = !supported
     ? `AI Signal hiện chỉ phát tín hiệu cho XAUUSD (đã backtest). ${prefs.symbol} chỉ xem chart & cấu trúc.`
     : left > 0 ? 'Đang trong thời gian chờ giữa hai lần phân tích.'
-      : prefs.tf === '30m' ? 'Thuật toán chưa có khung M30, kết quả sẽ tính theo 1H.' : '';
+      : ['1m', '5m'].includes(prefs.tf) ? `Khung ${TF_LABEL[prefs.tf]}: bot phân tích và nêu thiên hướng, nhưng không đưa điểm vào lệnh vì backtest khung này thua sau phí. Lướt sóng nên dùng M30.`
+        : prefs.tf === '1d' ? 'Khung 1D: giữ lệnh dài hạn, tín hiệu thưa (khoảng 10 lệnh/năm).' : '';
   bindText('scanNote', note);
 }
 
@@ -910,6 +911,9 @@ async function runScan() {
 function handleApiError(err) {
   const message = String(err?.message || err || 'Lỗi không xác định');
   const plain = message.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  // Cookie phiên hết hạn hoặc bị server từ chối: quay lại trang đăng nhập thay vì
+  // để người dùng kẹt trên trang đã mất quyền truy cập.
+  if (/chua dang nhap|phien da het han/.test(plain)) { logout(); return; }
   if (/het luot|nang cap|limit|quota/.test(plain)) { openQuotaModal(message); return; }
   const wait = plain.match(/cho them (\d+) giay/);
   if (wait) { setCooldown(Number(wait[1])); toast(message); return; }
@@ -934,7 +938,8 @@ function readRiskInputs() {
 async function loadUsage() {
   if (!user.email) return;
   try {
-    state.usage = await getJson(`/api/signal/usage?email=${encodeURIComponent(user.email)}`);
+    // Server lấy email từ cookie phiên, không còn tin tham số ?email= do trình duyệt tự gửi.
+    state.usage = await getJson('/api/signal/usage');
   } catch {
     // giữ số cũ nếu lỗi mạng
   }

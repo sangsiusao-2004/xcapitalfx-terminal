@@ -1,4 +1,30 @@
-# Thuật toán v2: theo xu hướng khung 4H (vàng)
+# Thuật toán v2: theo xu hướng, phá vỡ kênh Donchian (vàng)
+
+## Cập nhật v2.5.0: chạy theo đúng khung người dùng chọn
+Trước đây bot luôn phân tích khung 4H dù người dùng chọn khung khác. Nay cùng một bộ quy tắc
+(kênh 20 nến, dừng lỗ 2 ATR, chốt lời 3R, dời dừng lỗ theo 10 nến, tín hiệu hiệu lực 1 nến)
+chạy trên M1, M5, M15, M30, 1H, 4H và 1D. Không chỉnh tham số riêng từng khung để tránh mò số.
+
+Backtest đúng code `trendEngine.js` từng khung, phí 0.4 USD/oz mỗi lệnh (`node backtest/v2/timeframes.js`):
+
+| Khung | Dữ liệu | Lệnh/năm | Thắng | Kỳ vọng/lệnh | KTC 95% | Xử lý trên web |
+|---|---|---|---|---|---|---|
+| M1 | 1 phút 12/2024–12/2026 | ~17.000 | 29.7% | −0.19R | −0.25…−0.13 | Thua chắc: phân tích, nêu thiên hướng, không đưa Entry/SL/TP |
+| M5 | 1 phút 12/2024–12/2026 | ~3.150 | 29.3% | −0.11R | −0.17…−0.05 | Thua chắc: như M1 |
+| M15 | 1 phút 12/2024–12/2026 | ~1.000 | 32.4% | −0.01R | −0.08…+0.05 | Hoà vốn: ra lệnh kèm cảnh báo |
+| M30 | 1 phút 12/2024–12/2026 | ~485 | 35.7% | +0.09R | −0.01…+0.18 | Cả 2 năm dương: ra lệnh |
+| 1H | 1 giờ 2020–2026 | ~200 | 32.3% | −0.01R | −0.09…+0.07 | Hoà vốn: ra lệnh kèm cảnh báo |
+| 4H | 1 giờ 2020–2026 | ~54 | 38.8% | +0.16R | +0.02…+0.30 | Có lợi thế rõ: ra lệnh |
+| 1D | 1 giờ 2020–2026 | ~10 | 45.8% | +0.38R | −0.02…+0.81 | Mọi giai đoạn dương, ít lệnh: ra lệnh |
+
+Khung càng nhỏ thì khoảng dừng lỗ càng ngắn (M1 khoảng 2.6 USD, 4H khoảng 29 USD) nên spread
+chiếm phần lớn lợi nhuận. Muốn vẫn cho M1/M5 ra điểm vào: đổi `TRADE_ON_LOSING_TIMEFRAMES`
+trong `backend/services/signalServiceV2.js` (không khuyến nghị). Số liệu trên web lấy từ
+`backend/services/backtestStats.js`, sinh từ `backtest/v2/timeframes-result.json`.
+
+---
+
+## Phần gốc: khung 4H
 
 ## Quy tắc
 - Gộp nến 1H thành nến 4H đã đóng (bỏ giờ vàng nghỉ cuối tuần).
