@@ -13,6 +13,7 @@ const { rateLimit, clientIp } = require('./utils/rateLimit');
 const signalQuotaService = require('./services/signalQuotaService');
 const feedService = require('./services/feedService');
 const assistantService = require('./services/assistantService');
+const agents = require('./agents');
 const { HttpError, sendJson, sendSuccess, sendError } = require('./utils/jsonResponse');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -325,6 +326,40 @@ async function routeApi(req, res, url) {
     return;
   }
 
+  // ---- Đội Agent phân tích vàng ----
+  // Người dùng chỉ ĐỌC bản phân tích đã lưu (không bao giờ kích hoạt AI → chi phí không tăng theo số người).
+  if (req.method === 'GET' && url.pathname === '/api/agents/latest') {
+    await requireSession(req);
+    const tf = agents.SUPPORTED_TF.includes(url.searchParams.get('tf')) ? url.searchParams.get('tf') : '1h';
+    const service = agents.getAgentService();
+    const running = service.currentJob();
+    sendSuccess(res, { timeframe: tf, result: service.latest(tf), running: running && running.tf === tf ? running : null });
+    return;
+  }
+  // Admin: trạng thái, chi phí tháng, lịch sử lượt chạy.
+  if (req.method === 'GET' && url.pathname === '/api/agents/status') {
+    await assertAdmin(req, 'agents-status');
+    sendSuccess(res, agents.getAgentService().status());
+    return;
+  }
+  // Admin: nhật ký quyết định (để đối chiếu kết quả thật).
+  if (req.method === 'GET' && url.pathname === '/api/agents/decisions') {
+    await assertAdmin(req, 'agents-decisions');
+    sendSuccess(res, agents.getAgentService().decisions(Math.min(500, Number(url.searchParams.get('limit')) || 100)));
+    return;
+  }
+  // Admin: chạy tay một lượt (nền). Trả 202 ngay, theo dõi bằng /api/agents/status hoặc /latest.
+  if (req.method === 'POST' && url.pathname === '/api/agents/run') {
+    await assertAdmin(req, 'agents-run');
+    rateLimit(`agents-run:ip:${clientIp(req)}`, 6, 60 * MIN);
+    const body = await readRequestBody(req);
+    let job;
+    try { job = agents.getAgentService().startRun(String(body.tf || '1h'), 'admin'); }
+    catch (err) { throw new HttpError(err.status || 400, err.message); }
+    sendJson(res, 202, { ok: true, success: true, message: job.alreadyRunning ? 'Đang có lượt chạy' : 'Đã bắt đầu chạy nền', data: job });
+    return;
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/ai/chat') {
     const email = await requireSession(req);
     // Trợ lý KHÔNG trừ lượt phân tích tín hiệu (trả lời theo mẫu + số liệu công khai); chỉ giới hạn tần suất.
@@ -509,6 +544,8 @@ const server = http.createServer(async (req, res) => {
 const HOST = process.env.HOST || undefined;
 server.listen(CONFIG.port, HOST, () => {
   console.log(`TradeX backend listening on http://${HOST || 'localhost'}:${CONFIG.port}`);
+  // Lịch chạy đội Agent chỉ bật khi chạy máy chủ thật (không bật khi kiểm thử nạp file này).
+  if (require.main === module) agents.getAgentService().startScheduler();
 });
 
 // Xuất ra để test (tests/server-auth.test.js) có thể đóng server sau khi kiểm tra xong.

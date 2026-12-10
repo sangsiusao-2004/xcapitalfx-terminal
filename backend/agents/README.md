@@ -31,3 +31,20 @@ Luật an toàn (ép bằng code trong `schema.js`, không phụ thuộc AI):
 
 Kiểm chứng nền: `backtest/v3/KET-QUA-V3.md` (mức giá công thức + đánh thuận xu hướng: +0.23R năm 1, +0.09R năm 2).
 Kiểm thử: `node tests/agents.test.js`.
+
+## Giai đoạn 3: chạy nền, lịch, lưu kết quả, API
+| File | Vai trò |
+|---|---|
+| `candles.js` | nến H1/H4/D1 ĐÃ ĐÓNG (Binance XAUUSDT, dự phòng PAXG), bỏ giờ vàng nghỉ, quy đổi về giá OANDA |
+| `orchestrator.js` | chạy 1 lượt: công thức → (bỏ qua AI nếu cả 2 kế hoạch không hợp lệ) → Technical+Macro → Bull+Bear → Trader → Risk Judge → ghép kết quả |
+| `store.js` | bản mới nhất mỗi khung (`data/agent-latest.json`) + nhật ký quyết định (`data/agent-decisions.jsonl`) |
+| `index.js` | dịch vụ chạy nền, MỘT lượt mỗi lúc, lịch theo giờ đóng nến (2 phút sau khi đóng, nghỉ cuối tuần, H1 chỉ trong giờ thanh khoản) |
+
+API (trong `backend/server.js`):
+- `GET /api/agents/latest?tf=1h|4h` — người dùng đã đăng nhập ĐỌC bản đã lưu. Không bao giờ gọi AI.
+- `GET /api/agents/status` — admin: cấu hình, chi phí tháng, lượt đang chạy, lịch sử 20 lượt.
+- `GET /api/agents/decisions?limit=100` — admin: nhật ký quyết định.
+- `POST /api/agents/run {"tf":"1h"}` — admin chạy tay (trả 202 ngay, chạy nền 30–90 giây).
+
+Bật trên VPS: điền các biến `AGENT_*` trong `/opt/xcapital/.env` (mẫu ở `.env.example`), đặt `AGENTS_ENABLED=true`,
+rồi `sudo systemctl restart xcapital`. Kiểm tra bằng `GET /api/agents/status` (đăng nhập admin).
