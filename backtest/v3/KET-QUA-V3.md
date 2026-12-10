@@ -30,3 +30,20 @@ chỉ mở một lần để kiểm tra. Đối chứng: vào lệnh ngẫu nhi�
 ## Chạy lại
 `DATA_DIR=<thư mục có PAXGUSDT.json, XAUUSDT.json> node backtest/v3/scalp100.js`
 `DATA_DIR=... node backtest/v3/split.js XAUUSDT.json nyORB,londonBreakout,randomLong`
+
+---
+
+## Kiểm tra nền cho đội Agent: mức giá do `backend/agents/levels.js` tính (chưa có AI)
+`DATA_DIR=... node backtest/v3/levels-baseline.js` — mỗi nến H1 đóng: tính kế hoạch, đặt lệnh giới hạn ở giữa
+vùng vào, chờ khớp tới hạn; khớp thì chạy tới SL hoặc TP1 (thoát hết), tối đa 48 giờ; phí 0.4 USD; chỉ lấy kế
+hoạch hợp lệ (R:R ≥ 1.2). Tham số của levels.js đặt trước, KHÔNG chỉnh sau khi xem kết quả.
+
+| Luật chọn kế hoạch | Năm 1 (PAXG) | Năm 2 (XAUUSDT, kiểm tra) |
+|---|---|---|
+| Theo xu hướng (EMA H1 + cấu trúc đỉnh/đáy cùng chiều) | 214 lệnh, thắng 50.9%, +0.23R (KTC95 +0.05…+0.40) | 228 lệnh, thắng 43%, +0.09R (KTC95 −0.03…+0.22) |
+| Ngược xu hướng | 258 lệnh, 30.6%, −0.20R | 246 lệnh, 35%, −0.06R |
+| Ngẫu nhiên (đối chứng) | 306 lệnh, 37.3%, −0.04R | 282 lệnh, 36.9%, −0.05R |
+
+Kết luận: mức giá theo công thức là nền dùng được KHI đánh thuận xu hướng; ngược xu hướng thì lỗ. Vì vậy prompt
+Trader/Risk Judge cấm đánh ngược khung lớn. Năm 2 dương nhưng chưa đủ chắc chắn thống kê: phần AI phải được đo
+thật bằng nhật ký quyết định (giai đoạn 4) trước khi khuyến khích người dùng dùng tiền thật.
