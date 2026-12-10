@@ -222,6 +222,15 @@ async function routeApi(req, res, url) {
     return;
   }
 
+  // Admin khoá / mở khoá tài khoản khách. Khoá có hiệu lực ngay với mọi phiên đang mở.
+  if (req.method === 'POST' && url.pathname === '/api/auth/admin/set-locked') {
+    await assertAdmin(req, 'admin-lock');
+    const body = await readRequestBody(req);
+    const data = await authService.setLocked({ email: body.email, locked: body.locked });
+    sendSuccess(res, data, data.locked ? 'Đã khoá tài khoản' : 'Đã mở khoá tài khoản');
+    return;
+  }
+
   // Danh sách tài khoản cho bảng điều khiển admin (không bao giờ trả passwordHash).
   if (req.method === 'GET' && url.pathname === '/api/auth/admin/users') {
     await assertAdmin(req, 'admin-list');

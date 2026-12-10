@@ -17,6 +17,9 @@ die() { printf '\nDỪNG: %s\n' "$*" >&2; exit 1; }
 [ -f "$UNIT" ] || die "Chưa thấy dịch vụ $SERVICE. Hãy chạy setup-vps.sh trước."
 
 PORT=$(unit_env "$UNIT" PORT)
+# Kiểm tra sức khoẻ ở ĐÚNG địa chỉ dịch vụ đang nghe (127.0.0.1, hoặc cổng mạng Docker như 172.18.0.1).
+BIND_HOST=$(unit_env "$UNIT" HOST)
+BIND_HOST=${BIND_HOST:-127.0.0.1}
 NODE_BIN=$(unit_exec_bin "$UNIT")
 NODE_DIR=$(dirname "$NODE_BIN")
 [ -n "$PORT" ] && [ -x "$NODE_BIN" ] || die "Không đọc được cổng hoặc Node từ $UNIT."
@@ -24,7 +27,7 @@ as_app() { runuser -u "$APP_USER" -- env HOME="/home/$APP_USER" PATH="$NODE_DIR:
 
 healthy() {
   for _ in $(seq 1 20); do
-    curl -fsS -m 3 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && return 0
+    curl -fsS -m 3 "http://$BIND_HOST:$PORT/api/health" >/dev/null 2>&1 && return 0
     sleep 1
   done
   return 1

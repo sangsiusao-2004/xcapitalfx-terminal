@@ -73,6 +73,9 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
 .badge.Premium { color: #b79cff; border-color: rgba(183,156,255,.45); }
 .badge.Free { color: var(--muted); }
 .badge.admin { color: var(--red); border-color: rgba(255,93,108,.4); margin-left: 6px; }
+.badge.locked { color: #fff; border-color: rgba(255,93,108,.7); background: rgba(255,93,108,.35); margin-left: 6px; }
+tr.is-locked td { opacity: .6; }
+.locknote { margin-top: 10px; color: var(--red); font: 12px/1.5 var(--mono); }
 .expired { color: var(--red); }
 .secret {
   display: none; border: 1px dashed var(--gold); border-radius: 8px; background: rgba(245,197,66,.06);
@@ -110,7 +113,7 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
   <div class="card topbar">
     <div>
       <div class="brand"><span>X</span>Capital Admin</div>
-      <div class="hint">Cấp tài khoản, nâng VIP, đặt lại mật khẩu cho khách.</div>
+      <div class="hint">Cấp tài khoản, nâng VIP, đặt lại mật khẩu, khoá tài khoản khách.</div>
     </div>
     <div class="who">
       <span class="tag" id="who-tag">ADMIN</span>
@@ -169,8 +172,10 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
     <div class="actions">
       <button class="primary" id="e-apply" type="button">ÁP DỤNG GÓI</button>
       <button class="danger" id="e-reset" type="button">ĐẶT LẠI MẬT KHẨU</button>
+      <button class="danger" id="e-lock" type="button">KHOÁ TÀI KHOẢN</button>
       <button id="e-close" type="button">ĐÓNG</button>
     </div>
+    <div class="locknote hidden" id="edit-locknote">Tài khoản này đang bị KHOÁ: khách không đăng nhập được.</div>
     <div class="msg" id="edit-msg" role="alert"></div>
     <div class="secret" id="edit-secret">
       <label>Mật khẩu tạm mới — chỉ hiện MỘT LẦN</label>
@@ -215,9 +220,33 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
     if (!res.ok || payload.ok === false) {
       var err = new Error((payload.error && payload.error.message) || payload.message || 'Có lỗi xảy ra');
       err.status = res.status;
+      // Thao tác quản trị bị từ chối: kiểm tra xem trình duyệt còn đang là phiên admin không.
+      if ((res.status === 401 || res.status === 403) && path.indexOf('/api/auth/admin/') === 0) {
+        var lost = await adminSessionLost();
+        if (lost) err.message = lost;
+      }
       throw err;
     }
     return payload.data;
+  }
+
+  // Cookie đăng nhập dùng chung cho mọi tab của cùng trình duyệt. Nếu đăng nhập tài khoản khách ở tab
+  // khác (ví dụ để thử), phiên admin ở tab này bị thay bằng phiên khách: mọi thao tác quản trị bị từ chối
+  // dù giao diện vẫn hiện như admin. Hàm này phát hiện điều đó và đưa về màn đăng nhập kèm lời giải thích.
+  var SESSION_LOST_MSG = 'Trình duyệt không còn đăng nhập bằng tài khoản admin (thường do vừa đăng nhập tài khoản khác ở tab khác). ' +
+    'Hãy đăng nhập lại admin. Muốn thử tài khoản khách, hãy dùng cửa sổ ẩn danh.';
+  async function adminSessionLost() {
+    var me = null;
+    try {
+      var r = await fetch('/api/auth/me', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+      var p = r.ok ? await r.json() : null;
+      me = p && p.data;
+    } catch (e) { return ''; }
+    if (me && me.role === 'admin' && (!state.me || me.email === state.me.email)) return '';
+    $('edit-modal').classList.add('hidden'); $('pw-modal').classList.add('hidden');
+    state = { me: null, users: [], editing: null };
+    showLogin(); setMsg($('login-msg'), SESSION_LOST_MSG);
+    return SESSION_LOST_MSG;
   }
 
   function setMsg(el, text, ok) { el.textContent = text || ''; el.className = 'msg' + (text ? (ok ? ' ok' : ' err') : ''); }
@@ -260,6 +289,11 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
     if (me.mustChangePassword) openPwModal(true);
   }
 
+  // Quay lại tab admin: kiểm tra phiên còn là admin không (có thể đã đăng nhập tài khoản khác ở tab khác).
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && state.me) adminSessionLost();
+  });
+
   // ---- Đăng nhập ---------------------------------------------------------
   $('login-form').addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -289,13 +323,14 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
   }
 
   function renderStats() {
-    var users = state.users, soon = Date.now() + 7 * 864e5, c = { Free: 0, Pro: 0, Premium: 0, VIP: 0 }, expSoon = 0;
+    var users = state.users, soon = Date.now() + 7 * 864e5, c = { Free: 0, Pro: 0, Premium: 0, VIP: 0 }, expSoon = 0, lockedCount = 0;
     users.forEach(function (u) {
       var plan = isExpired(u.planExpiresAt) ? 'Free' : u.plan; c[plan] = (c[plan] || 0) + 1;
       if (u.planExpiresAt && !isExpired(u.planExpiresAt) && new Date(u.planExpiresAt).getTime() < soon) expSoon++;
+      if (u.locked) lockedCount++;
     });
     var box = $('stats'); box.textContent = '';
-    [['Tổng tài khoản', users.length], ['VIP', c.VIP], ['Premium', c.Premium], ['Pro', c.Pro], ['Free', c.Free], ['Sắp hết hạn (7 ngày)', expSoon]]
+    [['Tổng tài khoản', users.length], ['VIP', c.VIP], ['Premium', c.Premium], ['Pro', c.Pro], ['Free', c.Free], ['Sắp hết hạn (7 ngày)', expSoon], ['Đã khoá', lockedCount]]
       .forEach(function (s) { box.appendChild(el('div', { class: 'card stat' }, [el('b', { text: String(s[1]) }), el('span', { text: s[0] })])); });
   }
 
@@ -307,9 +342,10 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
       var expired = isExpired(u.planExpiresAt), plan = expired ? 'Free' : u.plan;
       var planCell = el('td', {}, [el('span', { class: 'badge ' + plan, text: plan })]);
       if (u.role === 'admin') planCell.appendChild(el('span', { class: 'badge admin', text: 'ADMIN' }));
+      if (u.locked) planCell.appendChild(el('span', { class: 'badge locked', text: 'ĐÃ KHOÁ' }));
       var btn = el('button', { class: 'small', type: 'button', text: 'QUẢN LÝ' });
       btn.addEventListener('click', function () { openEdit(u); });
-      body.appendChild(el('tr', {}, [
+      body.appendChild(el('tr', u.locked ? { class: 'is-locked' } : {}, [
         el('td', {}, [el('div', { text: u.name || '(chưa đặt tên)' }), el('div', { class: 'sub', text: u.email })]),
         planCell,
         el('td', { class: expired ? 'expired' : '', text: expired ? 'Đã hết hạn (' + fmtDate(u.planExpiresAt) + ')' : fmtDate(u.planExpiresAt) }),
@@ -358,6 +394,7 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
     $('e-plan').value = isExpired(u.planExpiresAt) ? 'Free' : u.plan;
     $('e-days').value = 30;
     setMsg($('edit-msg'), ''); hideSecret($('edit-secret'), $('edit-secret-pw'));
+    renderLockState(u);
     $('edit-modal').classList.remove('hidden');
   }
   function closeEdit() { $('edit-modal').classList.add('hidden'); hideSecret($('edit-secret'), $('edit-secret-pw')); state.editing = null; }
@@ -382,6 +419,33 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
       setMsg($('edit-msg'), 'Đã đặt lại mật khẩu. Gửi mật khẩu tạm cho khách.', true);
       showSecret($('edit-secret'), $('edit-secret-pw'), r.tempPassword);
     } catch (err) { setMsg($('edit-msg'), err.message); }
+  });
+
+  // ---- Khoá / mở khoá ------------------------------------------------------
+  function renderLockState(u) {
+    var btn = $('e-lock');
+    btn.classList.toggle('hidden', u.role === 'admin');   // không khoá tài khoản admin
+    btn.textContent = u.locked ? 'MỞ KHOÁ TÀI KHOẢN' : 'KHOÁ TÀI KHOẢN';
+    btn.className = u.locked ? 'primary' : 'danger';
+    if (u.role === 'admin') btn.classList.add('hidden');
+    $('edit-locknote').classList.toggle('hidden', !u.locked);
+  }
+
+  $('e-lock').addEventListener('click', async function () {
+    var u = state.editing; if (!u) return;
+    var next = !u.locked;
+    var question = next
+      ? 'KHOÁ tài khoản ' + u.email + '?\nKhách bị đăng xuất ngay trên mọi thiết bị và không đăng nhập được cho tới khi mở khoá.'
+      : 'MỞ KHOÁ tài khoản ' + u.email + '?\nKhách đăng nhập lại được bằng mật khẩu hiện tại.';
+    if (!window.confirm(question)) return;
+    var btn = $('e-lock'); btn.disabled = true;
+    try {
+      var r = await api('/api/auth/admin/set-locked', { method: 'POST', body: { email: u.email, locked: next } });
+      state.editing = r; renderLockState(r);
+      setMsg($('edit-msg'), r.locked ? 'Đã khoá ' + r.email + '. Khách bị đăng xuất ngay.' : 'Đã mở khoá ' + r.email + '.', true);
+      await loadUsers();
+    } catch (err) { setMsg($('edit-msg'), err.message); }
+    btn.disabled = false;
   });
 
   // ---- Đổi mật khẩu của chính admin -------------------------------------

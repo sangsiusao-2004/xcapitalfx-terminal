@@ -7,7 +7,7 @@
     "start": "node backend/server.js",
     "build": "node scripts/build.js",
     "postinstall": "node scripts/build.js",
-    "test": "node tests/terminal-math.test.js && node tests/trend-engine.test.js && node tests/signal-timeframes.test.js && node tests/server-auth.test.js && node tests/session-security.test.js"
+    "test": "node tests/terminal-math.test.js && node tests/trend-engine.test.js && node tests/signal-timeframes.test.js && node tests/server-auth.test.js && node tests/session-security.test.js && node tests/account-lock.test.js"
   },
   "dependencies": {
     "nodemailer": "^8.0.10"

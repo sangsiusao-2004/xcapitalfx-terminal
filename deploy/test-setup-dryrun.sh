@@ -157,6 +157,25 @@ AFTER=$(snapshot)
 expect "từ chối thêm gì vào Nginx đang hỏng" 1 "ĐÃ LỖI sẵn" "không thêm gì"
 check_same
 
+echo "Kịch bản 14: VPS thật — Caddy trong Docker giữ 80/443, XCapital nghe ở cổng mạng Docker 172.18.0.1"
+sed 's/"nginx"/"docker-proxy"/g' "$T/ss_busy" >"$T/ss_docker"
+fresh_world; mkdir -p "$T/w/app" && (cd "$T/w/app" && git init -q && git remote add origin https://github.com/sangsiusao-2004/xcapitalfx-terminal.git)
+printf '[Service]\nWorkingDirectory=%s\nEnvironment=PORT=3101\nEnvironment=HOST=172.18.0.1\nExecStart=/usr/bin/node backend/server.js\n' "$T/w/app" >"$T/w/systemd/xcapital.service"
+run_setup SS_FIXTURE="$T/ss_docker" NO_NGINX=1 -- $D $E
+expect "cập nhật: GIỮ địa chỉ nghe 172.18.0.1 và cổng 3101 (không làm Caddy mất kết nối)" 0 "Giữ nguyên địa chỉ nghe 172.18.0.1" "Giữ nguyên cổng 3101"
+run_setup SS_FIXTURE="$T/ss_docker" -- $D $E
+expect "quên NO_NGINX=1 khi đang nghe 172.18.0.1: dừng, không tạo site Nginx trỏ sai" 1 "NO_NGINX=1" "KHÔNG thay đổi gì"
+
+echo "Kịch bản 15: BIND_HOST nguy hiểm bị chặn (không bao giờ mở web thẳng ra Internet)"
+for bad in 0.0.0.0 203.0.113.10 "127.0.0.1;rm -rf /"; do
+  fresh_world
+  run_setup SS_FIXTURE="$T/ss_apache" NO_NGINX=1 BIND_HOST="$bad" -- $D $E
+  expect "từ chối BIND_HOST='$bad'" 1 "BIND_HOST=" "không hợp lệ"
+done
+fresh_world
+run_setup SS_FIXTURE="$T/ss_apache" NO_NGINX=1 BIND_HOST=172.18.0.1 -- $D $E
+expect "chấp nhận BIND_HOST=172.18.0.1 khi cài mới với NO_NGINX=1" 0 "DRY_RUN=1: chỉ xem trước"
+
 echo "Kịch bản 13: thiếu tham số"
 run_setup SS_FIXTURE="$T/ss_busy" --
 expect "báo cách dùng" 1 "Thiếu tham số"

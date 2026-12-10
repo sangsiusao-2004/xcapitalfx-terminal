@@ -123,6 +123,14 @@ check "v22.11.0 -> 22" "22" "$(node_major_of v22.11.0)"
 check "18.19.1 -> 18" "18" "$(node_major_of 18.19.1)"
 printf '[Service]\nEnvironment=NODE_ENV=production\nEnvironment=PORT=3101\nExecStart=/opt/xcapital-node/bin/node backend/server.js\n' >"$T/unit"
 check "đọc PORT trong unit" "3101" "$(unit_env "$T/unit" PORT)"
+for ip in 127.0.0.1 172.18.0.1 172.17.0.1 10.0.0.5 192.168.1.10; do
+  check "BIND_HOST hợp lệ: $ip" "ok" "$(valid_bind_host "$ip" && echo ok || echo bad)"
+done
+for ip in 0.0.0.0 103.179.185.29 8.8.8.8 172.32.0.1 172.15.0.1 256.1.1.1 "127.0.0.1;rm" "" abc; do
+  check "BIND_HOST bị từ chối: '$ip'" "bad" "$(valid_bind_host "$ip" && echo ok || echo bad)"
+done
+check "mẫu dịch vụ có chỗ điền HOST" "Environment=HOST=172.18.0.1" "$(render_template "$(dirname "$0")/xcapital.service" PORT=3101 HOST=172.18.0.1 NODE=/usr/bin/node APP_DIR=/opt/xcapital | grep ^Environment=HOST=)"
+check "mẫu dịch vụ không còn chỗ trống chưa điền" "0" "$(render_template "$(dirname "$0")/xcapital.service" PORT=3101 HOST=127.0.0.1 NODE=/usr/bin/node APP_DIR=/opt/xcapital | grep -c "__[A-Z_]*__")"
 check "đọc NODE_ENV trong unit" "production" "$(unit_env "$T/unit" NODE_ENV)"
 check "đọc đường dẫn node trong ExecStart" "/opt/xcapital-node/bin/node" "$(unit_exec_bin "$T/unit")"
 

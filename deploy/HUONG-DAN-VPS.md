@@ -58,7 +58,28 @@ Chưa chạy được trên VPS thật vì không có quyền truy cập, nên *
 4. Mở `https://xcapitalfx.net` kiểm tra. `systemctl status xcapital` phải là `active (running)`.
 
 Tuỳ chọn (đặt trước lệnh, ví dụ `sudo NO_NGINX=1 bash ...`): `NO_NGINX=1` không đụng Nginx/HTTPS/tường lửa ·
-`SKIP_HTTPS=1` bỏ qua cấp HTTPS · `PORT=3150` ép cổng · `APP_DIR=/opt/ten-khac` đổi thư mục cài.
+`SKIP_HTTPS=1` bỏ qua cấp HTTPS · `PORT=3150` ép cổng · `APP_DIR=/opt/ten-khac` đổi thư mục cài ·
+`BIND_HOST=172.18.0.1` nghe ở cổng mạng Docker (chỉ nhận 127.x hoặc IP nội bộ; dùng kèm `NO_NGINX=1`).
+
+## Khi cổng 80/443 do reverse proxy chạy trong Docker giữ (Caddy, Traefik...)
+Script sẽ dừng với `docker-proxy`. Đây là cách đã làm trên VPS thật (Caddy của dự án khác trong Docker):
+1. Xem proxy nằm ở mạng Docker nào:
+   `docker inspect TEN-CONTAINER-PROXY --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} gateway={{$v.Gateway}}{{"\n"}}{{end}}'`
+   (ví dụ ra `gateway=172.18.0.1`).
+2. Cài, cho web nghe ở đúng địa chỉ gateway đó:
+   `sudo NO_NGINX=1 BIND_HOST=172.18.0.1 bash /tmp/xcapital-setup/deploy/setup-vps.sh xcapitalfx.net email@...`
+3. ufw đang bật thì mở hẹp đúng cổng cho mạng Docker đó (không mở ra Internet):
+   `sudo ufw allow from 172.18.0.0/16 to 172.18.0.1 port 3101 proto tcp comment 'xcapital-caddy'`
+4. Thử từ trong container proxy: `docker exec TEN-CONTAINER-PROXY wget -T 5 -qO- http://172.18.0.1:3101/api/health` phải ra `{"ok":true}`.
+5. Sao lưu cấu hình proxy rồi chỉ THÊM khối mới, ví dụ với Caddy (nối thêm bằng `tee -a`, không sửa dòng cũ):
+   ```
+   xcapitalfx.net {
+           encode gzip zstd
+           reverse_proxy 172.18.0.1:3101
+   }
+   ```
+   Kiểm tra `caddy validate`, rồi `caddy reload` (nạp mềm, không ngắt dự án khác). Đổi DNS ngay sau đó.
+6. Lần sau chạy lại setup hoặc `update.sh`: địa chỉ nghe đang dùng được GIỮ NGUYÊN tự động.
 
 ## Cập nhật khi có code mới
 ```bash
@@ -80,17 +101,22 @@ sudo bash /opt/xcapital/deploy/uninstall.sh xcapitalfx.net --purge   # xoá luô
 | Khởi động lại | `sudo systemctl restart xcapital` |
 | Cổng web đang dùng | `grep PORT /etc/systemd/system/xcapital.service` |
 
-## Cập nhật bảng Supabase (làm MỘT LẦN, trước khi chạy bản mới)
-Bản mới thêm cột `role` và `must_change_password`. `supabase/schema.sql` chỉ tạo bảng khi chưa có nên **không** sửa bảng cũ.
-Vào Supabase Dashboard → SQL Editor → New query → dán toàn bộ file `supabase/migrations/001-add-role-and-must-change-password.sql`
-→ Run. Chạy lại nhiều lần vẫn an toàn và không xoá dữ liệu.
+## Cập nhật bảng Supabase (làm MỘT LẦN cho mỗi file, trước khi chạy bản mới)
+`supabase/schema.sql` chỉ tạo bảng khi chưa có nên **không** sửa bảng cũ. Với bảng đã có, chạy lần lượt các file trong
+`supabase/migrations/` theo thứ tự số: Supabase Dashboard → SQL Editor → New query → dán toàn bộ file → Run.
+- `001-add-role-and-must-change-password.sql`: phân quyền admin + bắt đổi mật khẩu tạm.
+- `002-add-locked.sql`: chức năng khoá tài khoản. Chưa chạy thì nút khoá báo lỗi, các phần khác vẫn chạy.
+Chạy lại nhiều lần vẫn an toàn và không xoá dữ liệu.
 
 ## Tạo tài khoản admin đầu tiên
 Sau khi cài xong và đã có `.env` đúng khoá Supabase:
 ```bash
-cd /opt/xcapital && sudo -u xcapital node scripts/create-admin.js
+cd /opt/xcapital && sudo -u xcapital "$(sed -n 's/^ExecStart=\([^ ]*\).*/\1/p' /etc/systemd/system/xcapital.service)" scripts/create-admin.js admin "Quản trị viên"
 ```
+Tham số là tên đăng nhập và họ tên. Mật khẩu chỉ hiện một lần. Lệnh dùng đúng bản Node mà dịch vụ đang chạy.
 Đăng nhập admin rồi vào `/admin` để cấp tài khoản cho khách. Khách nhận mật khẩu tạm và bị bắt đổi ngay lần đăng nhập đầu.
+Muốn thử đăng nhập bằng tài khoản khách, hãy dùng **cửa sổ ẩn danh**: cùng một trình duyệt chỉ giữ một phiên đăng nhập, nên
+đăng nhập khách ở tab khác sẽ đẩy phiên admin ra và trang admin báo không có quyền.
 
 ## Chuyển từ Render sang VPS
 1. Cài xong trên VPS, kiểm tra kỹ bằng tên miền.

@@ -23,6 +23,8 @@ function publicUser(user) {
     verified: Boolean(user.verified),
     // Bắt đổi mật khẩu lần đăng nhập đầu khi admin vừa cấp/đặt lại mật khẩu tạm.
     mustChangePassword: Boolean(user.mustChangePassword),
+    // Tài khoản bị admin khoá: không đăng nhập được, mọi phiên đang mở bị thu hồi ngay.
+    locked: Boolean(user.locked),
     telegramId: user.telegramId || '',
     telegramUsername: user.telegramUsername || '',
     telegramVerified: Boolean(user.telegramVerified),
@@ -69,7 +71,7 @@ async function getPublicUser(email) {
 async function getSessionUser(session) {
   if (!session || !session.email) return null;
   const user = await repository.getUserByEmail(session.email);
-  if (!user || !sessionService.matchesVersion(session, user.passwordHash)) return null;
+  if (!user || user.locked || !sessionService.matchesVersion(session, user.passwordHash)) return null;
   return publicUser(user);
 }
 
@@ -86,6 +88,10 @@ async function login({ user, email, password } = {}) {
   const existingUser = await repository.getUserByEmail(identifier);
   if (!existingUser || !verifyPassword(String(password || ''), existingUser.passwordHash)) {
     throw unauthorized('Sai tên đăng nhập hoặc mật khẩu');
+  }
+  // Chỉ báo "bị khoá" SAU khi mật khẩu đúng, để người ngoài không dò được tài khoản nào đang bị khoá.
+  if (existingUser.locked) {
+    throw new HttpError(403, 'Tài khoản của bạn đã bị khoá. Vui lòng liên hệ admin.');
   }
 
   return publicUser(existingUser);
@@ -218,6 +224,31 @@ async function updatePlan({ email, plan, durationDays, expiresAt, telegramVerifi
 }
 
 // Danh sách tài khoản cho bảng điều khiển admin. Đi qua publicUser() nên không lộ passwordHash.
+// Admin khoá / mở khoá tài khoản khách. Khoá có hiệu lực ngay: getSessionUser trả null cho tài khoản
+// bị khoá nên mọi phiên đang mở (kể cả trên thiết bị khác) bị đá ra ở lần gọi API kế tiếp.
+async function setLocked({ email, locked } = {}) {
+  const normalizedEmail = validateEmail(email);
+  if (typeof locked !== 'boolean') throw badRequest('Thiếu trạng thái khoá (locked = true/false)');
+  const existingUser = await repository.getUserByEmail(normalizedEmail);
+  if (!existingUser) throw badRequest('Không tìm thấy tài khoản');
+  // Không cho khoá admin: tránh tự khoá mình hoặc khoá hết admin rồi không ai vào được trang quản trị.
+  if (existingUser.role === 'admin') throw badRequest('Không thể khoá tài khoản admin.');
+
+  await repository.saveUser(normalizedEmail, {
+    ...existingUser,
+    locked,
+    updatedAt: new Date().toISOString(),
+  });
+
+  // Đọc lại để chắc chắn trạng thái đã thật sự được lưu. Bảng Supabase cũ chưa có cột `locked` thì
+  // lệnh lưu vẫn "thành công" nhưng bỏ qua cột đó: phải báo lỗi, không được để admin tưởng đã khoá.
+  const saved = await repository.getUserByEmail(normalizedEmail);
+  if (!saved || Boolean(saved.locked) !== locked) {
+    throw new HttpError(500, 'Chưa lưu được trạng thái khoá. Hãy chạy file supabase/migrations/002-add-locked.sql trên Supabase rồi thử lại.');
+  }
+  return publicUser(saved);
+}
+
 async function listUsers() {
   const users = await repository.listUsers();
   return users.map(publicUser);
@@ -233,4 +264,5 @@ module.exports = {
   adminResetPassword,
   changePassword,
   updatePlan,
+  setLocked,
 };

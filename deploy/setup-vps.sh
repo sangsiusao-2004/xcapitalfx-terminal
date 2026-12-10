@@ -8,6 +8,7 @@
 #       sudo bash deploy/setup-vps.sh <ten-mien> <email> [repo-url] [nhanh]
 #
 # Tuỳ chọn (biến môi trường): DRY_RUN=1 chỉ kiểm tra · NO_NGINX=1 không đụng Nginx/HTTPS/tường lửa
+# BIND_HOST=172.18.0.1 nghe ở cổng mạng Docker (dùng với NO_NGINX=1 khi proxy chạy trong Docker)
 # (tự gắn reverse proxy của bạn vào cổng in ra) · SKIP_HTTPS=1 bỏ qua bước cấp HTTPS ·
 # PORT=3150 ép dùng một cổng · APP_DIR=/opt/xcapital đổi thư mục cài.
 set -euo pipefail
@@ -93,6 +94,22 @@ elif [ -n "${PORT:-}" ]; then
 else
   PORT=$(pick_free_port 3100 3199 <<<"$USED_PORTS") || { ERRORS+=("Không còn cổng trống trong khoảng 3100-3199."); PORT=0; }
   PLAN+=("Dùng cổng nội bộ $PORT (chỉ 127.0.0.1, không mở ra ngoài)")
+fi
+
+# 3b. Địa chỉ nghe: mặc định 127.0.0.1. Cập nhật thì GIỮ địa chỉ đang dùng (ví dụ 172.18.0.1 khi proxy
+#     chạy trong Docker), nếu không chạy lại script sẽ làm proxy mất kết nối (502).
+if [ -n "${BIND_HOST:-}" ]; then
+  :
+elif [ -f "$UNIT" ] && [ "$MODE" = update ] && [ -n "$(unit_env "$UNIT" HOST)" ]; then
+  BIND_HOST=$(unit_env "$UNIT" HOST)
+  [ "$BIND_HOST" = 127.0.0.1 ] || NOTES+=("Giữ nguyên địa chỉ nghe $BIND_HOST đang dùng của XCapital.")
+else
+  BIND_HOST=127.0.0.1
+fi
+if ! valid_bind_host "$BIND_HOST"; then
+  ERRORS+=("BIND_HOST=$BIND_HOST không hợp lệ: chỉ nhận 127.x.x.x hoặc IP mạng nội bộ (10.x, 172.16-31.x, 192.168.x).")
+elif [ "${BIND_HOST%%.*}" != 127 ] && [ "$NO_NGINX" != 1 ]; then
+  ERRORS+=("Web đang/sẽ nghe ở $BIND_HOST (proxy trong Docker). Hãy chạy kèm NO_NGINX=1 để không tạo site Nginx trỏ sai địa chỉ.")
 fi
 
 # 4. Node.js: dùng Node của hệ thống nếu đủ mới, nếu không thì cài RIÊNG, không nâng cấp Node chung.
@@ -255,7 +272,7 @@ step "5/8 Cài thư viện, đóng gói giao diện, chạy kiểm thử"
 as_app bash -c "cd '$APP_DIR' && npm ci --no-audit --no-fund && HOST=127.0.0.1 npm test" || die "Kiểm thử thất bại. Chưa thay đổi dịch vụ hay Nginx. Xem lỗi ở trên."
 
 step "6/8 Dịch vụ chạy nền ($SERVICE)"
-render_template "$APP_DIR/deploy/xcapital.service" PORT="$PORT" NODE="$NODE_BIN" APP_DIR="$APP_DIR" >"$UNIT.new"
+render_template "$APP_DIR/deploy/xcapital.service" PORT="$PORT" HOST="$BIND_HOST" NODE="$NODE_BIN" APP_DIR="$APP_DIR" >"$UNIT.new"
 [ -f "$UNIT" ] && ! cmp -s "$UNIT" "$UNIT.new" && cp "$UNIT" "$UNIT.bak.$(date +%Y%m%d%H%M%S)"
 mv "$UNIT.new" "$UNIT"
 systemctl daemon-reload
@@ -263,7 +280,7 @@ systemctl enable "$SERVICE"
 systemctl restart "$SERVICE"
 OK=0
 for _ in $(seq 1 20); do
-  if curl -fsS -m 3 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then OK=1; break; fi
+  if curl -fsS -m 3 "http://$BIND_HOST:$PORT/api/health" >/dev/null 2>&1; then OK=1; break; fi
   sleep 1
 done
 if [ "$OK" != 1 ]; then
@@ -271,11 +288,11 @@ if [ "$OK" != 1 ]; then
   journalctl -u "$SERVICE" -n 30 --no-pager || true
   die "Web không khởi động được trên cổng $PORT. Đã tắt dịch vụ $SERVICE, Nginx và dự án khác chưa bị đụng tới."
 fi
-say "   Web đang chạy ở 127.0.0.1:$PORT"
+say "   Web đang chạy ở $BIND_HOST:$PORT"
 
 if [ "$NO_NGINX" = 1 ]; then
   say
-  say "XONG (không đụng Nginx). Trỏ reverse proxy của bạn tới http://127.0.0.1:$PORT"
+  say "XONG (không đụng Nginx). Trỏ reverse proxy của bạn tới http://$BIND_HOST:$PORT"
   say "Nhớ truyền các header: Host, X-Forwarded-For (ghi đè bằng \$remote_addr), X-Forwarded-Proto."
   exit 0
 fi

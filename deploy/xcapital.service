@@ -13,8 +13,9 @@ WorkingDirectory=__APP_DIR__
 # BẮT BUỘC production: nếu thiếu, server bật chế độ OTP thử và trả mã OTP về trình duyệt.
 Environment=NODE_ENV=production
 Environment=PORT=__PORT__
-# Chỉ nghe trong máy, mọi truy cập phải đi qua Nginx (HTTPS).
-Environment=HOST=127.0.0.1
+# Chỉ nghe trong máy (127.0.0.1) hoặc ở cổng mạng Docker nội bộ khi proxy chạy trong Docker;
+# mọi truy cập từ Internet phải đi qua reverse proxy (HTTPS).
+Environment=HOST=__HOST__
 Environment=NODE_OPTIONS=--max-old-space-size=384
 # Khoá bí mật (Supabase, email, SESSION_SECRET...) nằm trong __APP_DIR__/.env, server tự đọc.
 ExecStart=__NODE__ backend/server.js

@@ -118,6 +118,20 @@ unit_exec_bin() {
   sed -n 's/^ExecStart=\([^ ]*\) .*/\1/p' "$1" | head -n1
 }
 
+# Địa chỉ nghe cho web: chỉ chấp nhận loopback (127.x) hoặc IP mạng nội bộ (10.x, 172.16-31.x, 192.168.x),
+# ví dụ cổng của mạng Docker khi reverse proxy chạy trong Docker. Không bao giờ nghe 0.0.0.0 / IP công khai.
+valid_bind_host() {
+  local ip=$1 a b c d
+  [[ $ip =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+  a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} c=${BASH_REMATCH[3]} d=${BASH_REMATCH[4]}
+  ((a <= 255 && b <= 255 && c <= 255 && d <= 255)) || return 1
+  ((a == 127)) && return 0
+  ((a == 10)) && return 0
+  ((a == 172 && b >= 16 && b <= 31)) && return 0
+  ((a == 192 && b == 168)) && return 0
+  return 1
+}
+
 # Tên miền hợp lệ (chặn ký tự lạ vì tên miền được đưa vào file cấu hình Nginx).
 valid_domain() {
   [[ $1 =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]

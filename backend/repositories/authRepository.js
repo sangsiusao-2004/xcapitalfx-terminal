@@ -63,7 +63,9 @@ async function supabaseRequest(method, table, query = '', body) {
 // (PGRST204) thì tự bỏ ĐÚNG cột đó rồi thử lại, nên việc tạo/sửa tài khoản không bao
 // giờ gãy khi schema chưa thêm cột mới (vd must_change_password). Thêm cột vào bảng để
 // giá trị được lưu lại đầy đủ: ALTER TABLE xcapital_users ADD COLUMN must_change_password boolean DEFAULT false;
-const OPTIONAL_USER_COLUMNS = ['telegram_id', 'telegram_username', 'telegram_verified', 'must_change_password'];
+// `locked` cũng là tuỳ chọn để bản mới không làm gãy đăng nhập khi chưa chạy migration 002; riêng thao
+// tác khoá thì authService.setLocked đọc lại để chắc chắn đã lưu, chưa có cột thì báo lỗi rõ ràng.
+const OPTIONAL_USER_COLUMNS = ['telegram_id', 'telegram_username', 'telegram_verified', 'must_change_password', 'locked'];
 
 async function upsertUserRow(row) {
   let attempt = { ...row };
@@ -93,6 +95,7 @@ function toDbUser(user) {
     role: user.role === 'admin' ? 'admin' : 'user',
     verified: Boolean(user.verified),
     must_change_password: Boolean(user.mustChangePassword),
+    locked: Boolean(user.locked),
     telegram_id: user.telegramId || null,
     telegram_username: user.telegramUsername || null,
     telegram_verified: Boolean(user.telegramVerified),
@@ -112,6 +115,7 @@ function fromDbUser(row) {
     role: row.role === 'admin' ? 'admin' : 'user',
     verified: Boolean(row.verified),
     mustChangePassword: Boolean(row.must_change_password),
+    locked: Boolean(row.locked),
     telegramId: row.telegram_id || '',
     telegramUsername: row.telegram_username || '',
     telegramVerified: Boolean(row.telegram_verified),

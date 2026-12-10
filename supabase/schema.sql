@@ -14,6 +14,7 @@ create table if not exists public.xcapital_users (
                        check (role in ('user', 'admin')),
   verified             boolean     not null default true,
   must_change_password boolean     not null default false,     -- true = bắt đổi MK ở lần đăng nhập đầu
+  locked               boolean     not null default false,     -- true = admin đã khoá, không đăng nhập được
   telegram_id          text,
   telegram_username    text,
   telegram_verified    boolean     not null default false,
