@@ -16,3 +16,6 @@ service-account*.json
 data/*.json
 .claude/settings.local.json
 dist/
+
+# Repo tham khảo tải về (có phần mã độc quyền, cấm dùng thương mại): KHÔNG đẩy lên GitHub
+TradingAgents-CN-main/

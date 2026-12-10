@@ -989,7 +989,7 @@ function renderCalendar() {
   if (!cal) return;
   const now = Date.now();
   const todayKey = dayKeyVN(new Date());
-  $('#cal-meta').textContent = `${cal.events.length} sự kiện trong tuần · giờ Việt Nam (UTC+7) · nguồn ${cal.source} · cập nhật: ${dateTimeVN(cal.fetchedAt)}${cal.stale ? ' · (bản lưu tạm)' : ''}`;
+  $('#cal-meta').textContent = `${cal.events.length} sự kiện trong tuần · ${cal.withActual || 0} tin đã có số thực tế · giờ Việt Nam (UTC+7) · nguồn ${cal.source} · cập nhật: ${dateTimeVN(cal.fetchedAt)}${cal.stale ? ' · (một nguồn đang lỗi, dùng bản lưu tạm)' : ''}`;
   const next = nextEvent();
   $('#cal-next').textContent = next ? `${next.country} · ${next.title}` : 'Hết sự kiện trong tuần';
   ['xau', 'btc'].forEach(k => {
@@ -1069,8 +1069,8 @@ function relTime(iso) {
 }
 
 const TONE_TEXT = {
-  'Tích cực': 'Tiêu đề nghiêng về lực tăng giá (từ khoá: tăng, phục hồi, kỷ lục...).',
-  'Tiêu cực': 'Tiêu đề nghiêng về áp lực giảm giá (từ khoá: giảm, bán tháo, áp lực...).',
+  'Tích cực': 'Nghiêng về TĂNG giá tài sản này (vd: giá vượt mốc, Fed nới lỏng, USD yếu, nhu cầu trú ẩn).',
+  'Tiêu cực': 'Nghiêng về GIẢM giá tài sản này (vd: giá thủng mốc, Fed thắt chặt, USD/lợi suất tăng).',
   'Trung tính': 'Tiêu đề trung tính, chưa thể hiện rõ thiên hướng giá.',
 };
 
@@ -1084,7 +1084,7 @@ function renderNews() {
     const tag = item.link ? 'a' : 'div';
     const href = item.link ? ` href="${esc(item.link)}" target="_blank" rel="noopener noreferrer"` : '';
     return `<${tag} class="card news-card"${href}>
-      <div class="news-top"><span class="score ${cls}" title="Điểm tâm lý tiêu đề (50 = trung tính)">${Number(item.score).toFixed(1)}</span><span class="news-src">${esc(item.source)}</span><span class="news-time">${esc(relTime(item.publishedAt))}</span></div>
+      <div class="news-top">${item.official ? '<span class="chip" style="margin-right:6px">CHÍNH THỨC</span>' : ''}<span class="score ${cls}" title="Điểm thiên hướng tiêu đề cho tài sản đang xem (50 = trung tính)">${Number(item.score).toFixed(1)}</span><span class="news-src">${esc(item.source)}</span><span class="news-time">${esc(relTime(item.publishedAt))}</span></div>
       <div class="news-title">${esc(item.title)}</div>
       <div class="news-tone">${esc(item.tone)} · ${esc(TONE_TEXT[item.tone] || '')}</div>
     </${tag}>`;

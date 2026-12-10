@@ -12,6 +12,7 @@ const sessionService = require('./services/sessionService');
 const { rateLimit, clientIp } = require('./utils/rateLimit');
 const signalQuotaService = require('./services/signalQuotaService');
 const feedService = require('./services/feedService');
+const assistantService = require('./services/assistantService');
 const { HttpError, sendJson, sendSuccess, sendError } = require('./utils/jsonResponse');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -326,12 +327,12 @@ async function routeApi(req, res, url) {
 
   if (req.method === 'POST' && url.pathname === '/api/ai/chat') {
     const email = await requireSession(req);
+    // Trợ lý KHÔNG trừ lượt phân tích tín hiệu (trả lời theo mẫu + số liệu công khai); chỉ giới hạn tần suất.
     rateLimit(`ai-chat:ip:${clientIp(req)}`, 60, 10 * MIN);
+    rateLimit(`ai-chat:user:${email}`, 30, 10 * MIN);
     const body = await readRequestBody(req);
-    await signalQuotaService.assertCanAnalyze(email);
-    const data = await aiService.askTradingAssistant({ ...body, userEmail: email });
-    const usage = await signalQuotaService.recordUsage(email);
-    sendJson(res, 200, { ok: true, data: { ...data, usage } });
+    const data = await assistantService.answer({ question: body.question, symbol: body.symbol, timeframe: body.timeframe });
+    sendJson(res, 200, { ok: true, data });
     return;
   }
 

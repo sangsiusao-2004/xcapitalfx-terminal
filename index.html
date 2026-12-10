@@ -323,11 +323,16 @@
             <div class="btn-row">
               <button class="btn" data-prompt="Tóm tắt cấu trúc thị trường hiện tại" type="button">Tóm tắt cấu trúc</button>
               <button class="btn" data-prompt="Đưa ra kịch bản Long/Short với vùng giá cụ thể" type="button">Kịch bản L/S</button>
+              <button class="btn" data-prompt="Tin kinh tế nào sắp ra?" type="button">Tin sắp ra</button>
+              <button class="btn" data-prompt="Tin tức mới nhất hôm nay" type="button">Tin tức mới</button>
+              <button class="btn" data-prompt="Vốn 1000, risk 1%, sl 100 pip thì vào bao nhiêu lot?" type="button">Tính lot</button>
+              <button class="btn" data-prompt="Tỉ lệ thắng thật của bot là bao nhiêu?" type="button">Tỉ lệ thắng</button>
+              <button class="btn" data-prompt="Nên lướt sóng hay giữ lệnh, chọn khung nào?" type="button">Chọn khung</button>
               <button class="btn" data-prompt="Khi nào nên đứng ngoài thị trường?" type="button">Khi nào đứng ngoài?</button>
             </div>
           </div>
           <div class="chat-log" id="chat-log">
-            <div class="bubble bot"><div class="meta">X Capital Agent</div>X Capital Agent đã sẵn sàng hỗ trợ phân tích Vàng, Bạc, Dầu và Crypto.</div>
+            <div class="bubble bot"><div class="meta">X Capital Agent</div>Chào bạn! Mình trả lời bằng số liệu thật lấy ngay lúc hỏi: giá, xu hướng, kịch bản mua/bán, tin kinh tế, tin tức, tính lot, tỉ lệ thắng của bot. Bấm câu hỏi mẫu phía trên hoặc gõ câu hỏi (vd: "vốn 2000, risk 1%, sl 150 pip", "có nên bắt đáy ở 3700?").</div>
           </div>
           <form class="chat-form" id="chat-form" autocomplete="off">
             <input class="chat-input" id="chat-input" placeholder="Hỏi X Capital Agent về setup, rủi ro hoặc cấu trúc thị trường..." maxlength="600">
@@ -523,6 +528,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/terminal.js?v=13"></script>
+<script type="module" src="/js/terminal.js?v=14"></script>
 </body>
 </html>
