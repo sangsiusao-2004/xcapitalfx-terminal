@@ -48,3 +48,13 @@ API (trong `backend/server.js`):
 
 Bật trên VPS: điền các biến `AGENT_*` trong `/opt/xcapital/.env` (mẫu ở `.env.example`), đặt `AGENTS_ENABLED=true`,
 rồi `sudo systemctl restart xcapital`. Kiểm tra bằng `GET /api/agents/status` (đăng nhập admin).
+
+## Giai đoạn 4: giao diện + đo hiệu quả thật
+- Web (mục **Bản tín hiệu**): thẻ "Hội đồng AI phân tích" chọn H1/H4, hiện quyết định, điểm tin cậy + 6 mục điểm có
+  lý do, vùng vào/SL/TP, hạn hiệu lực, 4 báo cáo, ghi chú an toàn. Tự làm mới mỗi phút (chỉ đọc bản đã lưu).
+- Admin (`/admin`): trạng thái, chi phí tháng, model 2 tầng, chạy tay H1/H4, lịch sử lượt chạy, nút
+  **Chấm hiệu quả thật**.
+- `evaluator.js` + `GET /api/agents/performance` (admin): chấm lại nhật ký quyết định bằng giá thật sau đó
+  (lệnh giới hạn, khớp tới hạn, SL/TP1, cùng nến chạm cả hai = thua, phí 0.4 USD). So sánh 2 nhóm:
+  **lệnh AI duyệt** và **kế hoạch hợp lệ AI chọn đứng ngoài**. Nếu nhóm thứ hai lãi hơn, AI đang làm hại.
+  Cần ít nhất 30–50 lệnh đã khớp mới có ý nghĩa; chưa đủ thì đừng quảng cáo tỉ lệ thắng cho khách.

@@ -167,7 +167,7 @@ function assembleResult({ levels, reports, backtestTier, minConfidence = 60, mac
     reward_risk: plan ? plan.rr : null,
     valid_until: plan ? plan.validUntil : null,
     invalidation: plan ? (trader?.invalidation || plan.invalidation) : null,
-    watch_plan: plan ? null : { direction: scoredDir, entry_zone: shown.entryZone, stop_loss: shown.stopLoss, take_profit: shown.takeProfit, valid: shown.valid, invalid_reasons: shown.invalidReasons },
+    watch_plan: plan ? null : { direction: scoredDir, entry_zone: shown.entryZone, stop_loss: shown.stopLoss, take_profit: shown.takeProfit, valid: shown.valid, invalid_reasons: shown.invalidReasons, valid_until: shown.validUntil },
     score_breakdown: breakdown,
     agent_reports: {
       technical_analysis: technical?.summary || 'không có',

@@ -544,3 +544,38 @@ a { color: inherit; }
 .tickerbar { flex-shrink: 0; }
 .sidebar { padding-top: 0; }
 .brand { height: calc(var(--tickerbar) + var(--header-h)); padding: 0 4px; margin-bottom: 18px; }
+
+/* ---------- Hội đồng AI phân tích ---------- */
+.agent-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+.agent-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.agent-decision { font-size: 32px; font-weight: 800; line-height: 1.1; margin-top: 4px; }
+.agent-decision.buy { color: var(--teal); }
+.agent-decision.sell { color: var(--rose); }
+.agent-decision.wait { color: var(--amber); }
+.agent-conf { text-align: right; max-width: 260px; }
+.agent-conf-val { font-family: var(--mono); font-size: 28px; font-weight: 800; color: var(--label); }
+.agent-conf-val small { font-size: 13px; color: var(--muted); margin-left: 2px; }
+.agent-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.agent-levels > div { background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+.agent-levels b { font-family: var(--mono); font-size: 16px; color: var(--label); }
+.agent-levels b.pos { color: var(--teal); }
+.agent-levels b.neg { color: var(--rose); }
+.agent-levels small { color: var(--muted); font-size: 11px; }
+.agent-scores { display: flex; flex-direction: column; gap: 8px; }
+.score-row { display: grid; grid-template-columns: 190px 1fr 56px; align-items: center; gap: 10px; font-size: 12.5px; color: var(--label); }
+.score-row .meter { margin-top: 0; }
+.score-row b { font-family: var(--mono); text-align: right; }
+.score-row small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; margin-top: -4px; }
+.agent-reports { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.agent-reports > div { background: var(--card-2); border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; }
+.agent-reports p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--label); white-space: pre-wrap; }
+.agent-watch { border-left: 3px solid var(--amber); padding-left: 10px; }
+.agent-safety { border-left: 3px solid var(--rose-line); padding-left: 10px; }
+.agent-running { align-self: flex-start; }
+@media (max-width: 900px) {
+  .agent-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-reports { grid-template-columns: 1fr; }
+  .score-row { grid-template-columns: 1fr 56px; }
+  .score-row .meter { grid-column: 1 / -1; grid-row: 2; }
+  .agent-conf { text-align: left; }
+}

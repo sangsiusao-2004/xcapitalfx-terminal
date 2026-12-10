@@ -34,7 +34,7 @@ function formulaOnlyResult(lv, macro, meta) {
     confidence_scope: 'không chấm: không có kế hoạch đạt chuẩn R:R',
     price_at_analysis: lv.price,
     entry_zone: null, entry_type: null, stop_loss: null, take_profit: [], risk_pips: null, reward_risk: null, valid_until: null, invalidation: null,
-    watch_plan: { direction: better.direction, entry_zone: better.entryZone, stop_loss: better.stopLoss, take_profit: better.takeProfit, valid: false, invalid_reasons: better.invalidReasons },
+    watch_plan: { direction: better.direction, entry_zone: better.entryZone, stop_loss: better.stopLoss, take_profit: better.takeProfit, valid: false, invalid_reasons: better.invalidReasons, valid_until: better.validUntil },
     score_breakdown: null,
     agent_reports: {
       technical_analysis: technicalSummaryNoAi(lv),

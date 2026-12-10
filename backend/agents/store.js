@@ -31,6 +31,8 @@ function createStore({ dir = DATA_DIR, persist = process.env.AGENT_PERSIST !== '
         at: result.generated_at, tf: result.timeframe, decision: result.decision, confidence: result.confidence_score,
         price: result.price_at_analysis, entry_zone: result.entry_zone, stop_loss: result.stop_loss, take_profit: result.take_profit,
         valid_until: result.valid_until, watch_plan: result.watch_plan, engine: result.meta?.mode, cost_usd: result.meta?.costUsd,
+        // độ lệch giá OANDA − nguồn nến lúc phân tích: để chấm lại kết quả bằng nến nguồn sau này
+        basis: result.meta?.basis ?? 0,
       };
       try { fs.mkdirSync(dir, { recursive: true }); fs.appendFileSync(logFile, `${JSON.stringify(row)}\n`); }
       catch (err) { console.warn('[agents] không ghi được nhật ký quyết định:', err.message); }

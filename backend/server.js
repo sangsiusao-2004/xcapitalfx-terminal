@@ -348,6 +348,12 @@ async function routeApi(req, res, url) {
     sendSuccess(res, agents.getAgentService().decisions(Math.min(500, Number(url.searchParams.get('limit')) || 100)));
     return;
   }
+  // Admin: hiệu quả THẬT — chấm lại nhật ký quyết định bằng giá thực tế sau đó.
+  if (req.method === 'GET' && url.pathname === '/api/agents/performance') {
+    await assertAdmin(req, 'agents-performance');
+    sendSuccess(res, await agents.getAgentService().performance({ force: url.searchParams.get('force') === '1' }));
+    return;
+  }
   // Admin: chạy tay một lượt (nền). Trả 202 ngay, theo dõi bằng /api/agents/status hoặc /latest.
   if (req.method === 'POST' && url.pathname === '/api/agents/run') {
     await assertAdmin(req, 'agents-run');

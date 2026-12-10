@@ -7,6 +7,7 @@ const { createUsageTracker } = require('./llmClient');
 const { createStore } = require('./store');
 const { runAnalysis } = require('./orchestrator');
 const { goldOpen, BAR_MS } = require('./candles');
+const { createEvaluator } = require('./evaluator');
 
 const SUPPORTED_TF = ['1h', '4h'];
 const DELAY_AFTER_CLOSE_MS = 2 * 60e3;   // chờ 2 phút sau khi nến đóng để nguồn dữ liệu cập nhật
@@ -27,7 +28,8 @@ function dueTimeframes(nowMs, cfg, lastBar = {}) {
   });
 }
 
-function createAgentService({ cfg = loadAgentConfig(), store = createStore(), tracker = createUsageTracker(cfg.usageFile || undefined), deps } = {}) {
+function createAgentService({ cfg = loadAgentConfig(), store = createStore(), tracker = createUsageTracker(cfg.usageFile || undefined), deps, evaluator = createEvaluator() } = {}) {
+  let perfCache = null;
   let job = null;               // lượt đang chạy
   let history = [];             // 20 lượt gần nhất (thành công/lỗi)
   const lastBar = {};
@@ -77,6 +79,13 @@ function createAgentService({ cfg = loadAgentConfig(), store = createStore(), tr
     waitForJob: () => (job ? job.promise : Promise.resolve()),
     latest: tf => store.getLatest(tf),
     decisions: limit => store.readDecisions(limit),
+    // Chấm lại nhật ký bằng giá thật (nhớ tạm 10 phút để không tải nến lặp lại).
+    async performance({ force = false } = {}) {
+      if (!force && perfCache && Date.now() - perfCache.at < 10 * 60e3) return perfCache.value;
+      const value = await evaluator(store.readDecisions(500));
+      perfCache = { at: Date.now(), value };
+      return value;
+    },
     status() {
       const usage = tracker.summary();
       return {

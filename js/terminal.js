@@ -155,7 +155,7 @@ function setView(view, { push = true } = {}) {
 function onViewShown(view) {
   if (view === 'chart') mountChart('main');
   if (view === 'realtime') { mountChart('rt'); loadStructure(); }
-  if (view === 'signals') renderHistory();
+  if (view === 'signals') { renderHistory(); loadAgents(); }
   if (view === 'structure') { loadStructure(); loadTimeframeStrip(); }
   if (view === 'calendar') loadCalendar();
   if (view === 'news') loadNews();
@@ -1044,6 +1044,88 @@ function updateCountdown() {
   if (h === 0 && m === 0 && s === 0 && !d) setTimeout(renderCalendar, 1200);
 }
 
+// ---------- hội đồng AI (đọc bản phân tích đã lưu; máy chủ tự chạy theo giờ đóng nến) ----------
+const AGENT_DECISION = { BUY: ['MUA', 'buy'], SELL: ['BÁN', 'sell'], WAIT: ['ĐỨNG NGOÀI', 'wait'] };
+const SCORE_LABEL = {
+  trend_alignment: 'Đồng thuận xu hướng', structure_momentum: 'Cấu trúc & động lượng', macro_alignment: 'Vĩ mô (DXY, lợi suất, Fed)',
+  event_risk: 'Rủi ro tin tức', reward_risk: 'Tỉ lệ lãi/lỗ (R:R)', historical_edge: 'Lịch sử backtest',
+};
+const agentPx = v => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '--');
+
+async function loadAgents(force = false) {
+  const tf = state.agentTf || '1h';
+  if (state.agents && state.agents.timeframe === tf && !force) { renderAgents(); return; }
+  try {
+    const data = await getJson(`/api/agents/latest?tf=${encodeURIComponent(tf)}`);
+    if (tf !== (state.agentTf || '1h')) return;
+    state.agents = data;
+    renderAgents();
+  } catch (err) {
+    $('#agent-card').innerHTML = `<div class="hint">Không tải được phân tích của hội đồng AI: ${esc(err.message)}</div>`;
+  }
+}
+
+function agentLevels(r) {
+  if (r.entry_zone) {
+    return `<div class="agent-levels">
+      <div><span class="k">Vùng vào</span><b>${esc(agentPx(r.entry_zone.from))} – ${esc(agentPx(r.entry_zone.to))}</b><small>${r.entry_type === 'pullback' ? 'chờ giá hồi về vùng' : 'quanh giá hiện tại'}</small></div>
+      <div><span class="k">Dừng lỗ</span><b class="neg">${esc(agentPx(r.stop_loss))}</b><small>${esc(r.risk_pips)} pip</small></div>
+      <div><span class="k">Chốt lời 1</span><b class="pos">${esc(agentPx(r.take_profit[0]))}</b><small>R:R ${esc(r.reward_risk?.[0])}</small></div>
+      <div><span class="k">Chốt lời 2</span><b class="pos">${esc(agentPx(r.take_profit[1]))}</b><small>R:R ${esc(r.reward_risk?.[1])}</small></div>
+    </div>
+    <div class="hint">Hiệu lực tới ${esc(dateTimeVN(r.valid_until))}. ${esc(r.invalidation || '')}</div>`;
+  }
+  const w = r.watch_plan;
+  if (!w) return '';
+  return `<div class="hint agent-watch">Kế hoạch ${w.direction === 'BUY' ? 'MUA' : 'BÁN'} đang theo dõi (CHƯA đủ điều kiện vào lệnh): vùng ${esc(agentPx(w.entry_zone.from))} – ${esc(agentPx(w.entry_zone.to))}, dừng lỗ ${esc(agentPx(w.stop_loss))}, chốt lời ${esc(agentPx(w.take_profit[0]))}${w.invalid_reasons?.length ? ` · ${esc(w.invalid_reasons.join('; '))}` : ''}</div>`;
+}
+
+function agentScores(r) {
+  if (!r.score_breakdown) return '';
+  const rows = Object.entries(r.score_breakdown).map(([k, s]) => `<div class="score-row">
+      <span>${esc(SCORE_LABEL[k] || k)}</span><span class="meter"><i style="width:${Math.round(100 * Number(s.score) / Number(s.max)) || 0}%"></i></span><b>${esc(s.score)}/${esc(s.max)}</b>
+      <small>${esc(s.reason)}</small></div>`).join('');
+  return `<div class="agent-scores">${rows}</div>`;
+}
+
+function renderAgents() {
+  const box = $('#agent-card');
+  const d = state.agents;
+  if (!d || !box) return;
+  const r = d.result;
+  const running = d.running ? `<div class="chip agent-running">Đang phân tích: ${esc(d.running.step)}</div>` : '';
+  if (!r) {
+    box.innerHTML = `${running}<div class="hint">Chưa có phân tích cho khung ${esc(String(d.timeframe).toUpperCase())}. Hội đồng AI tự chạy khoảng 2 phút sau mỗi lần nến H1/H4 đóng (ngày giao dịch).</div>`;
+    return;
+  }
+  const [label, cls] = AGENT_DECISION[r.decision] || [r.decision, 'wait'];
+  const rep = r.agent_reports || {};
+  const snap = r.data_snapshot || {};
+  const ageMin = Math.max(0, Math.round((Date.now() - new Date(r.generated_at).getTime()) / 60000));
+  box.innerHTML = `${running}
+    <div class="agent-head">
+      <div>
+        <div class="k">XAUUSD · ${esc(r.timeframe)} · giá lúc phân tích ${esc(agentPx(r.price_at_analysis))}</div>
+        <div class="agent-decision ${cls}">${esc(label)}</div>
+      </div>
+      <div class="agent-conf">
+        <div class="k">Điểm tin cậy</div>
+        <div class="agent-conf-val">${r.confidence_score === null || r.confidence_score === undefined ? '—' : `${esc(r.confidence_score)}<small>/100</small>`}</div>
+        <div class="hint">${esc(r.confidence_scope || '')}</div>
+      </div>
+    </div>
+    ${agentLevels(r)}
+    ${agentScores(r)}
+    <div class="agent-reports">
+      <div><span class="k">Kỹ thuật</span><p>${esc(rep.technical_analysis)}</p></div>
+      <div><span class="k">Vĩ mô &amp; tin tức</span><p>${esc(rep.macro_and_news)}</p></div>
+      <div><span class="k">Tranh luận mua / bán</span><p>${esc(rep.bull_vs_bear_debate)}</p></div>
+      <div><span class="k">Quản trị rủi ro</span><p>${esc(rep.risk_management)}</p></div>
+    </div>
+    ${r.safety_notes?.length ? `<div class="hint agent-safety">Kiểm tra an toàn: ${esc(r.safety_notes.join(' '))}</div>` : ''}
+    <div class="source-note">Cập nhật ${esc(dateTimeVN(r.generated_at))} (${ageMin < 60 ? `${ageMin} phút trước` : `${Math.round(ageMin / 60)} giờ trước`})${snap.dxy ? ` · DXY ${esc(snap.dxy.price)} (${esc(snap.dxy.changePct)}%)` : ''}${snap.yields ? ` · US10Y ${esc(snap.yields.us10y)}% (${esc(snap.yields.us10yChangeBp)}bp)` : ''} · ${esc(r.disclaimer || '')}</div>`;
+}
+
 // ---------- tin tức ----------
 async function loadNews(force = false) {
   const sym = prefs.symbol;
@@ -1184,6 +1266,7 @@ function handleAction(action, el) {
     case 'refresh-structure': loadStructure(true); loadTimeframeStrip(); break;
     case 'refresh-calendar': state.calScrolled = false; loadCalendar(true); break;
     case 'refresh-news': loadNews(true); break;
+    case 'refresh-agents': loadAgents(true); break;
     case 'popout': {
       const url = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(SYMBOLS[prefs.symbol].tv[prefs.source])}&interval=${encodeURIComponent(TV_INTERVAL[prefs.tf])}`;
       window.open(url, '_blank', 'noopener');
@@ -1217,6 +1300,13 @@ function bindEvents() {
   });
 
   $$('[data-bind]').forEach(sel => sel.addEventListener('change', () => onControlChange(sel.dataset.bind, sel.value)));
+  $('#agent-tabs').addEventListener('click', event => {
+    const btn = event.target.closest('[data-agent-tf]');
+    if (!btn) return;
+    state.agentTf = btn.dataset.agentTf;
+    $$('#agent-tabs [data-agent-tf]').forEach(b => b.classList.toggle('active', b === btn));
+    loadAgents(true);
+  });
   $('#cal-filters').addEventListener('click', event => {
     const btn = event.target.closest('[data-filter]');
     if (!btn) return;
@@ -1285,6 +1375,8 @@ function init() {
   setInterval(() => { if (!document.hidden) refreshTicker(); }, TICKER_REFRESH_MS);
   setInterval(() => { if (!document.hidden) refreshPrice(); }, PRICE_REFRESH_MS);
   setInterval(() => { if (!document.hidden) loadStructure(); }, STRUCTURE_REFRESH_MS);
+  // Hội đồng AI: đọc bản đã lưu mỗi phút khi đang xem Bản tín hiệu (không kích hoạt AI).
+  setInterval(() => { if (!document.hidden && state.view === 'signals') loadAgents(true); }, 60000);
   setInterval(() => {
     updateCountdown();
     updateTickerClock();
