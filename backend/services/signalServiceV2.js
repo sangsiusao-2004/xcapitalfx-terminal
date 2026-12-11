@@ -5,6 +5,7 @@ const marketService = require('./marketService');
 const feedService = require('./feedService');
 const STATS = require('./backtestStats');
 const { trendPullbackPlan, PULLBACK_STATS } = require('./pullbackSignal');
+const proAnalysis = require('./proAnalysis');
 
 /*
  Cho phép ra Entry/SL/TP ở khung nào, dựa trên backtest riêng từng khung (backtestStats.js):
@@ -211,7 +212,7 @@ function waitResponse(symbol, tf, reason, extra = {}) {
   };
 }
 
-async function analyzeSignal({ symbol, timeframe }) {
+async function analyzeCore({ symbol, timeframe }) {
   const sym = String(symbol || '').trim().toUpperCase();
   const tf = engine.normalizeTf(timeframe);
   const params = engine.paramsFor(tf);
@@ -340,4 +341,45 @@ async function analyzeSignal({ symbol, timeframe }) {
   };
 }
 
-module.exports = { analyzeSignal, TRADE_ON_LOSING_TIMEFRAMES };
+// Tín hiệu từ PHÂN TÍCH CHUYÊN SÂU (hội tụ nhiều chỉ báo) khi hai thuật toán đã kiểm chứng đang đứng ngoài.
+function proResponse(pro, base) {
+  const s = pro.setup;
+  const buy = s.direction === 'BUY';
+  const plan = `${s.entryType === 'pullback' ? `Đặt ${s.orderType} tại ${fmt(s.entry)} (vùng hội tụ ${s.confluence.join(' + ')}: ${fmt(s.entryZone.from)} – ${fmt(s.entryZone.to)})` : `Vào ${buy ? 'MUA' : 'BÁN'} quanh ${fmt(s.entry)}`}. `
+    + `Dừng lỗ ${fmt(s.stopLoss)} (${s.riskPips} pip). Chốt lời 1 ${fmt(s.takeProfit[0])} (R:R ${s.rr[0]}), chốt lời 2 ${fmt(s.takeProfit[1])} (R:R ${s.rr[1]}). ${s.invalidation} Chạm TP1 thì dời dừng lỗ về giá vào.`;
+  const warn = pro.warnings.length ? `\nLưu ý: ${pro.warnings.join(' ')}` : '';
+  const ctx = base && base.structure ? `\nThuật toán phá vỡ kênh: ${String(base.structure).split('\n')[0]}` : '';
+  return {
+    engine: 'pro', setup: 'pro-confluence', symbol: pro.symbol, timeframe: pro.timeframe, style: base?.style,
+    direction: s.direction, orderType: s.orderType, confidence: Math.abs(pro.score), score: pro.score, bias: pro.bias,
+    entry: s.entry, entryZone: s.entryZone, stopLoss: s.stopLoss, takeProfit1: s.takeProfit[0], takeProfit2: s.takeProfit[1], takeProfit3: null,
+    validUntil: s.validUntil, price: pro.price, source: pro.source, watch: base?.watch, nextCheckAt: base?.nextCheckAt,
+    structure: pro.summary, entryReason: plan,
+    conclusion: `${pro.summary}\n${plan}${warn}${ctx}`,
+    mtf: { bias: s.direction, setup: s.direction, entry: s.direction, aligned: true, reason: pro.summary },
+    backtest: null,
+  };
+}
+
+const PRO_ONLY = new Set(['BTCUSDT']);
+
+async function analyzeSignal({ symbol, timeframe }) {
+  const sym = String(symbol || '').trim().toUpperCase();
+  const tf = engine.normalizeTf(timeframe);
+  const base = PRO_ONLY.has(sym) ? null : await analyzeCore({ symbol: sym, timeframe: tf });
+  if (base && base.direction !== 'WAIT') return base;
+  if (!proAnalysis.SYMBOLS[sym]) return base;
+  // Đứng ngoài khi có tin USD mạnh (30 phút trước → 60 phút sau), giống luật của thuật toán chính.
+  if (sym === 'XAUUSD' && await upcomingHighImpactUsd(Date.now())) return base;
+  let pro;
+  try { pro = await proAnalysis.analyze({ symbol: sym, timeframe: tf }); }
+  catch (err) { return base || waitResponse(sym, tf, `Chưa lấy được dữ liệu để phân tích ${sym}: ${err.message}`); }
+  if (pro.setup && pro.setup.good) return proResponse(pro, base);
+  // Không đủ điều kiện vào lệnh: vẫn trả nhận định chuyên sâu + kịch bản thay cho câu "Wait" trống.
+  const scen = pro.scenarios ? pro.scenarios.map(x => `${x.direction === 'BUY' ? 'MUA' : 'BÁN'} khi ${x.trigger}: vào ${fmt(x.entry)}, SL ${fmt(x.stopLoss)}, TP ${fmt(x.takeProfit[0])}`).join('. ') : '';
+  const extra = [pro.summary, scen && `Kịch bản: ${scen}.`, pro.warnings.length && `Lưu ý: ${pro.warnings.join(' ')}`].filter(Boolean).join('\n');
+  if (base) return { ...base, conclusion: `${base.conclusion}\n${extra}`, proBias: pro.bias, proScore: pro.score };
+  return waitResponse(sym, tf, extra, { price: pro.price, source: pro.source });
+}
+
+module.exports = { analyzeSignal, analyzeCore, TRADE_ON_LOSING_TIMEFRAMES };

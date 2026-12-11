@@ -14,7 +14,7 @@ const SYMBOLS = {
   XAUUSD: { name: 'Vàng', short: 'XAU', digits: 2, analyzable: true, tv: { tv: 'TVC:GOLD', oanda: 'OANDA:XAUUSD', auto: 'OANDA:XAUUSD' }, feed: 'TradingView OANDA' },
   XAGUSD: { name: 'Bạc', short: 'XAG', digits: 3, analyzable: false, tv: { tv: 'TVC:SILVER', oanda: 'OANDA:XAGUSD', auto: 'OANDA:XAGUSD' }, feed: 'TradingView TVC' },
   USOIL: { name: 'Dầu WTI', short: 'USOIL', digits: 2, analyzable: false, tv: { tv: 'TVC:USOIL', oanda: 'OANDA:WTICOUSD', auto: 'TVC:USOIL' }, feed: 'TradingView FX' },
-  BTCUSDT: { name: 'Bitcoin', short: 'BTC', digits: 2, analyzable: false, tv: { tv: 'BINANCE:BTCUSDT', oanda: 'BINANCE:BTCUSDT', auto: 'BINANCE:BTCUSDT' }, feed: 'Binance' },
+  BTCUSDT: { name: 'Bitcoin', short: 'BTC', digits: 2, analyzable: true, tv: { tv: 'BINANCE:BTCUSDT', oanda: 'BINANCE:BTCUSDT', auto: 'BINANCE:BTCUSDT' }, feed: 'Binance' },
 };
 const TF_LABEL = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': '1H', '4h': '4H', '1d': '1D' };
 const TV_INTERVAL = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
@@ -155,7 +155,7 @@ function setView(view, { push = true } = {}) {
 function onViewShown(view) {
   if (view === 'chart') mountChart('main');
   if (view === 'realtime') { mountChart('rt'); loadStructure(); }
-  if (view === 'signals') { renderHistory(); loadAgents(); }
+  if (view === 'signals') { renderHistory(); loadPro(); loadAgents(); }
   if (view === 'structure') { loadStructure(); loadTimeframeStrip(); }
   if (view === 'calendar') loadCalendar();
   if (view === 'news') loadNews();
@@ -199,6 +199,7 @@ function onControlChange(key, value) {
     loadStructure();
     if (state.view === 'structure') loadTimeframeStrip();
     if (state.view === 'news' && key === 'symbol') loadNews();
+    if (state.view === 'signals' && (key === 'symbol' || key === 'tf')) loadPro(true);
   }
   renderSignalCard();
   if (key === 'symbol') closeResultCard();
@@ -435,12 +436,13 @@ const rrOf = s => {
   return Math.abs(tp - e) / Math.abs(e - sl);
 };
 const gradeOf = s => {
-  if (s.direction === 'WAIT' || s.engine === 'v2') return '--';
+  if (s.direction === 'WAIT' || s.engine === 'v2' || s.engine === 'pro') return '--';
   const c = Number(s.confidence) || 0;
   return c >= 80 ? 'A' : c >= 70 ? 'B' : c >= 55 ? 'C' : 'D';
 };
 // v2: hiển thị tỉ lệ thắng lịch sử thay cho điểm chất lượng (điểm cũ không phản ánh xác suất thắng)
 function qualityHtml(s) {
+  if (s.engine === 'pro') return `<div class="k">Điểm hội tụ</div><div class="quality-num">${Math.abs(Number(s.score) || 0)}<small>/100</small></div><div class="quality-grade">${esc(s.bias || '')}</div>`;
   if (s.engine === 'v2') return `<div class="k">Thắng lịch sử</div><div class="quality-num">${s.backtest?.winRate ?? '--'}<small>%</small></div><div class="quality-grade">${s.backtest?.period || ''}</div>`;
   return `<div class="k">Trade<br>Quality</div><div class="quality-num">${Number(s.confidence) || 0}<small>/100</small></div><div class="quality-grade">Grade ${gradeOf(s)}</div>`;
 }
@@ -864,7 +866,7 @@ function setPipe(step, mode) {
 async function runScan() {
   if (state.scanning) return;
   const sym = prefs.symbol;
-  if (!SYMBOLS[sym].analyzable) { toast('AI Signal hiện chỉ phát tín hiệu cho XAUUSD.', true); return; }
+  if (!SYMBOLS[sym].analyzable) { toast('AI Signal hiện phân tích Vàng (XAUUSD) và Bitcoin (BTCUSDT).', true); return; }
   if (cooldownLeft() > 0) { toast(`Vui lòng chờ ${fmtDuration(cooldownLeft())} trước khi phân tích tiếp.`); return; }
   if (state.usage && state.usage.dailyLimit !== null && state.usage.remaining <= 0) { openQuotaModal(); return; }
 
@@ -1048,6 +1050,88 @@ function updateCountdown() {
   const m = Math.floor(diff / 60); const s = diff % 60;
   el.textContent = `${d ? `${d} ngày ` : ''}${h} giờ ${m} phút ${s} giây`;
   if (h === 0 && m === 0 && s === 0 && !d) setTimeout(renderCalendar, 1200);
+}
+
+// ---------- phân tích chuyên sâu (nhiều chỉ báo, thời gian thực) ----------
+const PRO_SYMBOLS = ['XAUUSD', 'BTCUSDT'];
+const proPx = v => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '--');
+
+async function loadPro(force = false) {
+  const box = $('#pro-card');
+  if (!box) return;
+  const sym = PRO_SYMBOLS.includes(prefs.symbol) ? prefs.symbol : 'XAUUSD';
+  const key = `${sym}:${prefs.tf}`;
+  if (state.pro && state.pro.key === key && !force) { renderPro(); return; }
+  if (!state.pro || state.pro.key !== key) box.innerHTML = '<div class="hint">Đang đọc thị trường bằng các chỉ báo...</div>';
+  try {
+    const data = await getJson(`/api/analysis/pro?symbol=${encodeURIComponent(sym)}&tf=${encodeURIComponent(prefs.tf)}`);
+    if (`${sym}:${prefs.tf}` !== key) return;
+    state.pro = { key, data };
+    renderPro();
+  } catch (err) {
+    box.innerHTML = `<div class="hint">Không phân tích được: ${esc(err.message)}</div>`;
+  }
+}
+
+function proSetupHtml(d) {
+  const s = d.setup;
+  if (s) {
+    const buy = s.direction === 'BUY';
+    return `<div class="pro-setup ${buy ? 'buy' : 'sell'}">
+      <div class="pro-setup-head"><b>${buy ? 'KẾ HOẠCH MUA' : 'KẾ HOẠCH BÁN'}</b><span class="chip">${esc(s.orderType)}</span>${s.good ? '' : '<span class="chip warn">R:R thấp</span>'}</div>
+      <div class="agent-levels">
+        <div><span class="k">Vùng vào</span><b>${esc(proPx(s.entryZone.from))} – ${esc(proPx(s.entryZone.to))}</b><small>${esc(s.confluence.join(' + '))}</small></div>
+        <div><span class="k">Dừng lỗ</span><b class="neg">${esc(proPx(s.stopLoss))}</b><small>${d.symbol === 'XAUUSD' ? `${esc(s.riskPips)} pip` : `cách vào ${esc(proPx(s.riskUsd))} USD`}</small></div>
+        <div><span class="k">Chốt lời 1</span><b class="pos">${esc(proPx(s.takeProfit[0]))}</b><small>R:R ${esc(s.rr[0])}</small></div>
+        <div><span class="k">Chốt lời 2</span><b class="pos">${esc(proPx(s.takeProfit[1]))}</b><small>R:R ${esc(s.rr[1])}</small></div>
+      </div>
+      <div class="hint">${esc(s.invalidation)} Hiệu lực tới ${esc(dateTimeVN(s.validUntil))}.</div>
+    </div>`;
+  }
+  if (d.scenarios) {
+    return `<div class="pro-setup">
+      <div class="pro-setup-head"><b>CHƯA NGHIÊNG RÕ — 2 KỊCH BẢN PHÁ VỠ</b></div>
+      ${d.scenarios.map(x => `<div class="pro-scen ${x.direction === 'BUY' ? 'buy' : 'sell'}"><b>${x.direction === 'BUY' ? 'MUA' : 'BÁN'}</b> khi ${esc(x.trigger)} → vào ${esc(proPx(x.entry))}, SL ${esc(proPx(x.stopLoss))}, TP ${esc(proPx(x.takeProfit[0]))} / ${esc(proPx(x.takeProfit[1]))}</div>`).join('')}
+    </div>`;
+  }
+  return '';
+}
+
+function renderPro() {
+  const box = $('#pro-card');
+  const d = state.pro?.data;
+  if (!box || !d) return;
+  const pct = Math.round((d.score + 100) / 2);
+  const cls = d.score >= 20 ? 'up' : d.score <= -20 ? 'down' : 'flat';
+  const groups = Object.values(d.groups).filter(g => g.items.length).map(g => `<div class="pro-group">
+      <div class="k">${esc(g.title)}</div>
+      ${g.items.map(it => `<div class="pro-item"><span class="pro-name">${esc(it.name)}</span><span class="pro-val">${esc(it.value)}</span><span class="pro-sig ${it.vote > 0 ? 'up' : it.vote < 0 ? 'down' : 'flat'}">${esc(it.signal)}</span><small>${esc(it.note)}</small></div>`).join('')}
+    </div>`).join('');
+  const k = d.keyLevels || {};
+  const lv = [
+    k.pivots && `Pivot ngày: S2 ${proPx(k.pivots.S2)} · S1 ${proPx(k.pivots.S1)} · P ${proPx(k.pivots.P)} · R1 ${proPx(k.pivots.R1)} · R2 ${proPx(k.pivots.R2)}`,
+    k.volumeProfile && `Volume Profile: POC ${proPx(k.volumeProfile.poc)} · vùng giá trị ${proPx(k.volumeProfile.val)} – ${proPx(k.volumeProfile.vah)}`,
+    k.fibonacci && `Fibonacci nhịp ${k.fibonacci.direction === 'up' ? 'tăng' : 'giảm'} ${proPx(k.fibonacci.low)} → ${proPx(k.fibonacci.high)}: 0.382 ${proPx(k.fibonacci.f382)} · 0.5 ${proPx(k.fibonacci.f500)} · 0.618 ${proPx(k.fibonacci.f618)}`,
+    `VWAP ${proPx(k.vwap)} · EMA21 ${proPx(k.ema21)} · EMA50 ${proPx(k.ema50)}`,
+  ].filter(Boolean);
+  box.innerHTML = `
+    <div class="agent-head">
+      <div>
+        <div class="k">${esc(d.symbol)} · ${esc(d.label)} · giá ${esc(proPx(d.price))}</div>
+        <div class="agent-decision ${cls === 'up' ? 'buy' : cls === 'down' ? 'sell' : 'wait'}">${esc(d.bias)}</div>
+      </div>
+      <div class="agent-conf">
+        <div class="k">Điểm hội tụ chỉ báo</div>
+        <div class="agent-conf-val">${d.score > 0 ? '+' : ''}${esc(d.score)}<small>/100</small></div>
+        <div class="pro-gauge"><i style="left:${pct}%"></i></div>
+      </div>
+    </div>
+    <div class="hint">${esc(d.summary)}</div>
+    ${proSetupHtml(d)}
+    ${d.warnings.length ? `<div class="hint agent-safety">${d.warnings.map(w => esc(w)).join('<br>')}</div>` : ''}
+    <div class="pro-groups">${groups}</div>
+    <div class="pro-levels">${lv.map(x => `<div>${esc(x)}</div>`).join('')}</div>
+    <div class="source-note">Cập nhật ${esc(dateTimeVN(d.updatedAt))} · ${esc(d.source)} · ${esc(d.disclaimer)}</div>`;
 }
 
 // ---------- hội đồng AI (đọc bản phân tích đã lưu; máy chủ tự chạy theo giờ đóng nến) ----------
@@ -1273,6 +1357,7 @@ function handleAction(action, el) {
     case 'refresh-calendar': state.calScrolled = false; loadCalendar(true); break;
     case 'refresh-news': loadNews(true); break;
     case 'refresh-agents': loadAgents(true); break;
+    case 'refresh-pro': loadPro(true); break;
     case 'popout': {
       const url = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(SYMBOLS[prefs.symbol].tv[prefs.source])}&interval=${encodeURIComponent(TV_INTERVAL[prefs.tf])}`;
       window.open(url, '_blank', 'noopener');
@@ -1382,7 +1467,7 @@ function init() {
   setInterval(() => { if (!document.hidden) refreshPrice(); }, PRICE_REFRESH_MS);
   setInterval(() => { if (!document.hidden) loadStructure(); }, STRUCTURE_REFRESH_MS);
   // Hội đồng AI: đọc bản đã lưu mỗi phút khi đang xem Bản tín hiệu (không kích hoạt AI).
-  setInterval(() => { if (!document.hidden && state.view === 'signals') loadAgents(true); }, 60000);
+  setInterval(() => { if (!document.hidden && state.view === 'signals') { loadAgents(true); loadPro(true); } }, 60000);
   setInterval(() => {
     updateCountdown();
     updateTickerClock();

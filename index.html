@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/terminal.css?v=11">
+<link rel="stylesheet" href="/css/terminal.css?v=12">
 <script src="https://s3.tradingview.com/tv.js"></script>
 </head>
 <body>
@@ -235,6 +235,15 @@
             <span class="hint">Bot dùng vốn &amp; risk để siết Entry/SL. Chuỗi lệnh giữ nguyên SL/TP của thuật toán, chỉ chia entry thành 3 tầng; tổng rủi ro vẫn bằng % đã nhập. Tín hiệu chỉ mang tính tham khảo.</span>
           </div>
         </div>
+
+        <div class="page-head section-gap">
+          <div><div class="eyebrow">Phân tích kỹ thuật chuyên sâu · thời gian thực</div><div class="page-title" style="font-size:17px">EMA · Supertrend · Ichimoku · RSI · MACD · ADX · VWAP · Volume Profile · OBV · Fibonacci · Pivot · mẫu nến</div></div>
+          <div class="btn-row" style="align-items:center">
+            <span class="hint" data-bind-text="symtf"></span>
+            <button class="btn ghost" data-action="refresh-pro" type="button">Làm mới</button>
+          </div>
+        </div>
+        <div class="panel agent-card" id="pro-card"><div class="hint">Đang đọc thị trường bằng các chỉ báo...</div></div>
 
         <div class="page-head section-gap">
           <div><div class="eyebrow">Hội đồng AI phân tích · thử nghiệm</div><div class="page-title" style="font-size:17px">6 Agent: Kỹ thuật · Vĩ mô &amp; tin tức · Phe mua/bán · Trader · Quản trị rủi ro</div></div>
@@ -538,6 +547,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/terminal.js?v=15"></script>
+<script type="module" src="/js/terminal.js?v=16"></script>
 </body>
 </html>

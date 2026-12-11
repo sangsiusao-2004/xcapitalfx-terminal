@@ -14,6 +14,7 @@ const signalQuotaService = require('./services/signalQuotaService');
 const feedService = require('./services/feedService');
 const assistantService = require('./services/assistantService');
 const agents = require('./agents');
+const proAnalysis = require('./services/proAnalysis');
 const { HttpError, sendJson, sendSuccess, sendError } = require('./utils/jsonResponse');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -323,6 +324,16 @@ async function routeApi(req, res, url) {
     limitPublic(req, 'feed', 60, 10 * MIN);
     const data = await feedService.getNews(url.searchParams.get('symbol'));
     sendJson(res, 200, { ok: true, data });
+    return;
+  }
+
+  // Phân tích kỹ thuật chuyên sâu (nhiều chỉ báo, thời gian thực). Không trừ lượt; giới hạn tần suất.
+  if (req.method === 'GET' && url.pathname === '/api/analysis/pro') {
+    const email = await requireSession(req);
+    rateLimit(`pro:user:${email}`, 90, 5 * MIN);
+    try {
+      sendSuccess(res, await proAnalysis.analyze({ symbol: url.searchParams.get('symbol') || 'XAUUSD', timeframe: url.searchParams.get('tf') || '1h' }));
+    } catch (err) { throw new HttpError(400, err.message); }
     return;
   }
 

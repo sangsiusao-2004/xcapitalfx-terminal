@@ -52,7 +52,7 @@ const test = (name, fn) => tests.push({ name, fn });
 
 for (const tf of ['1m', '5m', '15m', '30m', '1h', '4h', '1d']) {
   test(`khung ${tf}: trả về đúng khung đã chọn, số liệu backtest của chính khung đó`, async () => {
-    const r = await svc.analyzeSignal({ symbol: 'XAUUSD', timeframe: tf });
+    const r = await svc.analyzeCore({ symbol: 'XAUUSD', timeframe: tf });
     assert.strictEqual(r.timeframe, tf);
     assert.strictEqual(r.backtest.winRate, STATS[tf].winRate);
     assert.strictEqual(lastRequestedInterval, engine.paramsFor(tf).source, 'phải tải đúng loại nến gốc của khung');
@@ -60,7 +60,7 @@ for (const tf of ['1m', '5m', '15m', '30m', '1h', '4h', '1d']) {
 }
 
 test('M5 (backtest thua sau phí): vẫn nêu thiên hướng TĂNG nhưng không đưa Entry/SL/TP', async () => {
-  const r = await svc.analyzeSignal({ symbol: 'XAUUSD', timeframe: '5m' });
+  const r = await svc.analyzeCore({ symbol: 'XAUUSD', timeframe: '5m' });
   assert.strictEqual(STATS['5m'].tier, 'losing');
   assert.strictEqual(r.direction, 'WAIT');
   assert.strictEqual(r.stopLoss, null);
@@ -70,15 +70,34 @@ test('M5 (backtest thua sau phí): vẫn nêu thiên hướng TĂNG nhưng khôn
 });
 
 test('M30 (có lợi thế): phá vỡ vừa đóng → BUY đủ Entry/SL/TP, hết hiệu lực sau đúng 1 nến M30', async () => {
-  const r = await svc.analyzeSignal({ symbol: 'XAUUSD', timeframe: '30m' });
+  const r = await svc.analyzeCore({ symbol: 'XAUUSD', timeframe: '30m' });
   assert.strictEqual(r.direction, 'BUY');
   assert(r.stopLoss < r.entry && r.entry < r.takeProfit1);
   const barStart = Math.floor(NOW / 1800e3) * 1800e3;
   assert.strictEqual(r.validUntil, barStart + 1800e3);
 });
 
+test('lớp ngoài: v2 ở M5 không đưa Entry → chuyển sang phân tích chuyên sâu; nếu có lệnh thì SL/TP đúng phía và R:R ≥ 1.2', async () => {
+  const r = await svc.analyzeSignal({ symbol: 'XAUUSD', timeframe: '5m' });
+  assert.strictEqual(r.timeframe, '5m');
+  if (r.direction === 'WAIT') {
+    assert(/Thiên hướng M5/.test(r.conclusion), 'đứng ngoài thì vẫn phải có nhận định chuyên sâu');
+  } else {
+    assert.strictEqual(r.engine, 'pro');
+    const buy = r.direction === 'BUY';
+    assert(buy ? r.stopLoss < r.entry && r.entry < r.takeProfit1 : r.stopLoss > r.entry && r.entry > r.takeProfit1);
+    assert(Math.abs(r.takeProfit1 - r.entry) / Math.abs(r.entry - r.stopLoss) >= 1.2 - 1e-9);
+  }
+});
+
+test('lớp ngoài: v2 đã có lệnh (M30 vừa phá vỡ) thì giữ nguyên lệnh của v2', async () => {
+  const r = await svc.analyzeSignal({ symbol: 'XAUUSD', timeframe: '30m' });
+  assert.strictEqual(r.engine, 'v2');
+  assert.strictEqual(r.direction, 'BUY');
+});
+
 test('khung không hợp lệ hoặc thiếu: mặc định 4H, không lỗi', async () => {
-  const r = await svc.analyzeSignal({ symbol: 'XAUUSD', timeframe: 'abc' });
+  const r = await svc.analyzeCore({ symbol: 'XAUUSD', timeframe: 'abc' });
   assert.strictEqual(r.timeframe, '4h');
 });
 
