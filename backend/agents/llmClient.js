@@ -69,7 +69,13 @@ async function postJson(url, headers, body, timeoutMs) {
   const text = await res.text();
   if (!res.ok) {
     // không in nội dung yêu cầu/khoá ra log, chỉ mã lỗi và thông báo ngắn
-    const msg = (() => { try { const j = JSON.parse(text); return j.error?.message || j.message || ''; } catch { return text.slice(0, 160); } })();
+    const msg = (() => {
+      try {
+        const parsed = JSON.parse(text);
+        const j = Array.isArray(parsed) ? parsed[0] || {} : parsed;
+        return String(j.error?.message || j.message || j.error?.status || '').slice(0, 200);
+      } catch { return text.slice(0, 160); }
+    })() || res.statusText || 'không rõ lý do';
     const err = new Error(`AI API ${res.status}: ${msg}`);
     err.status = res.status;
     throw err;
@@ -112,7 +118,27 @@ async function callAnthropic(t, system, user) {
  * Gọi một tầng model và trả về JSON đã bóc.
  * opts: { tierName, tier, system, user, tracker, budgetUsd, transport? (để kiểm thử) }
  */
-async function callAgent({ tierName, tier, system, user, tracker, budgetUsd, transport }) {
+// Lỗi tạm thời đáng thử lại: 429 (quá nhiều yêu cầu), 500/502/503/504 (máy chủ AI quá tải), lỗi mạng/hết giờ.
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const DEFAULT_RETRY_DELAYS = [3000, 8000, 15000];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function isTransient(err) {
+  return RETRY_STATUS.has(err?.status) || err?.name === 'TimeoutError' || err?.name === 'AbortError' || /fetch failed|ECONNRESET|ETIMEDOUT|socket hang up/i.test(String(err?.message));
+}
+async function sendWithRetry(send, tier, system, prompt, delays) {
+  for (let i = 0; ; i++) {
+    try { return await send(tier, system, prompt); }
+    catch (err) {
+      if (!isTransient(err) || i >= delays.length) {
+        if (i > 0) err.message = `${err.message} (đã thử lại ${i} lần)`;
+        throw err;
+      }
+      await sleep(delays[i]);
+    }
+  }
+}
+
+async function callAgent({ tierName, tier, system, user, tracker, budgetUsd, transport, retryDelays = DEFAULT_RETRY_DELAYS }) {
   if (tracker && budgetUsd > 0 && tracker.spentThisMonth() >= budgetUsd) {
     throw new BudgetExceededError(`Đã dùng hết ngân sách AI tháng này (${budgetUsd} USD).`);
   }
@@ -121,7 +147,7 @@ async function callAgent({ tierName, tier, system, user, tracker, budgetUsd, tra
   let prompt = user;
   while (attempt < 2) {
     attempt++;
-    const out = await send(tier, system, prompt);
+    const out = await sendWithRetry(send, tier, system, prompt, retryDelays);
     const usage = {
       tokensIn: out.tokensIn,
       tokensOut: out.tokensOut,

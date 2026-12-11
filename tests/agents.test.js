@@ -69,6 +69,23 @@ test('gọi AI: tính chi phí theo bảng giá, thử lại 1 lần khi JSON h�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('lỗi tạm thời (503 quá tải, 429): tự thử lại rồi thành công; lỗi khoá (401) thì dừng ngay', async () => {
+  const tier = { model: 'm', priceIn: 0, priceOut: 0 };
+  let n = 0;
+  const flaky = async () => { n++; if (n < 3) { const e = new Error('AI API 503: The model is overloaded'); e.status = 503; throw e; } return { text: '{"ok":1}', tokensIn: 1, tokensOut: 1 }; };
+  const r = await callAgent({ tierName: 't1', tier, system: 's', user: 'u', transport: flaky, retryDelays: [1, 1, 1] });
+  assert.deepStrictEqual(r.json, { ok: 1 });
+  assert.strictEqual(n, 3, 'phải thử 3 lần');
+  let m = 0;
+  const badKey = async () => { m++; const e = new Error('AI API 401: API key not valid'); e.status = 401; throw e; };
+  await assert.rejects(callAgent({ tierName: 't1', tier, system: 's', user: 'u', transport: badKey, retryDelays: [1, 1, 1] }), /401/);
+  assert.strictEqual(m, 1, 'lỗi khoá không thử lại');
+  let k = 0;
+  const alwaysBusy = async () => { k++; const e = new Error('AI API 503: overloaded'); e.status = 503; throw e; };
+  await assert.rejects(callAgent({ tierName: 't1', tier, system: 's', user: 'u', transport: alwaysBusy, retryDelays: [1, 1, 1] }), /đã thử lại 3 lần/);
+  assert.strictEqual(k, 4);
+});
+
 // ---------------------------------------------------------------- mức giá bằng công thức
 test('đỉnh/đáy fractal chỉ xác nhận khi đủ 3 nến bên phải (không nhìn trước)', () => {
   const c = makeCandles(60, { seed: 3 });
