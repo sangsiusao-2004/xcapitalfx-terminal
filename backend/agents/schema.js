@@ -2,7 +2,7 @@
 // Các luật an toàn được ÉP ở đây (không tin vào lời AI):
 //  - Entry/SL/TP luôn lấy từ kế hoạch do levels.js tính; AI không sửa được con số.
 //  - Không chọn kế hoạch không hợp lệ; Risk Judge chỉ được giữ nguyên hoặc hạ về WAIT, không đổi chiều.
-//  - Điểm tin cậy = tổng các mục có lý do (AI chấm 4 mục) + 2 mục hệ thống tự tính (R:R, lịch sử backtest).
+//  - Điểm tin cậy = 4 mục AI chấm (có lý do) + mục R:R hệ thống tự tính, quy về thang 100.
 //    Thiếu lý do hoặc điểm ngoài thang → mục đó bị coi là 0. Điểm thấp hơn ngưỡng → hạ về WAIT.
 const ENUM = {
   bias: ['TĂNG', 'GIẢM', 'ĐI NGANG'],
@@ -142,9 +142,8 @@ function assembleResult({ levels, reports, backtestTier, minConfidence = 60, mac
     macro_alignment: s.macro_alignment || { score: 0, max: 20, reason: 'thiếu', accepted: false },
     event_risk: s.event_risk || { score: 0, max: 15, reason: 'thiếu', accepted: false },
     reward_risk: { score: rewardRiskScore(scoredPlan), max: 10, reason: `R:R tới TP1 = ${scoredPlan.rr[0]} (hệ thống tự tính)`, accepted: true },
-    historical_edge: { score: historicalEdgeScore(backtestTier), max: 10, reason: `Lịch sử backtest khung ${TF_LABEL[levels.timeframe] || levels.timeframe}: ${backtestTier || 'chưa có'} (hệ thống tự tính)`, accepted: true },
   };
-  const confidence = Object.values(breakdown).reduce((a, b) => a + b.score, 0);
+  const confidence = Math.round(100 * Object.values(breakdown).reduce((a, b) => a + b.score, 0) / 90);
 
   // 4) Rủi ro sự kiện CAO hoặc điểm thấp → WAIT
   if (decision !== 'WAIT' && macroReport?.event_risk === 'CAO') { notes.push('Rủi ro tin tức CAO → WAIT.'); decision = 'WAIT'; }

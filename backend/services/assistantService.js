@@ -1,12 +1,11 @@
 // Trợ lý phân tích X Capital: trả lời theo MẪU với SỐ LIỆU THẬT lấy ngay lúc hỏi
-// (giá, xu hướng, tín hiệu, lịch kinh tế, tin tức, thống kê backtest). Không bịa nhận định.
+// (giá, xu hướng, tín hiệu, lịch kinh tế, tin tức). Không bịa nhận định.
 // Câu hỏi ngoài mẫu: nếu bật Claude thì hỏi Claude kèm số liệu thật; nếu không thì trả lời bằng
 // ảnh chụp thị trường hiện tại và mời liên hệ người hỗ trợ.
 const { CONFIG } = require('../config');
 const marketService = require('./marketService');
 const feedService = require('./feedService');
 const signalService = require('./signalServiceV2');
-const STATS = require('./backtestStats');
 
 const SUPPORT = 'Telegram @VipLEVIATHANFX';
 const SUPPORT_LINE = `Cần trao đổi kỹ hơn, bạn nhắn người hỗ trợ qua ${SUPPORT} nhé.`;
@@ -131,12 +130,6 @@ function signalSummary(sig) {
   return `Tín hiệu ${tf}: ĐỨNG NGOÀI. ${String(sig.structure || sig.conclusion || '').split('\n')[0]}`;
 }
 
-function statLine(tf) {
-  const s = STATS[tf];
-  if (!s) return null;
-  const tierText = { proven: 'có lợi thế rõ (khoảng tin cậy 95% trên 0)', promising: 'dương ở mọi giai đoạn', neutral: 'hoà vốn sau phí', losing: 'THUA sau phí' }[s.tier] || s.tier;
-  return `${s.label}: ${s.trades} lệnh (${s.data}), thắng ${s.winRate}%, trung bình ${s.expectancyR >= 0 ? '+' : ''}${s.expectancyR}R/lệnh → ${tierText}.`;
-}
 
 function parseLotNumbers(question) {
   const q = normalize(question).replace(/,/g, '');
@@ -243,7 +236,6 @@ const ANSWERS = {
     }
     const ev = nextHighImpact(ctx.calendar, 24)[0];
     if (ev) lines.push(`Lưu ý: ${ev.title} (USD, tác động mạnh) lúc ${timeVN(ev.date)} giờ VN — tránh vào lệnh 30 phút trước tới 60 phút sau tin.`);
-    const st = statLine(sig.timeframe); if (st) lines.push(`Lịch sử khung ${st}`);
     lines.push(DISCLAIMER);
     return lines.join('\n');
   },
@@ -330,27 +322,19 @@ const ANSWERS = {
     'Một số sàn đếm pip khác (1 pip = 0.01), bạn kiểm tra thông số hợp đồng của sàn đang dùng.',
   ].join('\n'),
 
-  winrate: ctx => {
-    const lines = ['Số liệu backtest THẬT của thuật toán đang chạy (phí 0.4 USD/lệnh, không chỉnh tham số theo từng khung):'];
-    ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].forEach(tf => { const l = statLine(tf); if (l) lines.push(`• ${l}`); });
-    lines.push('Đây là chiến lược theo xu hướng: tỉ lệ thắng 30–45% nhưng lệnh thắng lớn hơn lệnh thua.',
-      'Tỉ lệ thắng cao chưa chắc có lãi: ví dụ chốt lời 10 USD, dừng lỗ 20 USD thì vào lệnh ngẫu nhiên cũng thắng ~65%, nhưng vẫn lỗ sau phí.',
-      `Khung bạn đang xem (${TF_LABEL[ctx.timeframe] || ctx.timeframe}): ${statLine(ctx.timeframe) || 'chưa có thống kê'}`);
-    return lines.join('\n');
-  },
+  winrate: () => [
+    'Bot phân tích bằng hội tụ nhiều chỉ báo trên 3 khung cùng lúc (EMA20/50/200, RSI, MACD, ADX, ATR, tổng hợp TradingView, vùng thanh khoản).',
+    'Mỗi tín hiệu có "Trade Quality" từ 0–100: càng nhiều chỉ báo và khung đồng thuận thì điểm càng cao; khung lớn đi ngược thì bot đứng ngoài.',
+    'Không có hệ thống nào thắng mọi lệnh: luôn đặt SL, rủi ro 0.5–1% vốn mỗi lệnh, chốt một phần ở TP1 và dời SL về giá vào.',
+  ].join('\n'),
 
-  timeframe: () => {
-    const good = Object.entries(STATS).filter(([, s]) => s.tier === 'proven' || s.tier === 'promising').map(([, s]) => s.label);
-    const bad = Object.entries(STATS).filter(([, s]) => s.tier === 'losing').map(([, s]) => s.label);
-    return [
-      'Chọn khung theo phong cách:',
-      '• Lướt sóng (vài phút – vài giờ): M15, M30. Nhanh nhưng phí/spread ăn nhiều lợi nhuận.',
-      '• Giữ lệnh trong ngày – vài ngày (swing): H1, H4.',
-      '• Giữ dài (vài ngày – vài tuần): D1.',
-      `Theo backtest thật, khung có lợi thế: ${good.join(', ') || '--'}. Khung thua sau phí: ${bad.join(', ') || '--'} (bot chỉ nêu thiên hướng, không đưa điểm vào).`,
-      'Mẹo: xem xu hướng ở khung lớn (H4/D1), chỉ vào lệnh ở khung nhỏ CÙNG chiều khung lớn.',
-    ].join('\n');
-  },
+  timeframe: () => [
+    'Chọn khung theo phong cách:',
+    '• Lướt sóng (vài phút – vài giờ): M1, M5, M15. Bot đọc thêm 2 khung lớn hơn để lọc hướng.',
+    '• Trong ngày: M30, H1.',
+    '• Giữ lệnh vài ngày – vài tuần: H4, D1.',
+    'Mẹo: khung nhỏ cho điểm vào đẹp nhưng nhiễu hơn; chỉ vào lệnh khi khung lớn cùng chiều.',
+  ].join('\n'),
 
   account: () => [
     'Các gói X Capital AI:',

@@ -5,8 +5,9 @@ const { CONFIG } = require('./config');
 const marketService = require('./services/marketService');
 const aiService = require('./services/aiService');
 const signalServiceV2 = require('./services/signalServiceV2');
-// v2 = theo xu hướng 4H đã backtest; đặt SIGNAL_ENGINE=v1 để quay về thuật toán cũ.
-const signalEngine = process.env.SIGNAL_ENGINE === 'v1' ? aiService : signalServiceV2;
+// Mặc định: phân tích bằng dây chỉ báo đa khung (EMA, RSI, MACD, ADX, ATR, tổng hợp TradingView, thanh khoản).
+// Đặt SIGNAL_ENGINE=v2 để dùng thuật toán phá vỡ kênh + lệnh chờ theo xu hướng + phân tích chuyên sâu.
+const signalEngine = process.env.SIGNAL_ENGINE === 'v2' ? signalServiceV2 : aiService;
 const authService = require('./services/authService');
 const sessionService = require('./services/sessionService');
 const { rateLimit, clientIp } = require('./utils/rateLimit');

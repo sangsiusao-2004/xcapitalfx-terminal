@@ -436,14 +436,12 @@ const rrOf = s => {
   return Math.abs(tp - e) / Math.abs(e - sl);
 };
 const gradeOf = s => {
-  if (s.direction === 'WAIT' || s.engine === 'v2' || s.engine === 'pro') return '--';
+  if (s.direction === 'WAIT' || s.engine === 'pro') return '--';
   const c = Number(s.confidence) || 0;
   return c >= 80 ? 'A' : c >= 70 ? 'B' : c >= 55 ? 'C' : 'D';
 };
-// v2: hiển thị tỉ lệ thắng lịch sử thay cho điểm chất lượng (điểm cũ không phản ánh xác suất thắng)
 function qualityHtml(s) {
   if (s.engine === 'pro') return `<div class="k">Điểm hội tụ</div><div class="quality-num">${Math.abs(Number(s.score) || 0)}<small>/100</small></div><div class="quality-grade">${esc(s.bias || '')}</div>`;
-  if (s.engine === 'v2') return `<div class="k">Thắng lịch sử</div><div class="quality-num">${s.backtest?.winRate ?? '--'}<small>%</small></div><div class="quality-grade">${s.backtest?.period || ''}</div>`;
   return `<div class="k">Trade<br>Quality</div><div class="quality-num">${Number(s.confidence) || 0}<small>/100</small></div><div class="quality-grade">Grade ${gradeOf(s)}</div>`;
 }
 
@@ -603,13 +601,8 @@ function renderSignalCard() {
   $('#sig-badge').textContent = `${statusText} · ${timeVN(s.createdAt).slice(0, 5)}`;
   action.textContent = dir === 'WAIT' ? 'WAIT' : (s.orderType || dir);
   action.className = `sig-action ${dir === 'BUY' ? 'buy' : dir === 'SELL' ? 'sell' : ''} ${String(action.textContent).length > 8 ? 'small' : ''}`;
-  if (s.engine === 'v2') {
-    $('#sig-quality').innerHTML = `${s.backtest?.winRate ?? '--'}<small>%</small>`;
-    $('#sig-grade').textContent = `thắng lịch sử ${s.backtest?.period || ''}`;
-  } else {
-    $('#sig-quality').innerHTML = `${Number(s.confidence) || 0}<small>/100</small>`;
-    $('#sig-grade').textContent = `Grade ${gradeOf(s)}`;
-  }
+  $('#sig-quality').innerHTML = `${Number(s.confidence) || 0}<small>/100</small>`;
+  $('#sig-grade').textContent = `Grade ${gradeOf(s)}`;
   const rr = rrOf(s);
   $('#sig-rr').textContent = rr ? `1:${rr.toFixed(2)}` : '--';
   $('#sig-entry').textContent = fmtSym(s.entry, s.symbol);
@@ -836,10 +829,8 @@ function updateScanButtons() {
     }
   });
   const note = !supported
-    ? `AI Signal hiện chỉ phát tín hiệu cho XAUUSD (đã backtest). ${prefs.symbol} chỉ xem chart & cấu trúc.`
-    : left > 0 ? 'Đang trong thời gian chờ giữa hai lần phân tích.'
-      : ['1m', '5m'].includes(prefs.tf) ? `Khung ${TF_LABEL[prefs.tf]}: bot phân tích và nêu thiên hướng, nhưng không đưa điểm vào lệnh vì backtest khung này thua sau phí. Lướt sóng nên dùng M30.`
-        : prefs.tf === '1d' ? 'Khung 1D: giữ lệnh dài hạn, tín hiệu thưa (khoảng 10 lệnh/năm).' : '';
+    ? `AI Signal hiện phân tích Vàng (XAUUSD) và Bitcoin (BTCUSDT). ${prefs.symbol} chỉ xem chart & cấu trúc.`
+    : left > 0 ? 'Đang trong thời gian chờ giữa hai lần phân tích.' : '';
   bindText('scanNote', note);
 }
 
@@ -1138,7 +1129,7 @@ function renderPro() {
 const AGENT_DECISION = { BUY: ['MUA', 'buy'], SELL: ['BÁN', 'sell'], WAIT: ['ĐỨNG NGOÀI', 'wait'] };
 const SCORE_LABEL = {
   trend_alignment: 'Đồng thuận xu hướng', structure_momentum: 'Cấu trúc & động lượng', macro_alignment: 'Vĩ mô (DXY, lợi suất, Fed)',
-  event_risk: 'Rủi ro tin tức', reward_risk: 'Tỉ lệ lãi/lỗ (R:R)', historical_edge: 'Lịch sử backtest',
+  event_risk: 'Rủi ro tin tức', reward_risk: 'Tỉ lệ lãi/lỗ (R:R)',
 };
 const agentPx = v => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '--');
 

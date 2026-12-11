@@ -6,14 +6,21 @@ const tradingViewRepository = require('../repositories/tradingViewRepository');
 const TV_SYMBOLS = {
   XAUUSD: 'OANDA:XAUUSD',
 };
-const SCALP_TIMEFRAMES = ['1h', '15m', '5m'];
+// Bộ 3 khung đọc cùng lúc cho từng khung người dùng chọn: [khung lớn (xu hướng), khung setup, khung vào lệnh].
+const MTF_SETS = {
+  '1m': ['15m', '5m', '1m'], '5m': ['1h', '15m', '5m'], '15m': ['4h', '1h', '15m'], '30m': ['4h', '1h', '30m'],
+  '1h': ['1d', '4h', '1h'], '4h': ['1w', '1d', '4h'], '1d': ['1M', '1w', '1d'],
+};
+// Hệ số co giãn SL/TP theo khung (bản cũ khoá cho lướt sóng M5: SL 6–20 giá, TP1 5–7 giá).
+const TF_SCALE = { '1m': 0.6, '5m': 1, '15m': 1.4, '30m': 1.8, '1h': 2.5, '4h': 4.5, '1d': 8, '1w': 14, '1M': 24 };
+const TF_LABEL = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': 'H1', '4h': 'H4', '1d': 'D1', '1w': 'W1', '1M': 'MN' };
 
 function normalizeSymbol(symbol) {
   return String(symbol || '').trim().toUpperCase();
 }
 
 function normalizeTimeframe(timeframe) {
-  const allowed = new Set(['1m', '5m', '15m', '1h', '4h', '1d', '1w', '1M']);
+  const allowed = new Set(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
   return allowed.has(timeframe) ? timeframe : '1h';
 }
 
@@ -90,20 +97,21 @@ function normalizeRiskSettings(riskSettings = {}) {
 }
 
 function getScalpProfile(context, riskSettings, marketBias = {}) {
+  const k = TF_SCALE[context.timeframe] || 1;
   const atrValue = Number(context.technicals.atr || context.range * 0.25);
   const risk = normalizeRiskSettings(riskSettings);
   const riskAmount = risk.balance ? risk.balance * risk.riskPercent / 100 : 0;
   const riskFactor = clamp((risk.riskPercent - 1) / 4, 0, 1);
   const highRiskPenalty = riskFactor * 8;
   const smallAccountPenalty = risk.balance && riskAmount < 10 ? 1.2 : 0;
-  const maxStopPrice = clamp(20 - highRiskPenalty - smallAccountPenalty, 8, 20);
-  const stopPrice = clamp((atrValue * 0.42 * (1 - riskFactor * 0.35)) - smallAccountPenalty, 6, maxStopPrice);
-  const entryPullbackPrice = clamp((atrValue * 0.12 * (1 - riskFactor * 0.42)) - smallAccountPenalty * 0.15, 1.5, 5);
+  const maxStopPrice = clamp((20 - highRiskPenalty - smallAccountPenalty) * k, 8 * k, 20 * k);
+  const stopPrice = clamp((atrValue * 0.42 * (1 - riskFactor * 0.35)) - smallAccountPenalty, 6 * k, maxStopPrice);
+  const entryPullbackPrice = clamp((atrValue * 0.12 * (1 - riskFactor * 0.42)) - smallAccountPenalty * 0.15, 1.5 * k, 5 * k);
   const trendStrength = clamp(Math.abs(Number(marketBias.score || 0)) / 7, 0, 1);
   const hotMarket = atrValue >= 18 || Math.abs(Number(context.change || 0)) >= 1.2 || trendStrength > 0.72;
-  const tp1Price = clamp((hotMarket ? 6.2 : 5.4) + trendStrength * 0.8 - riskFactor * 0.9, 5, 7);
-  const tp2Price = clamp(tp1Price * (1.75 + trendStrength * 0.45) + (hotMarket ? 1.5 : 0), 9, 22);
-  const tp3Price = clamp(tp1Price * (2.9 + trendStrength * 0.9) + (hotMarket ? 3 : 0), 16, 30);
+  const tp1Price = clamp(((hotMarket ? 6.2 : 5.4) + trendStrength * 0.8 - riskFactor * 0.9) * k, 5 * k, 7 * k);
+  const tp2Price = clamp(tp1Price * (1.75 + trendStrength * 0.45) + (hotMarket ? 1.5 : 0) * k, 9 * k, 22 * k);
+  const tp3Price = clamp(tp1Price * (2.9 + trendStrength * 0.9) + (hotMarket ? 3 : 0) * k, 16 * k, 30 * k);
   const confidencePenalty = riskFactor >= 0.75 ? 8 : riskFactor > 0 ? 4 : 0;
 
   return {
@@ -146,6 +154,7 @@ function parseTradingViewTechnicals(raw) {
     stochD,
     cci20,
     momentum,
+    atrValue,
   ] = row.d;
 
   return {
@@ -167,6 +176,7 @@ function parseTradingViewTechnicals(raw) {
     stochD: Number(stochD),
     cci20: Number(cci20),
     momentum: Number(momentum),
+    atr: Number(atrValue),
   };
 }
 
@@ -247,9 +257,8 @@ async function collectMarketContext(symbol, timeframe) {
   };
 }
 
-async function collectScalpMarketContexts(symbol, selectedTimeframe) {
-  const cleanTimeframe = normalizeTimeframe(selectedTimeframe);
-  const timeframes = Array.from(new Set([...SCALP_TIMEFRAMES, cleanTimeframe]));
+async function collectScalpMarketContexts(symbol, timeframeList) {
+  const timeframes = Array.from(new Set(timeframeList.map(normalizeTimeframe)));
   const contexts = await Promise.all(timeframes.map(tf => collectMarketContext(symbol, tf)));
   return Object.fromEntries(contexts.map(context => [context.timeframe, context]));
 }
@@ -284,15 +293,15 @@ function analyzeMarketContext(context, riskSettings) {
   const direction = score >= 3 ? 'BUY' : score <= -3 ? 'SELL' : 'WAIT';
   const zone = rangePosition >= 0.66 ? 'premium' : rangePosition <= 0.34 ? 'discount' : 'equilibrium';
   const structure = emaBull
-    ? 'Bullish structure: EMA20 tren EMA50, dong tien dang nghieng ve phe mua.'
+    ? 'Cấu trúc TĂNG: EMA20 nằm trên EMA50, dòng tiền đang nghiêng về phe mua.'
     : emaBear
-      ? 'Bearish structure: EMA20 duoi EMA50, dong tien dang nghieng ve phe ban.'
-      : 'Mixed structure: dong tien chua ro, can xac nhan BOS/CHoCH.';
+      ? 'Cấu trúc GIẢM: EMA20 nằm dưới EMA50, dòng tiền đang nghiêng về phe bán.'
+      : 'Cấu trúc lẫn lộn: dòng tiền chưa rõ, cần xác nhận phá cấu trúc (BOS/CHoCH).';
   const liquidity = direction === 'SELL'
-    ? `Gia dang gan vung premium/kháng cự. Buy-side liquidity nam quanh ${round(recentHigh || high, 4)}.`
+    ? `Giá đang gần vùng premium/kháng cự. Thanh khoản phe mua (buy-side) nằm quanh ${round(recentHigh || high, 2)}.`
     : direction === 'BUY'
-      ? `Gia dang giu tren vung ho tro. Sell-side liquidity nam quanh ${round(recentLow || low, 4)}.`
-      : `Gia dang trong vung ${zone}. Nen cho quet thanh khoan roi retest.`;
+      ? `Giá đang giữ trên vùng hỗ trợ. Thanh khoản phe bán (sell-side) nằm quanh ${round(recentLow || low, 2)}.`
+      : `Giá đang ở vùng ${zone === 'premium' ? 'premium (đắt)' : zone === 'discount' ? 'discount (rẻ)' : 'cân bằng'}. Nên chờ quét thanh khoản rồi retest.`;
 
   const scalp = getScalpProfile(context, riskSettings, { score, direction, zone });
   const ema20 = Number(technicals.ema20) || price;
@@ -303,27 +312,27 @@ function analyzeMarketContext(context, riskSettings) {
   const sellLiquidityRetest = clamp(recentHigh - scalp.stopDistance * 0.28, price + scalp.entryPullback * minPullbackRatio, price + scalp.entryPullback);
   let orderType = 'WAIT';
   let entry = price;
-  let entryReason = 'Chua co setup du an toan de dat lenh.';
+  let entryReason = 'Chưa có setup đủ an toàn để đặt lệnh.';
 
   if (direction === 'BUY') {
     if (zone === 'premium' || price > ema20 + scalp.entryPullback * 0.35) {
       orderType = 'BUY LIMIT';
       entry = buyRetest;
-      entryReason = `Scalping BUY: risk ${scalp.risk.riskPercent}% nen cho pullback ngan ve EMA20/discount, SL toi da 20 gia.`;
+      entryReason = `MUA: rủi ro ${scalp.risk.riskPercent}%, chờ giá hồi ngắn về EMA20/vùng discount rồi vào, SL tối đa ${scalp.stopPrice} giá.`;
     } else {
       orderType = 'BUY LIMIT';
       entry = buyLiquidityRetest;
-      entryReason = `Scalping BUY: retest ho tro gan gia, TP1 co dinh vung ${scalp.tp1Price} gia de chot ngan an toan.`;
+      entryReason = `MUA: chờ retest hỗ trợ gần giá, TP1 cách khoảng ${scalp.tp1Price} giá để chốt sớm an toàn.`;
     }
   } else if (direction === 'SELL') {
     if (zone === 'discount' || price < ema20 - scalp.entryPullback * 0.35) {
       orderType = 'SELL LIMIT';
       entry = sellRetest;
-      entryReason = `Scalping SELL: risk ${scalp.risk.riskPercent}% nen cho hoi ngan ve EMA20/premium, SL toi da 20 gia.`;
+      entryReason = `BÁN: rủi ro ${scalp.risk.riskPercent}%, chờ giá hồi ngắn lên EMA20/vùng premium rồi vào, SL tối đa ${scalp.stopPrice} giá.`;
     } else {
       orderType = 'SELL LIMIT';
       entry = sellLiquidityRetest;
-      entryReason = `Scalping SELL: retest khang cu gan gia, TP1 co dinh vung ${scalp.tp1Price} gia de chot ngan an toan.`;
+      entryReason = `BÁN: chờ retest kháng cự gần giá, TP1 cách khoảng ${scalp.tp1Price} giá để chốt sớm an toàn.`;
     }
   }
 
@@ -371,10 +380,10 @@ function analyzeMarketContext(context, riskSettings) {
   };
 }
 
-function applyMultiTimeframeFilter(analyses) {
-  const higher = analyses['1h'];
-  const setup = analyses['15m'];
-  const entry = analyses['5m'];
+function applyMultiTimeframeFilter(analyses, labels = { higher: 'H1', setup: 'M15', entry: 'M5' }) {
+  const higher = analyses.higher;
+  const setup = analyses.setup;
+  const entry = analyses.entry;
   const selected = analyses.selected || entry || setup || higher;
   const base = { ...(entry || selected) };
 
@@ -394,9 +403,9 @@ function applyMultiTimeframeFilter(analyses) {
     oppositeDirection(base.direction, mtf.setup);
 
   if (base.direction === 'WAIT') {
-    mtf.reason = '5m chua co trigger ro nen uu tien dung ngoai.';
+    mtf.reason = `${labels.entry} chưa có điểm kích hoạt rõ nên ưu tiên đứng ngoài (${labels.higher} ${viDir(mtf.bias)}, ${labels.setup} ${viDir(mtf.setup)}).`;
   } else if (hasHardConflict) {
-    mtf.reason = `MTF chua dong thuan: 1h ${mtf.bias}, 15m ${mtf.setup}, 5m ${mtf.entry}.`;
+    mtf.reason = `Đa khung chưa đồng thuận: ${labels.higher} ${viDir(mtf.bias)}, ${labels.setup} ${viDir(mtf.setup)}, ${labels.entry} ${viDir(mtf.entry)}.`;
     return {
       ...base,
       direction: 'WAIT',
@@ -406,15 +415,15 @@ function applyMultiTimeframeFilter(analyses) {
       takeProfit1: null,
       takeProfit2: null,
       takeProfit3: null,
-      entryReason: `${mtf.reason} Khong ep lenh scalping khi higher timeframe nguoc huong.`,
+      entryReason: `${mtf.reason} Không ép lệnh khi khung lớn đi ngược hướng.`,
       mtf: { ...mtf, aligned: false },
     };
   } else if (sameDirection(base.direction, mtf.bias) && sameDirection(base.direction, mtf.setup)) {
     mtf.aligned = true;
-    mtf.reason = `MTF dong thuan: 1h ${mtf.bias}, 15m ${mtf.setup}, 5m ${mtf.entry}.`;
+    mtf.reason = `Đa khung đồng thuận: ${labels.higher} ${viDir(mtf.bias)}, ${labels.setup} ${viDir(mtf.setup)}, ${labels.entry} ${viDir(mtf.entry)}.`;
     base.confidence = Math.min(96, base.confidence + 5);
   } else {
-    mtf.reason = `MTF tam chap nhan: 1h ${mtf.bias}, 15m ${mtf.setup}, 5m ${mtf.entry}.`;
+    mtf.reason = `Đa khung tạm chấp nhận: ${labels.higher} ${viDir(mtf.bias)}, ${labels.setup} ${viDir(mtf.setup)}, ${labels.entry} ${viDir(mtf.entry)}.`;
     base.confidence = Math.max(40, base.confidence - 7);
   }
 
@@ -425,22 +434,38 @@ function applyMultiTimeframeFilter(analyses) {
   };
 }
 
+function viDir(d) { return d === 'BUY' ? 'MUA' : d === 'SELL' ? 'BÁN' : 'ĐỨNG NGOÀI'; }
+
+// Đọc từng dây chỉ báo thành câu dễ hiểu.
+function indicatorLine(a) {
+  const i = a.indicators;
+  const parts = [];
+  if (Number.isFinite(i.ema20) && Number.isFinite(i.ema50)) parts.push(`EMA20 ${i.ema20} ${i.ema20 > i.ema50 ? '>' : '<'} EMA50 ${i.ema50}${Number.isFinite(i.ema200) ? ` (EMA200 ${i.ema200})` : ''}`);
+  if (Number.isFinite(i.rsi)) parts.push(`RSI ${i.rsi}${i.rsi > 70 ? ' — quá mua' : i.rsi < 30 ? ' — quá bán' : i.rsi >= 52 ? ' — đà tăng' : i.rsi <= 48 ? ' — đà giảm' : ' — trung tính'}`);
+  if (Number.isFinite(i.macd) && Number.isFinite(i.macdSignal)) parts.push(`MACD ${i.macd > i.macdSignal ? 'trên' : 'dưới'} đường tín hiệu`);
+  if (Number.isFinite(i.adx)) parts.push(`ADX ${i.adx}${i.adx > 25 ? ' — xu hướng mạnh' : i.adx < 20 ? ' — xu hướng yếu' : ''}`);
+  if (Number.isFinite(i.atr)) parts.push(`ATR ${i.atr}`);
+  if (Number.isFinite(i.recommendAll)) parts.push(`tổng hợp TradingView ${i.recommendAll > 0.1 ? 'MUA' : i.recommendAll < -0.1 ? 'BÁN' : 'TRUNG TÍNH'} (${i.recommendAll})`);
+  return parts.join(' · ');
+}
+
 function fallbackConclusion(context, analysis) {
-  const mtfReason = analysis.mtf?.reason || 'MTF dang doc 1h/15m/5m.';
-  const riskLine = `Risk ${analysis.indicators.riskPercent || 1}%: SL toi da ${analysis.indicators.scalpStopPrice} gia, TP1 ${analysis.indicators.scalpTp1Price} gia.`;
+  const tf = TF_LABEL[context.timeframe] || context.timeframe;
+  const mtfReason = analysis.mtf?.reason || '';
+  const riskLine = `Rủi ro ${analysis.indicators.riskPercent || 1}%: SL tối đa ${analysis.indicators.scalpStopPrice} giá, TP1 ${analysis.indicators.scalpTp1Price} giá.`;
+  const ind = `Chỉ báo ${tf}: ${indicatorLine(analysis)}.`;
 
   if (analysis.direction === 'WAIT') {
-    return `${context.symbol} ${context.timeframe}: dung ngoai. ${mtfReason}
-Gia chua cho setup scalping du sach; cho liquidity sweep/retest ro hon roi moi kich hoat lenh. ${riskLine}`;
+    return `${context.symbol} ${tf}: ĐỨNG NGOÀI. ${mtfReason}
+${ind}
+${analysis.structure} Giá chưa cho setup đủ sạch; chờ quét thanh khoản/retest rõ hơn rồi mới vào lệnh.`;
   }
 
-  const directionText = analysis.direction === 'BUY' ? 'mua' : 'ban';
-  const zoneText = analysis.zone === 'premium'
-    ? 'premium'
-    : analysis.zone === 'discount' ? 'discount' : 'equilibrium';
-
-  return `${context.symbol} ${context.timeframe}: uu tien ${analysis.orderType}; bias ${directionText} theo MTF, EMA stack va momentum tai vung ${zoneText}.
-${analysis.entryReason} ${riskLine} Invalidation nam tai SL, chi vao khi gia retest entry co phan ung ro.`;
+  const zoneText = analysis.zone === 'premium' ? 'premium (vùng giá cao)' : analysis.zone === 'discount' ? 'discount (vùng giá thấp)' : 'cân bằng';
+  return `${context.symbol} ${tf}: ưu tiên ${analysis.orderType}; thiên hướng ${analysis.direction === 'BUY' ? 'MUA' : 'BÁN'} theo đa khung, thứ tự EMA và động lượng, giá đang ở vùng ${zoneText}.
+${ind}
+${analysis.structure} ${analysis.liquidity}
+${analysis.entryReason} ${riskLine} Lệnh sai khi giá chạm SL; chỉ vào khi giá retest vùng vào có phản ứng rõ.`;
 }
 
 async function buildAiConclusion(context, analysis) {
@@ -501,21 +526,23 @@ Không dùng markdown phức tạp. Trả lời tối đa 3-4 câu.`,
 
 async function analyzeSignal({ symbol, timeframe, riskSettings }) {
   const selectedTimeframe = normalizeTimeframe(timeframe);
-  const contexts = await collectScalpMarketContexts(symbol, selectedTimeframe);
+  const [higherTf, setupTf, entryTf] = MTF_SETS[selectedTimeframe] || MTF_SETS['5m'];
+  const contexts = await collectScalpMarketContexts(symbol, [higherTf, setupTf, entryTf]);
   const analysisByTimeframe = {
-    '1h': analyzeMarketContext(contexts['1h'], riskSettings),
-    '15m': analyzeMarketContext(contexts['15m'], riskSettings),
-    '5m': analyzeMarketContext(contexts['5m'], riskSettings),
-    selected: analyzeMarketContext(contexts[selectedTimeframe] || contexts['5m'], riskSettings),
+    higher: analyzeMarketContext(contexts[higherTf], riskSettings),
+    setup: analyzeMarketContext(contexts[setupTf], riskSettings),
+    entry: analyzeMarketContext(contexts[entryTf], riskSettings),
   };
-  const context = contexts['5m'] || contexts[selectedTimeframe];
-  const analysis = applyMultiTimeframeFilter(analysisByTimeframe);
+  analysisByTimeframe.selected = analysisByTimeframe.entry;
+  const context = contexts[entryTf];
+  const labels = { higher: TF_LABEL[higherTf], setup: TF_LABEL[setupTf], entry: TF_LABEL[entryTf] };
+  const analysis = applyMultiTimeframeFilter(analysisByTimeframe, labels);
   const conclusion = await buildAiConclusion(context, analysis);
 
   return {
     symbol: context.symbol,
     timeframe: selectedTimeframe,
-    source: `${context.source} · 1h/15m/5m`,
+    source: `${context.source} · đa khung ${labels.higher}/${labels.setup}/${labels.entry}`,
     conclusion,
     ...analysis,
   };

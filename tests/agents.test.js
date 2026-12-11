@@ -160,10 +160,11 @@ const reportsFor = (over = {}) => ({
   ...over,
 });
 
-test('điểm tin cậy = 4 mục AI (có lý do kèm số) + R:R + lịch sử, KHÔNG phải số AI tự điền', () => {
+test('điểm tin cậy = 4 mục AI (có lý do kèm số) + R:R, quy về thang 100, KHÔNG phải số AI tự điền', () => {
   const r = assembleResult({ levels: levelsFixture(), reports: reportsFor(), backtestTier: 'neutral' });
-  // 25 + 15 + 12 + 15 + R:R(1.8 → 8) + lịch sử neutral 3 = 78
-  assert.strictEqual(r.confidence_score, 78);
+  // (25 + 15 + 12 + 15 + R:R(1.8 → 8)) / 90 × 100 = 83 — không còn mục lịch sử backtest
+  assert.strictEqual(r.confidence_score, 83);
+  assert(!('historical_edge' in r.score_breakdown), 'không hiển thị số liệu backtest');
   assert.strictEqual(r.decision, 'BUY');
   assert.strictEqual(rewardRiskScore({ rr: [1.2] }), 2);
   const lazy = validateAgent('riskJudge', { final_decision: 'BUY', scored_plan: 'PLAN_BUY', risk_management: 'x', scores: { ...goodScores, macro_alignment: { score: 20, reason: 'tốt' } } });

@@ -54,6 +54,7 @@ async function getTechnicals(tickers, interval) {
     column('Stoch.D', suffix),
     column('CCI20', suffix),
     column('Mom', suffix),
+    column('ATR', suffix),
   ];
 
   return requestJson(`${CONFIG.tradingViewScannerBaseUrl}/cfd/scan`, {
