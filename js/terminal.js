@@ -442,7 +442,8 @@ const gradeOf = s => {
 };
 function qualityHtml(s) {
   if (s.engine === 'pro') return `<div class="k">Điểm hội tụ</div><div class="quality-num">${Math.abs(Number(s.score) || 0)}<small>/100</small></div><div class="quality-grade">${esc(s.bias || '')}</div>`;
-  return `<div class="k">Trade<br>Quality</div><div class="quality-num">${Number(s.confidence) || 0}<small>/100</small></div><div class="quality-grade">Grade ${gradeOf(s)}</div>`;
+  const q = s.direction === 'WAIT' || s.confidence === null || s.confidence === undefined ? '--' : Number(s.confidence);
+  return `<div class="k">Trade<br>Quality</div><div class="quality-num">${q}<small>/100</small></div><div class="quality-grade">Grade ${gradeOf(s)}</div>`;
 }
 
 const STATUS = {
@@ -601,7 +602,7 @@ function renderSignalCard() {
   $('#sig-badge').textContent = `${statusText} · ${timeVN(s.createdAt).slice(0, 5)}`;
   action.textContent = dir === 'WAIT' ? 'WAIT' : (s.orderType || dir);
   action.className = `sig-action ${dir === 'BUY' ? 'buy' : dir === 'SELL' ? 'sell' : ''} ${String(action.textContent).length > 8 ? 'small' : ''}`;
-  $('#sig-quality').innerHTML = `${Number(s.confidence) || 0}<small>/100</small>`;
+  $('#sig-quality').innerHTML = `${s.direction === 'WAIT' || s.confidence === null || s.confidence === undefined ? '--' : Number(s.confidence)}<small>/100</small>`;
   $('#sig-grade').textContent = `Grade ${gradeOf(s)}`;
   const rr = rrOf(s);
   $('#sig-rr').textContent = rr ? `1:${rr.toFixed(2)}` : '--';

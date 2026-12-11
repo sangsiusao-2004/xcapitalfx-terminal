@@ -2,6 +2,8 @@ const { CONFIG } = require('../config');
 const anthropicRepository = require('../repositories/anthropicRepository');
 const marketService = require('./marketService');
 const tradingViewRepository = require('../repositories/tradingViewRepository');
+const proAnalysis = require('./proAnalysis');
+const { scoreQuality, qualityLines } = require('./signalQuality');
 
 const TV_SYMBOLS = {
   XAUUSD: 'OANDA:XAUUSD',
@@ -468,6 +470,27 @@ ${analysis.structure} ${analysis.liquidity}
 ${analysis.entryReason} ${riskLine} Lệnh sai khi giá chạm SL; chỉ vào khi giá retest vùng vào có phản ứng rõ.`;
 }
 
+// Kết luận cho lệnh có hướng: mọi mức giá kèm nguồn gốc thật, điểm chất lượng kèm lý do từng mục.
+function realConclusion(context, a, plan, quality, labels) {
+  const tf = TF_LABEL[context.timeframe] || context.timeframe;
+  const dirText = a.direction === 'BUY' ? 'MUA' : 'BÁN';
+  const lines = [`${context.symbol} ${tf}: ${a.orderType} — thiên hướng ${dirText}. ${a.mtf?.reason || ''}`,
+    `Chỉ báo ${tf}: ${indicatorLine(a)}.`,
+    `${a.structure} ${a.liquidity}`];
+  if (plan) {
+    const st = plan.setup;
+    const fmtT = v => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    lines.push(`Vùng vào ${fmtT(st.entryZone.from)} – ${fmtT(st.entryZone.to)}: ${st.entryType === 'pullback' ? `hội tụ ${st.confluence.join(' + ')}, chờ giá hồi về rồi khớp` : 'không có vùng hồi gần, vào quanh giá hiện tại'}.`);
+    lines.push(`SL ${fmtT(st.stopLoss)} — ${st.stopSource}, cách vào ${st.riskUsd} giá (${st.stopAtr} ATR, ATR ${tf} = ${st.atr}).`);
+    lines.push(`TP1 ${fmtT(st.takeProfit[0])} (${st.targetSources[0]}, R:R 1:${st.rr[0]}) · TP2 ${fmtT(st.takeProfit[1])} (${st.targetSources[1]}, 1:${st.rr[1]}) · TP3 ${fmtT(st.takeProfit3)} (${st.targetSources[2]}, 1:${st.rr[2]}).`);
+    lines.push(`Lệnh chờ hiệu lực ${st.validBars} nến ${tf}. ${st.invalidation} Chạm TP1 thì dời SL về giá vào.`);
+    if (!st.good) lines.push(`⚠ R:R tới TP1 chỉ 1:${st.rr[0]} (dưới 1:1.2): lãi không đáng so với rủi ro — chờ giá về sâu hơn trong vùng vào hoặc bỏ qua lệnh này.`);
+  }
+  lines.push(`Trade Quality ${quality.score}/100:`);
+  qualityLines(quality).forEach(l => lines.push(`• ${l}`));
+  return lines.join('\n');
+}
+
 async function buildAiConclusion(context, analysis) {
   return fallbackConclusion(context, analysis);
 }
@@ -536,8 +559,33 @@ async function analyzeSignal({ symbol, timeframe, riskSettings }) {
   analysisByTimeframe.selected = analysisByTimeframe.entry;
   const context = contexts[entryTf];
   const labels = { higher: TF_LABEL[higherTf], setup: TF_LABEL[setupTf], entry: TF_LABEL[entryTf] };
-  const analysis = applyMultiTimeframeFilter(analysisByTimeframe, labels);
-  const conclusion = await buildAiConclusion(context, analysis);
+  let analysis = applyMultiTimeframeFilter(analysisByTimeframe, labels);
+  let conclusion;
+  if (analysis.direction === 'WAIT') {
+    conclusion = await buildAiConclusion(context, analysis);
+    analysis = { ...analysis, confidence: null };
+  } else {
+    // Hướng lệnh do các dây chỉ báo đa khung quyết định; mức giá + điểm chất lượng lấy từ số đo THẬT của biểu đồ.
+    const plan = await proAnalysis.planFor({ symbol, timeframe: entryTf, direction: analysis.direction }).catch(() => null);
+    const quality = scoreQuality({
+      direction: analysis.direction, mtf: analysis.mtf, labels, indicatorScore: analysis.score, indicators: analysis.indicators,
+      zone: analysis.zone, setup: plan?.setup, divergence: plan?.analysis?.divergence, adx: analysis.indicators.adx ?? plan?.analysis?.adx, news: plan?.news,
+    });
+    if (plan) {
+      const st = plan.setup;
+      analysis = {
+        ...analysis,
+        orderType: st.entryType === 'pullback' ? `${analysis.direction} LIMIT` : analysis.direction,
+        entry: st.entry, entryZone: st.entryZone, stopLoss: st.stopLoss,
+        takeProfit1: st.takeProfit[0], takeProfit2: st.takeProfit[1], takeProfit3: st.takeProfit3,
+        validUntil: st.validUntil,
+        indicators: { ...analysis.indicators, atr: st.atr },
+        liquidity: `Đỉnh cấu trúc gần nhất ${plan.liquidity.swingHigh ?? '--'} (thanh khoản phe mua phía trên), đáy cấu trúc gần nhất ${plan.liquidity.swingLow ?? '--'} (thanh khoản phe bán phía dưới).`,
+      };
+    }
+    analysis = { ...analysis, confidence: quality.score, quality: quality.parts };
+    conclusion = realConclusion(context, analysis, plan, quality, labels);
+  }
 
   return {
     symbol: context.symbol,

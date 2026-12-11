@@ -176,28 +176,47 @@ function buildSetup(dir, a, price, tf) {
   let R = Math.abs(entry - sl);
   if (R < at) { sl = entry - s * at; R = at; }
   if (R > 3 * at) { sl = entry - s * 2 * at; R = 2 * at; }
-  // mục tiêu: vùng cản kế tiếp (pivot, đỉnh/đáy, VAH/VAL, dải Bollinger, đỉnh/đáy nhịp Fibo)
+  // mục tiêu: vùng cản THẬT kế tiếp (pivot ngày, đỉnh/đáy, VAH/VAL, dải Bollinger, đỉnh/đáy nhịp Fibo), đặt trước mốc 0.1 ATR
   const tgt = [
-    lv.piv && (buy ? lv.piv.R1 : lv.piv.S1), lv.piv && (buy ? lv.piv.R2 : lv.piv.S2), lv.vp && (buy ? lv.vp.vah : lv.vp.val),
-    buy ? lv.bb.upper : lv.bb.lower, lv.fib && (buy ? lv.fib.high : lv.fib.low), buy ? lv.donHigh : lv.donLow,
-    ...lv.swings[buy ? 'highs' : 'lows'].slice(-6).map(p => p.price),
-  ].filter(Number.isFinite).map(p => p - s * 0.1 * at).filter(p => (buy ? p > entry : p < entry)).sort((x, y) => (buy ? x - y : y - x));
-  const t1 = tgt.find(p => Math.abs(p - entry) >= R); const tp1 = t1 ?? entry + s * 1.5 * R;
-  const t2 = tgt.find(p => (buy ? p >= tp1 + 0.5 * R : p <= tp1 - 0.5 * R));
-  const tp2 = t2 ?? (buy ? Math.max(entry + 2.5 * R, tp1 + R) : Math.min(entry - 2.5 * R, tp1 - R));
+    lv.piv && { price: buy ? lv.piv.R1 : lv.piv.S1, name: buy ? 'Pivot R1' : 'Pivot S1' },
+    lv.piv && { price: buy ? lv.piv.R2 : lv.piv.S2, name: buy ? 'Pivot R2' : 'Pivot S2' },
+    lv.vp && { price: buy ? lv.vp.vah : lv.vp.val, name: buy ? 'đỉnh vùng giá trị (VAH)' : 'đáy vùng giá trị (VAL)' },
+    { price: buy ? lv.bb.upper : lv.bb.lower, name: buy ? 'dải Bollinger trên' : 'dải Bollinger dưới' },
+    lv.fib && { price: buy ? lv.fib.high : lv.fib.low, name: buy ? 'đỉnh nhịp gần nhất' : 'đáy nhịp gần nhất' },
+    { price: buy ? lv.donHigh : lv.donLow, name: buy ? 'đỉnh 20 nến' : 'đáy 20 nến' },
+    ...lv.swings[buy ? 'highs' : 'lows'].slice(-8).map(p => ({ price: p.price, name: buy ? 'đỉnh cũ' : 'đáy cũ' })),
+  ].filter(t => t && Number.isFinite(t.price)).map(t => ({ ...t, price: t.price - s * 0.1 * at }))
+    .filter(t => (buy ? t.price > entry : t.price < entry)).sort((x, y) => (buy ? x.price - y.price : y.price - x.price));
+  const t1 = tgt.find(t => Math.abs(t.price - entry) >= R);
+  const tp1 = t1 ? t1.price : entry + s * 1.5 * R;
+  const t2 = tgt.find(t => (buy ? t.price >= tp1 + 0.5 * R : t.price <= tp1 - 0.5 * R));
+  const tp2 = t2 ? t2.price : (buy ? Math.max(entry + 2.5 * R, tp1 + R) : Math.min(entry - 2.5 * R, tp1 - R));
+  const t3 = tgt.find(t => (buy ? t.price >= tp2 + 0.5 * R : t.price <= tp2 - 0.5 * R));
+  const tp3 = t3 ? t3.price : (buy ? Math.max(entry + 4 * R, tp2 + R) : Math.min(entry - 4 * R, tp2 - R));
   const rr = Math.abs(tp1 - entry) / R;
+  const stopRef = ref !== null ? (buy ? 'dưới đáy cấu trúc gần nhất' : 'trên đỉnh cấu trúc gần nhất') : 'theo ATR (không có đỉnh/đáy phù hợp)';
   return {
     direction: dir,
     orderType: type === 'pullback' ? `${dir} LIMIT` : dir,
     entryType: type,
     entryZone: { from: r2(Math.min(zone.lo, zone.hi)), to: r2(Math.max(zone.lo, zone.hi)) },
-    entry: r2(entry), stopLoss: r2(sl), takeProfit: [r2(tp1), r2(tp2)],
-    rr: [r2(rr), r2(Math.abs(tp2 - entry) / R)], riskPips: Math.round(R * 10), riskUsd: r2(R),
-    confluence: zone.items,
+    entry: r2(entry), stopLoss: r2(sl), takeProfit: [r2(tp1), r2(tp2)], takeProfit3: r2(tp3),
+    rr: [r2(rr), r2(Math.abs(tp2 - entry) / R), r2(Math.abs(tp3 - entry) / R)], riskPips: Math.round(R * 10), riskUsd: r2(R),
+    stopAtr: r2(R / at), atr: r2(at),
+    targetSources: [t1 ? t1.name : '1.5R (không có cản gần)', t2 ? t2.name : '2.5R', t3 ? t3.name : '4R'],
+    stopSource: stopRef,
+    confluence: mergeNames(zone.items),
+    confluenceCount: zone.items.length,
     validBars: 6, validUntil: null,
     good: rr >= 1.2,
     invalidation: `Huỷ nếu một nến ${TF_LABEL[tf]} đóng ${buy ? 'dưới' : 'trên'} ${fmt(sl)}.`,
   };
+}
+
+function mergeNames(names) {
+  const count = new Map();
+  names.forEach(n => count.set(n, (count.get(n) || 0) + 1));
+  return [...count].map(([n, c]) => (c > 1 ? `${c} ${n}` : n));
 }
 
 function biasLabel(score) {
@@ -206,17 +225,53 @@ function biasLabel(score) {
 }
 
 // ---------------------------------------------------------------- API chính
-async function analyze({ symbol = 'XAUUSD', timeframe = '1h', nowMs = Date.now() } = {}) {
-  const sym = String(symbol).toUpperCase(); const tf = BAR_MS[timeframe] && timeframe !== '1w' ? timeframe : '1h';
-  const cfg = SYMBOLS[sym]; if (!cfg) throw new Error(`Chưa hỗ trợ phân tích chuyên sâu cho ${sym}.`);
-  const key = `${sym}:${tf}`; const hit = cache.get(key);
+// Tải nến (khung chính, khung lớn, ngày), giá OANDA và lịch kinh tế; nhớ tạm 30 giây.
+const dataCache = new Map();
+async function loadData(sym, cfg, tf, nowMs) {
+  const key = `${sym}:${tf}`; const hit = dataCache.get(key);
   if (hit && nowMs - hit.at < CACHE_MS) return hit.value;
-
   const [main, big, day, quote, cal] = await Promise.all([
     fetchKlines(cfg, tf, 500, nowMs), fetchKlines(cfg, HTF[tf], 400, nowMs).catch(() => null), fetchKlines(cfg, '1d', 10, nowMs).catch(() => null),
     cfg.gold ? marketService.getTicker24h('XAUUSD').catch(() => null) : null,
     cfg.gold ? feedService.getCalendar().catch(() => null) : null,
   ]);
+  const value = { main, big, day, quote, cal };
+  dataCache.set(key, { at: nowMs, value });
+  return value;
+}
+
+// Kế hoạch Entry/SL/TP THẬT cho một hướng đã chọn (dùng bởi thuật toán chỉ báo đa khung):
+// vùng vào tại vùng hội tụ, SL sau đỉnh/đáy cấu trúc, TP tại các mốc cản thật.
+async function planFor({ symbol = 'XAUUSD', timeframe = '1h', direction, nowMs = Date.now() } = {}) {
+  const sym = String(symbol).toUpperCase(); const tf = BAR_MS[timeframe] && timeframe !== '1w' ? timeframe : '1h';
+  const cfg = SYMBOLS[sym]; if (!cfg) return null;
+  const { main, big, day, quote, cal } = await loadData(sym, cfg, tf, nowMs);
+  const oanda = Number(quote?.price);
+  const basis = cfg.gold && Number.isFinite(oanda) ? oanda - main.live : 0;
+  const price = cfg.gold && Number.isFinite(oanda) ? oanda : main.live;
+  const bars = shift(main.bars, basis);
+  if (bars.length < 210) return null;
+  const daily = day ? shift(day.bars, basis) : [];
+  const a = analyzeBars(bars, { tf, htfBars: big ? shift(big.bars, basis) : null, daily: daily[daily.length - 1], price });
+  const setup = buildSetup(direction, a, price, tf);
+  setup.validUntil = nowMs + setup.validBars * BAR_MS[tf];
+  const lastHigh = a.levels.swings.highs[a.levels.swings.highs.length - 1];
+  const lastLow = a.levels.swings.lows[a.levels.swings.lows.length - 1];
+  const news = cal?.events?.filter(e => e.country === 'USD' && e.impact === 'High')
+    .map(e => ({ title: e.title, minutes: Math.round((new Date(e.date).getTime() - nowMs) / 6e4) }))
+    .filter(e => e.minutes > -60 && e.minutes < 180).sort((x, y) => Math.abs(x.minutes) - Math.abs(y.minutes))[0] || null;
+  return {
+    price: r2(price), source: `${main.source}${basis ? ' (quy đổi giá OANDA)' : ''}`, setup, analysis: a, news,
+    liquidity: { swingHigh: lastHigh ? r2(lastHigh.price) : null, swingLow: lastLow ? r2(lastLow.price) : null },
+  };
+}
+
+async function analyze({ symbol = 'XAUUSD', timeframe = '1h', nowMs = Date.now() } = {}) {
+  const sym = String(symbol).toUpperCase(); const tf = BAR_MS[timeframe] && timeframe !== '1w' ? timeframe : '1h';
+  const cfg = SYMBOLS[sym]; if (!cfg) throw new Error(`Chưa hỗ trợ phân tích chuyên sâu cho ${sym}.`);
+  const key = `${sym}:${tf}`; const hit = cache.get(key);
+  if (hit && nowMs - hit.at < CACHE_MS) return hit.value;
+  const { main, big, day, quote, cal } = await loadData(sym, cfg, tf, nowMs);
   const oanda = Number(quote?.price);
   const basis = cfg.gold && Number.isFinite(oanda) ? oanda - main.live : 0;
   const price = cfg.gold && Number.isFinite(oanda) ? oanda : main.live;
@@ -283,4 +338,4 @@ function summaryText(a, bias, setup, tf) {
   return `${base} Kế hoạch ${setup.direction === 'BUY' ? 'MUA' : 'BÁN'} tại vùng hội tụ ${setup.confluence.join(' + ')} (${fmt(setup.entryZone.from)} – ${fmt(setup.entryZone.to)}).`;
 }
 
-module.exports = { analyze, analyzeBars, buildSetup, biasLabel, SYMBOLS, HTF };
+module.exports = { analyze, analyzeBars, buildSetup, biasLabel, planFor, SYMBOLS, HTF };
