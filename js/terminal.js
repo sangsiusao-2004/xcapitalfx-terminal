@@ -1329,7 +1329,16 @@ function openHub() {
 function closeHub() { $('#hub')?.classList.remove('open'); $('#hub-backdrop')?.classList.remove('open'); }
 function closeSheets() { $('#m-more')?.classList.remove('open'); $('#sheet-backdrop')?.classList.remove('open'); }
 
-function openTelegram() { window.open(TELEGRAM_URL, '_blank', 'noopener'); }
+// Mở chat Telegram với admin, ô nhập đã soạn sẵn tin nhắn (tham số ?text= của Telegram).
+// Tự điền tên, tài khoản và gói hiện tại để admin tra cứu nhanh.
+function telegramLink(kind = 'support') {
+  const who = `Mình là ${user.name || 'khách hàng'} (tài khoản: ${user.email || '--'}, gói hiện tại: ${state.usage?.plan || user.plan || 'Free'}).`;
+  const ask = kind === 'upgrade'
+    ? 'Mình muốn được hỗ trợ nâng cấp / gia hạn tài khoản Bot AI Phân tích X Capital.'
+    : 'Mình muốn được hỗ trợ về tài khoản Bot AI Phân tích X Capital.';
+  return `${TELEGRAM_URL}?text=${encodeURIComponent(`Xin chào admin X Capital! ${who} ${ask} Cảm ơn admin!`)}`;
+}
+function openTelegram(kind) { window.open(telegramLink(kind), '_blank', 'noopener'); }
 
 function maybeShowWelcome() {
   if (localStorage.getItem(`${WELCOME_KEY}:${user.email}`) === '1') return;
@@ -1368,7 +1377,7 @@ function handleAction(action, el) {
     case 'open-more': $('#m-more').classList.add('open'); $('#sheet-backdrop').classList.add('open'); break;
     case 'close-sheets': closeSheets(); break;
     case 'settings-mobile': closeSheets(); openModal('settings-modal'); break;
-    case 'telegram': openTelegram(); break;
+    case 'telegram': openTelegram(el?.dataset.tg); break;
     case 'show-welcome': closeHub(); openModal('welcome-modal'); break;
     case 'change-password': window.location.href = '/auth/login?change=1'; break;
     case 'close-modal': closeModals(); break;
