@@ -10,18 +10,21 @@ const { computeLevels } = require('../../backend/agents/levels');
 
 const DATA = process.env.DATA_DIR;
 const COST = 0.4;
-const MAX_HOLD = 48 * 60;
+// Khung chạy: TF=15m|30m|1h|4h (mặc định 1h). Giữ lệnh tối đa 48 nến của khung.
+const TF = process.env.TF || '1h';
+const TF_MIN = { '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240 }[TF];
+const MAX_HOLD = 48 * TF_MIN;
 
 function run(file) {
   const m = L.loadMinutes(path.join(DATA, file));
-  const h1 = L.resample(m, 60).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, last: b.last }));
+  const h1 = L.resample(m, TF_MIN).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, last: b.last }));
   const res = { trend: [], counter: [], random: [] };
   const busy = { trend: -1, counter: -1, random: -1 };
   let s = 77; const rnd = () => (s = s * 48271 % 2147483647) / 2147483647;
   for (let i = 260; i < h1.length - 1; i++) {
     const win = h1.slice(i - 259, i + 1);
     let lv;
-    try { lv = computeLevels({ candles: win, price: win[win.length - 1].c, timeframe: '1h', nowMs: win[win.length - 1].t + 36e5 }); } catch { continue; }
+    try { lv = computeLevels({ candles: win, price: win[win.length - 1].c, timeframe: TF, nowMs: win[win.length - 1].t + TF_MIN * 60000 }); } catch { continue; }
     const f = lv.features;
     const up = f.trendEma === 'TĂNG' && /^TĂNG/.test(f.structure);
     const dn = f.trendEma === 'GIẢM' && /^GIẢM/.test(f.structure);
@@ -72,6 +75,6 @@ function summary(tr) {
 
 for (const [name, file] of [['Năm 1 PAXG 12/2024–12/2025', 'PAXGUSDT.json'], ['Năm 2 XAUUSDT 12/2025–12/2026', 'XAUUSDT.json']]) {
   const r = run(file);
-  console.log(`\n== ${name} ==`);
+  console.log(`\n== ${TF} · ${name} ==`);
   for (const k of Object.keys(r)) console.log(`  ${k.padEnd(8)} ${summary(r[k])}`);
 }

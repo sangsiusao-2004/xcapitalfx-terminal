@@ -32,7 +32,7 @@ vm.createContext(ctx);
 const code = [
   grabConst('num'), grab('fmt'),
   grabConst('LADDER_CYCLE_MS'), grabConst('LADDER_LEGS'), grabConst('PENDING_EXPIRE_MS'),
-  grab('calculateRiskPlan'), grab('buildLadder'), grab('trackLadder'), grab('trackHistory'), grab('sizeText'),
+  grab('calculateRiskPlan'), grab('buildLadder'), grab('trackLadder'), grab('pendingDeadline'), grab('trackHistory'), grab('sizeText'),
   grabConst('CONTRACT'), grabConst('rrOf'),
 ].join('\n');
 vm.runInContext(code + '\nthis.api = { calculateRiskPlan, buildLadder, trackLadder, trackHistory, sizeText, rrOf, fmt };', ctx);

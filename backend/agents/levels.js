@@ -17,9 +17,9 @@
 const CFG = Object.freeze({
   fractal: 3, zoneMergeAtr: 0.35, entryReachAtr: 1.5, entryBandAtr: 0.2, zoneDepthAtr: 0.3,
   slBufferAtr: 0.3, minSlAtr: 1.0, maxSlAtr: 3.0, fallbackSlAtr: 2.0, tpFrontRunAtr: 0.1,
-  minRR: 1.2, donchian: 20, validBars: { '15m': 4, '30m': 4, '1h': 4, '4h': 2, '1d': 1 },
+  minRR: 1.2, donchian: 20, validBars: { '5m': 4, '15m': 4, '30m': 4, '1h': 4, '4h': 2, '1d': 1 },
 });
-const BAR_MS = { '15m': 9e5, '30m': 18e5, '1h': 36e5, '4h': 144e5, '1d': 864e5 };
+const BAR_MS = { '5m': 3e5, '15m': 9e5, '30m': 18e5, '1h': 36e5, '4h': 144e5, '1d': 864e5 };
 
 const r2 = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
 

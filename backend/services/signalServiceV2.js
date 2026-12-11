@@ -4,6 +4,7 @@ const engine = require('./trendEngine');
 const marketService = require('./marketService');
 const feedService = require('./feedService');
 const STATS = require('./backtestStats');
+const { trendPullbackPlan, PULLBACK_STATS } = require('./pullbackSignal');
 
 /*
  Cho phép ra Entry/SL/TP ở khung nào, dựa trên backtest riêng từng khung (backtestStats.js):
@@ -136,6 +137,58 @@ function betterTimeframe(tf) {
   return good.sort((a, b) => Math.abs(order.indexOf(a) - i) - Math.abs(order.indexOf(b) - i))[0] || '4h';
 }
 
+// Nến đã đóng (thang giá OANDA) đủ dài cho lệnh chờ theo xu hướng (cần ≥ 210 nến của khung).
+async function pullbackBars(params, now, basis) {
+  const data = await fetchSource({ ...params, replayBars: 280 });
+  return engine.toClosedBars(data.candles, now, params).map(b => ({ t: b.t, o: b.o + basis, h: b.h + basis, l: b.l + basis, c: b.c + basis }));
+}
+
+function pullbackResponse({ sym, tf, params, pb, priceNow, common, contextLine }) {
+  const { plan, dir, stats } = pb;
+  const buy = dir === 'BUY';
+  const dirText = buy ? 'MUA' : 'BÁN';
+  const L = params.label;
+  const limit = plan.entryType === 'pullback';
+  const orderName = buy ? 'BUY LIMIT' : 'SELL LIMIT';
+  const f = pb.levels.features;
+  const trigger = `Xu hướng ${L} ${buy ? 'TĂNG' : 'GIẢM'}: EMA50 ${buy ? 'trên' : 'dưới'} EMA200, cấu trúc ${f.structure.toLowerCase()}, ADX ${f.adx14}, RSI ${f.rsi14}. `
+    + (limit
+      ? `Chờ giá hồi về vùng ${buy ? 'hỗ trợ' : 'kháng cự'} ${fmt(plan.entryZone.from)} – ${fmt(plan.entryZone.to)} rồi ${dirText} theo xu hướng.`
+      : `Không có vùng hồi gần: chờ giá nhích ${buy ? 'xuống' : 'lên'} nhẹ (khoảng 0.1 ATR) rồi ${dirText} theo xu hướng, không đuổi giá.`);
+  const planText = `Đặt lệnh chờ ${orderName} tại ${fmt(plan.entry)} (giữa vùng ${fmt(plan.entryZone.from)} – ${fmt(plan.entryZone.to)}). `
+    + `Dừng lỗ ${fmt(plan.stopLoss)} (${plan.riskPips} pip, sau ${buy ? 'đáy' : 'đỉnh'} cấu trúc). Chốt lời 1 ${fmt(plan.takeProfit[0])} (R:R ${plan.rr[0]}), chốt lời 2 ${fmt(plan.takeProfit[1])} (R:R ${plan.rr[1]}). `
+    + `Lệnh chờ hết hiệu lực lúc ${timeVN(Date.parse(plan.validUntil))}; quá hạn chưa khớp thì huỷ. Chạm TP1 thì dời dừng lỗ về giá vào.`;
+  return {
+    engine: 'v2',
+    setup: 'trend-pullback',
+    symbol: sym,
+    timeframe: tf,
+    style: params.style,
+    direction: dir,
+    orderType: `${dir} LIMIT`,
+    confidence: Math.round(stats.winRate),
+    entry: plan.entry,
+    entryZone: plan.entryZone,
+    stopLoss: plan.stopLoss,
+    takeProfit1: plan.takeProfit[0],
+    takeProfit2: plan.takeProfit[1],
+    takeProfit3: null,
+    validUntil: Date.parse(plan.validUntil),
+    price: priceNow,
+    source: common.source,
+    watch: common.watch,
+    nextCheckAt: common.nextCheckAt,
+    structure: trigger,
+    entryReason: planText,
+    conclusion: `${trigger}\n${planText}${contextLine ? `\n${contextLine}` : ''}\n${pb.statsLine}`,
+    mtf: { bias: dir, setup: dir, entry: dir, aligned: true, reason: trigger },
+    backtest: {
+      timeframe: tf, period: '2024–2026', data: 'XAUUSDT/PAXG nến 1 phút 12/2024–12/2026 (lệnh chờ theo xu hướng)',
+      trades: stats.trades, perYear: stats.perYear, winRate: stats.winRate, expectancyR: stats.expectancyR, tier: 'promising',
+    },
+  };
+}
+
 function waitResponse(symbol, tf, reason, extra = {}) {
   return {
     engine: 'v2',
@@ -215,7 +268,29 @@ async function analyzeSignal({ symbol, timeframe }) {
       reason = `${biasText} Hệ thống đang theo lệnh ${dirText} mở lúc ${timeVN(run.openedAt)} (giá vào ${fmt(px(run.entry))}, dừng lỗ hiện tại ${fmt(px(run.stop))}, chốt lời ${fmt(px(run.target))}). `
         + `Không vào đuổi vì ${why}. Chờ phá vỡ mới. ${nextText}`;
     }
-    return waitResponse(sym, tf, reason, { ...common, conclusion: `${reason}\n${historyLine(tf)}`, mtf: { bias: biasDir || 'WAIT', setup: 'WAIT', entry: 'WAIT', aligned: false, reason } });
+    // Không có phá vỡ mới → thử nguồn Entry thứ hai: lệnh chờ theo xu hướng (khung đã kiểm chứng).
+    let pbNote = '';
+    if (PULLBACK_STATS[tf]) {
+      if (news) {
+        pbNote = `Lệnh chờ theo xu hướng: tạm dừng vì sắp/đang có tin USD mạnh (${news.title} lúc ${timeVN(new Date(news.date).getTime())}).`;
+      } else {
+        try {
+          const bars = await pullbackBars(params, now, basis);
+          const pb = trendPullbackPlan({ bars, tf, price: priceNow, nowMs: now, runningDir: d.running && d.state !== 'stopped' ? d.running.dir : null });
+          if (pb && !pb.none) {
+            const contextLine = d.state === 'flat' ? `Kênh 20 nến ${L}: ${fmt(px(d.channelLow))} – ${fmt(px(d.channelHigh))}.` : `Lệnh phá vỡ kênh ${d.running.dir === 'BUY' ? 'MUA' : 'BÁN'} mở lúc ${timeVN(d.running.openedAt)} vẫn đang chạy cùng chiều.`;
+            return pullbackResponse({ sym, tf, params, pb, priceNow, common, contextLine });
+          }
+          if (pb && pb.none) pbNote = `Lệnh chờ theo xu hướng: ${pb.reason}`;
+        } catch (err) {
+          pbNote = '';
+        }
+      }
+    } else if (tf === '1m' || tf === '5m') {
+      pbNote = 'Khung này chưa có cách vào lệnh nào có lãi sau phí trong backtest. Muốn có điểm vào thường xuyên hơn, chọn M15 hoặc M30 (khoảng 2–3 lệnh chờ mỗi ngày).';
+    }
+    const fullReason = pbNote ? `${reason}\n${pbNote}` : reason;
+    return waitResponse(sym, tf, fullReason, { ...common, conclusion: `${fullReason}\n${historyLine(tf)}`, mtf: { bias: biasDir || 'WAIT', setup: 'WAIT', entry: 'WAIT', aligned: false, reason } });
   }
 
   const buy = d.direction === 'BUY';

@@ -456,6 +456,12 @@ const STATUS = {
   wait: ['Đứng ngoài', 'wait'],
 };
 
+// Hạn chờ khớp: theo validUntil máy chủ gửi (lệnh chờ theo xu hướng có hạn vài nến), nếu không có thì 24 giờ.
+function pendingDeadline(item) {
+  const v = Number(item.validUntil);
+  return Number.isFinite(v) && v > 0 ? v : new Date(item.createdAt).getTime() + PENDING_EXPIRE_MS;
+}
+
 // Theo dõi trạng thái lệnh theo giá realtime (chỉ chạy khi trang đang mở).
 function trackHistory(sym, price) {
   if (!Number.isFinite(price)) return;
@@ -474,7 +480,7 @@ function trackHistory(sym, price) {
       const isLimit = /LIMIT/.test(item.orderType || '');
       const filled = buy ? (isLimit ? price <= entry : price >= entry) : (isLimit ? price >= entry : price <= entry);
       if (filled) { item.status = 'running'; item.filledAt = new Date().toISOString(); changed = true; }
-      else if (Date.now() - new Date(item.createdAt).getTime() > PENDING_EXPIRE_MS) { item.status = 'expired'; changed = true; }
+      else if (Date.now() > pendingDeadline(item)) { item.status = 'expired'; changed = true; }
       return;
     }
     const hitSl = Number.isFinite(sl) && (buy ? price <= sl : price >= sl);
@@ -797,7 +803,7 @@ function updateResultCard() {
     ? `Thời gian còn lại của nhịp: ${fmtDuration(Math.max(0, Math.ceil((new Date(s.ladder.expiresAt).getTime() - Date.now()) / 1000)))}`
     : s.status === 'expired' && s.ladder ? 'Nhịp đã hết 10 phút mà chưa khớp L1 — bấm “Phân tích lại” để mở nhịp mới.'
     : s.status === 'pending'
-    ? `Thời gian chờ khớp còn lại: ${fmtDuration(Math.max(0, Math.ceil((created + PENDING_EXPIRE_MS - Date.now()) / 1000)))}`
+    ? `Thời gian chờ khớp còn lại: ${fmtDuration(Math.max(0, Math.ceil((pendingDeadline(s) - Date.now()) / 1000)))}`
     : `Tạo lúc ${dateTimeVN(s.createdAt)}`;
   const live = $('#rc-live');
   if (s.symbol !== prefs.symbol || state.price === null) { live.textContent = 'Đang chờ giá đối chiếu...'; return; }

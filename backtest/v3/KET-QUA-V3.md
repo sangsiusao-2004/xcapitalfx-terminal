@@ -47,3 +47,21 @@ hoạch hợp lệ (R:R ≥ 1.2). Tham số của levels.js đặt trước, KH�
 Kết luận: mức giá theo công thức là nền dùng được KHI đánh thuận xu hướng; ngược xu hướng thì lỗ. Vì vậy prompt
 Trader/Risk Judge cấm đánh ngược khung lớn. Năm 2 dương nhưng chưa đủ chắc chắn thống kê: phần AI phải được đo
 thật bằng nhật ký quyết định (giai đoạn 4) trước khi khuyến khích người dùng dùng tiền thật.
+
+---
+
+## Lệnh chờ theo xu hướng trên nhiều khung (đã bật trên web từ bản này)
+`TF=15m|30m|1h|4h|5m DATA_DIR=... node backtest/v3/levels-baseline.js` — cùng quy tắc, cùng tham số, giữ tối đa 48 nến.
+
+| Khung | Năm 1 (PAXG) | Năm 2 (XAUUSDT) | Ngẫu nhiên năm 2 | Bật trên web |
+|---|---|---|---|---|
+| M5 | 2406 lệnh, 38%, −0.13R (KTC dưới 0) | 2472 lệnh, 42.2%, +0.02R | −0.09R | KHÔNG |
+| M15 | 872 lệnh, 43.6%, +0.05R | 810 lệnh, 43.8%, +0.08R | −0.08R | có |
+| M30 | 428 lệnh, 44.6%, +0.06R | 423 lệnh, 44.2%, +0.09R (KTC +0.01…+0.16) | −0.05R | có |
+| H1 | 214 lệnh, 50.9%, +0.23R (KTC +0.05…+0.40) | 228 lệnh, 43%, +0.09R | −0.05R | có |
+| H4 | 65 lệnh, 47.7%, +0.22R | 40 lệnh, 45%, +0.16R | −0.13R | có |
+
+Trên web (`backend/services/pullbackSignal.js`): khi thuật toán phá vỡ kênh đang WAIT, nếu EMA + cấu trúc cùng
+một xu hướng và kế hoạch đạt R:R ≥ 1.2 → đưa LỆNH CHỜ (BUY/SELL LIMIT) tại giữa vùng vào, có hạn hiệu lực
+(4 nến; H4: 2 nến). Không đưa khi: tin USD mạnh sắp/đang ra, lệnh phá vỡ kênh đang chạy ngược chiều, hoặc
+khung M1/M5. Mức lãi mỗi lệnh nhỏ (+0.05…+0.2R): chỉ rủi ro 0.5–1% vốn mỗi lệnh.
