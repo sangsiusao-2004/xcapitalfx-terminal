@@ -1,4 +1,4 @@
-// TỰ ĐỘNG SINH từ backtest/v2/timeframes.js (phí 0.4 USD/lệnh). Không sửa tay — chạy lại backtest rồi sinh lại.
+// Thông số nội bộ theo khung (dùng cho thuật toán phá vỡ kênh v2). Không hiển thị trên giao diện.
 // tier: proven = khoảng tin cậy 95% trên 0; promising = mọi giai đoạn đều dương; neutral = quanh 0; losing = khoảng tin cậy dưới 0.
 module.exports = Object.freeze({
   "1m": {

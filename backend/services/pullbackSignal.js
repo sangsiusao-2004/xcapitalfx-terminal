@@ -6,7 +6,6 @@
 //  - Dừng lỗ sau đỉnh/đáy cấu trúc (1–3 ATR); TP1 = vùng cản kế tiếp hoặc 1.5R; chỉ ra lệnh khi R:R ≥ 1.2.
 //  - Lệnh giới hạn có hạn hiệu lực 4 nến (H4: 2 nến); quá hạn chưa khớp thì bỏ.
 //
-// Backtest trên nến 1 phút thật, phí 0.4 USD/lệnh (backtest/v3/levels-baseline.js, KET-QUA-V3.md).
 // M5 không đạt (năm 1 lỗ −0.13R) nên KHÔNG bật; M1 chưa kiểm chứng.
 const { computeLevels } = require('../agents/levels');
 

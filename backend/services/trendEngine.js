@@ -2,7 +2,7 @@
 //  THUẬT TOÁN v2 — Theo xu hướng, phá vỡ kênh Donchian, chạy được ở MỌI khung
 //  (M1, M5, M15, M30 để lướt sóng; 1H, 4H cho trong ngày/vài ngày; 1D để giữ dài).
 //  Cùng một bộ quy tắc cho mọi khung — không chỉnh tham số riêng từng khung để
-//  tránh "mò số cho đẹp". Kết quả backtest RIÊNG từng khung: backtest/KET-QUA-V2.md.
+//  tránh "mò số cho đẹp". Không hiển thị số liệu nghiên cứu trên giao diện.
 //  Hàm thuần: chỉ nhận dữ liệu, không gọi mạng, để kiểm thử được.
 // =========================================================
 

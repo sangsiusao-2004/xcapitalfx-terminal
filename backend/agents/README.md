@@ -29,7 +29,6 @@ Luật an toàn (ép bằng code trong `schema.js`, không phụ thuộc AI):
   backtest do hệ thống tự tính. Dưới ngưỡng (mặc định 60) → WAIT. Rủi ro tin tức CAO → WAIT.
 - Điểm tin cậy KHÔNG phải xác suất thắng; giao diện phải ghi rõ.
 
-Kiểm chứng nền: `backtest/v3/KET-QUA-V3.md` (mức giá công thức + đánh thuận xu hướng: +0.23R năm 1, +0.09R năm 2).
 Kiểm thử: `node tests/agents.test.js`.
 
 ## Giai đoạn 3: chạy nền, lịch, lưu kết quả, API
