@@ -158,7 +158,7 @@ test('tính lot đúng công thức XAUUSD (1 lot = 100 oz)', () => {
 test('câu hỏi ngoài lề: từ chối nhẹ nhàng, KHÔNG đưa số liệu thị trường, mời liên hệ hỗ trợ', async () => {
   const r = await A.answer({ question: 'bạn có biết nấu phở không', symbol: 'XAUUSD', timeframe: '1h' });
   assert.strictEqual(r.source, 'fallback');
-  assert(/@ryantranforex/.test(r.answer));
+  assert(/@VipLEVIATHANFX/.test(r.answer));
   assert(!/Giá XAUUSD/.test(r.answer));
 });
 
@@ -166,7 +166,7 @@ test('câu hỏi giao dịch ngoài mẫu: trả ảnh chụp thị trường + 
   const ctx = { symbol: 'XAUUSD', ticker: { price: 3775.5, change: -1.2 }, structure: { trend: 'Uptrend', adx: 18, rsi: 47, volatility: 'Normal' }, signal: null, calendar: null, news: null };
   const out = A._fallbackAnswer(ctx, 'vàng có bị thao túng giá không');
   assert(/3,775\.50/.test(out));
-  assert(/@ryantranforex/.test(out));
+  assert(/@VipLEVIATHANFX/.test(out));
 });
 
 test('hỏi CPI: chỉ liệt kê tin CPI/lạm phát kèm cách đọc, không lẫn tin khác', () => {

@@ -490,7 +490,7 @@ function updateTelegramVerifyUi(user = getStoredUser()) {
 }
 
 function openTelegramAdmin() {
-  const username = 'ryantranforex';
+  const username = 'VipLEVIATHANFX';
   const appUrl = `tg://resolve?domain=${username}`;
   const webUrl = `https://t.me/${username}`;
 
@@ -609,7 +609,7 @@ async function setPlan(plan) {
       </div>
       <div class="modal-info-card">
         <div class="modal-info-label">Liên hệ nâng cấp</div>
-        <div class="modal-info-value"><button class="modal-info-link" data-modal-action="support-telegram" type="button">@ryantranforex</button></div>
+        <div class="modal-info-value"><button class="modal-info-link" data-modal-action="support-telegram" type="button">@VipLEVIATHANFX</button></div>
       </div>
     `);
     return false;
@@ -837,7 +837,7 @@ function openSupport() {
     </div>
     <div class="modal-info-card">
       <div class="modal-info-label">Telegram hỗ trợ</div>
-      <div class="modal-info-value"><button class="modal-info-link" data-modal-action="support-telegram" type="button">@ryantranforex</button></div>
+      <div class="modal-info-value"><button class="modal-info-link" data-modal-action="support-telegram" type="button">@VipLEVIATHANFX</button></div>
     </div>
     <div class="modal-info-card">
       <div class="modal-info-label">Lưu ý vận hành</div>

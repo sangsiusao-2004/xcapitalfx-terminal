@@ -8,7 +8,7 @@ const feedService = require('./feedService');
 const signalService = require('./signalServiceV2');
 const STATS = require('./backtestStats');
 
-const SUPPORT = 'Telegram @ryantranforex';
+const SUPPORT = 'Telegram @VipLEVIATHANFX';
 const SUPPORT_LINE = `Cần trao đổi kỹ hơn, bạn nhắn người hỗ trợ qua ${SUPPORT} nhé.`;
 const DISCLAIMER = 'Chỉ là phân tích tham khảo, không phải lời khuyên đầu tư. Luôn đặt dừng lỗ.';
 const OZ_PER_LOT = 100; // XAUUSD: 1 lot = 100 oz → giá đi 1 USD = 100 USD mỗi lot
