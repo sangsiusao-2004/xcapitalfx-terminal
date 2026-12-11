@@ -599,3 +599,85 @@ a { color: inherit; }
 .pro-sig { font-weight: 700; text-align: right; } .pro-sig.up { color: var(--teal); } .pro-sig.down { color: var(--rose); } .pro-sig.flat { color: var(--amber); }
 .pro-levels { font-family: var(--mono); font-size: 11.5px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 900px) { .pro-groups { grid-template-columns: 1fr; } .pro-item { grid-template-columns: 1fr 64px; } .pro-item .pro-val { grid-column: 1 / -1; text-align: left; } }
+
+/* =====================================================================
+   KIỂU CHỮ v2 — dễ đọc, chuẩn tiếng Việt, thang cỡ chữ rõ ràng
+   - Chữ: Be Vietnam Pro (thiết kế riêng cho tiếng Việt, dấu không dính).
+   - Số (giá, mức Entry/SL/TP, bảng): Inter với chữ số cách đều (tabular) để thẳng cột.
+   - Bỏ font lập trình (monospace) ở nhãn và đoạn văn; bỏ cỡ chữ 9–10px.
+   Thang cỡ: 12 nhãn · 13 phụ · 14 nội dung · 16 tiêu đề nhỏ · 18 tiêu đề mục · 24 tiêu đề trang · 30–36 số lớn.
+   ===================================================================== */
+:root {
+  --mono: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --num: "Inter", "Be Vietnam Pro", -apple-system, "Segoe UI", sans-serif;
+  --fs-label: 11.5px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 16px; --fs-lg: 18px; --fs-xl: 24px;
+}
+body { font-size: var(--fs-base); line-height: 1.55; letter-spacing: 0; font-feature-settings: "tnum" 1, "lnum" 1; text-rendering: optimizeLegibility; }
+
+/* nhãn nhỏ viết hoa: rõ hơn, không còn 9px */
+.k, .eyebrow, .sig-meta, .level .k, .table th, .bubble .meta, .brand-sub {
+  font-family: var(--sans); font-size: var(--fs-label); font-weight: 600; letter-spacing: .06em; color: var(--muted); line-height: 1.4;
+}
+.eyebrow { color: #8fb4ff; }
+.k { color: var(--muted); }
+
+/* tiêu đề */
+.page-title { font-size: var(--fs-xl); font-weight: 700; letter-spacing: -.01em; line-height: 1.3; }
+.page-head .page-title[style*="font-size:17px"] { font-size: var(--fs-lg) !important; }
+.chart-sym, .rc-sym, .pipe-title { font-family: var(--sans); font-size: var(--fs-md); font-weight: 700; }
+.pipe-top { font-family: var(--sans); font-size: var(--fs-sm); font-weight: 600; }
+
+/* nút, bộ lọc, chip, điều khiển */
+.btn, .filter-btn, .chip, .select, .input, .check-label, .count-line, .kbd { font-family: var(--sans); }
+.btn { font-size: var(--fs-sm); font-weight: 600; letter-spacing: .01em; }
+.filter-btn { font-size: 12.5px; font-weight: 600; }
+.chip { font-size: 12px; font-weight: 600; }
+.select { font-size: var(--fs-sm); }
+.nav-btn { font-size: 14.5px; font-weight: 600; }
+
+/* đoạn văn phân tích: chữ thường, dòng thoáng */
+.hint { font-size: var(--fs-sm); line-height: 1.6; color: #a3b1c6; }
+.source-note { font-size: 12px; line-height: 1.6; }
+.rc-lines, .rc-reason, .rc-live, .regime, .struct-sub, .pipe-step, .hub-item, .modal-quota, .rt-card, .signal-panel, .result-card {
+  font-family: var(--sans);
+}
+.rc-lines { font-size: var(--fs-base); line-height: 1.75; color: #d6deea; }
+.rc-reason { font-size: var(--fs-base); line-height: 1.75; }
+.rc-sub { font-size: 12.5px; line-height: 1.6; }
+.rc-live { font-size: var(--fs-sm); }
+.level-sub { font-size: 12px; }
+.pipe-step { font-size: var(--fs-sm); }
+.struct-sub { font-size: var(--fs-sm); }
+.news-title { font-size: 15px; line-height: 1.5; }
+.news-time { font-family: var(--sans); font-size: 12px; }
+.bubble { font-size: var(--fs-base); line-height: 1.7; }
+.agent-reports p, .pro-scen { font-size: var(--fs-base); line-height: 1.7; }
+.score-row { font-size: var(--fs-sm); }
+.score-row small, .pro-item small { font-size: 12px; line-height: 1.5; }
+.pro-item { font-size: var(--fs-sm); }
+.pro-levels { font-family: var(--num); font-size: 12.5px; line-height: 1.7; }
+
+/* SỐ: giá, mức giá, điểm — Inter + chữ số cách đều */
+.rc-val, .level-val, .metric-val, .quality-num, .agent-conf-val, .agent-levels b, .struct-val, .rt-price, .cal-countdown,
+.score, .score-row b, .pro-item .pro-val, .table td, .quote, .feed, .tb-clock, .m-quote, .tf-cell .tf-trend, .cal-big {
+  font-family: var(--num); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -.005em;
+}
+.rc-val { font-size: 22px; font-weight: 700; }
+.rc-val.small { font-size: 16px; }
+.level-val { font-size: 21px; }
+.quality-num, .agent-conf-val { font-size: 30px; font-weight: 800; }
+.agent-levels b { font-size: 17px; font-weight: 700; }
+.table { font-family: var(--sans); font-size: var(--fs-sm); }
+.table td { font-size: var(--fs-sm); }
+.table th { font-size: 11.5px; }
+.pro-item .pro-val { font-size: 12.5px; }
+
+/* số rất lớn (hướng lệnh, giá chính) */
+.rc-dir, .sig-action, .agent-decision { letter-spacing: -.015em; }
+
+@media (max-width: 767px) {
+  body { font-size: 14px; }
+  .page-title { font-size: 20px; }
+  .rc-lines, .rc-reason, .agent-reports p { font-size: 13.5px; }
+  .m-controls .select { font-family: var(--sans); font-size: 12px; }
+}

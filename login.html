@@ -21,7 +21,8 @@
   --red:     #fb7185;
   --ok:      #2dd4bf;
   --body: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Nhãn dùng chung font tiếng Việt (bỏ font lập trình cho dễ đọc) */
+  --mono: 'Be Vietnam Pro', -apple-system, 'Segoe UI', sans-serif;
   --hand: 'Caveat', cursive;
   --shadow: 0 12px 32px rgba(0,0,0,0.53);
 }
@@ -231,6 +232,12 @@ input::placeholder { color: #565f6d; }
   .tg-btn { justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { .dot, .spinner { animation: none; } #intro { transition: none; } }
+
+/* Kiểu chữ v2: nhãn không còn 8–9px, giãn chữ vừa phải */
+.brand-sub, .status-pill, .mini .k, .tag, .chip { font-size: 11px; letter-spacing: .04em; }
+.side-brand small, .side-links { font-size: 10.5px; letter-spacing: .05em; }
+.eyebrow, label { font-size: 11.5px; letter-spacing: .06em; font-weight: 600; }
+.intro-eyebrow { font-size: 12px; letter-spacing: .12em; }
 </style>
 </head>
 <body>
