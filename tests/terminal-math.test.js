@@ -33,9 +33,9 @@ const code = [
   grabConst('num'), grab('fmt'),
   grabConst('LADDER_CYCLE_MS'), grabConst('LADDER_LEGS'), grabConst('PENDING_EXPIRE_MS'),
   grab('calculateRiskPlan'), grab('buildLadder'), grab('trackLadder'), grab('pendingDeadline'), grab('trackHistory'), grab('sizeText'),
-  grabConst('CONTRACT'), grabConst('rrOf'),
+  grabConst('CONTRACT'), grabConst('rrOf'), grab('planState'),
 ].join('\n');
-vm.runInContext(code + '\nthis.api = { calculateRiskPlan, buildLadder, trackLadder, trackHistory, sizeText, rrOf, fmt };', ctx);
+vm.runInContext(code + '\nthis.api = { calculateRiskPlan, buildLadder, trackLadder, trackHistory, sizeText, rrOf, fmt, planState };', ctx);
 const api = ctx.api;
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
 
@@ -209,6 +209,19 @@ test('giá trống hiển thị "--", không phải "0.00"', () => {
   assert.strictEqual(api.fmt(null, 2), '--');
   assert.strictEqual(api.fmt('', 2), '--');
   assert.strictEqual(api.fmt(0, 2), '0.00');
+});
+
+test('kế hoạch hết hạn, chạm SL hoặc đã tới TP1 thì không còn dùng được', () => {
+  const now = 1000000;
+  const sell = { direction: 'SELL', validUntil: now + 1000, stopLoss: 3758, takeProfit1: 3684 };
+  assert.strictEqual(api.planState(sell, 3721, now).dead, false);
+  assert.strictEqual(api.planState({ ...sell, validUntil: now - 1 }, 3721, now).dead, true);
+  assert.strictEqual(api.planState(sell, 3759, now).dead, true);
+  assert.strictEqual(api.planState(sell, 3683, now).dead, true);
+  const buy = { direction: 'BUY', validUntil: new Date(now + 1000).toISOString(), stopLoss: 3700, takeProfit1: 3750 };
+  assert.strictEqual(api.planState(buy, 3699, now).dead, true);
+  assert.strictEqual(api.planState(buy, null, now).dead, false);
+  assert.match(api.planState({ ...buy, validUntil: null }, 3720, now).label, /không ghi hạn/);
 });
 
 console.log(`\n${passed} kiểm thử đạt`);

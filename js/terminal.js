@@ -599,7 +599,10 @@ function renderSignalCard() {
 
   const dir = s.direction;
   const [statusText] = STATUS[s.status] || ['--'];
-  $('#sig-badge').textContent = `${statusText} · ${timeVN(s.createdAt).slice(0, 5)}`;
+  const st2 = dir === 'WAIT' ? { dead: false } : planState({ direction: dir, validUntil: s.validUntil, stopLoss: s.stopLoss, takeProfit1: s.takeProfit1 }, ['pending'].includes(s.status) ? currentPrice(s.symbol) : NaN);
+  const dead = st2.dead || ['expired', 'sl', 'tp3'].includes(s.status);
+  $('.levels')?.classList.toggle('plan-dead', dead);
+  $('#sig-badge').textContent = `${dead && s.status === 'pending' ? 'Hết hiệu lực' : statusText} · ${relTime(s.createdAt)}`;
   action.textContent = dir === 'WAIT' ? 'WAIT' : (s.orderType || dir);
   action.className = `sig-action ${dir === 'BUY' ? 'buy' : dir === 'SELL' ? 'sell' : ''} ${String(action.textContent).length > 8 ? 'small' : ''}`;
   $('#sig-quality').innerHTML = `${s.direction === 'WAIT' || s.confidence === null || s.confidence === undefined ? '--' : Number(s.confidence)}<small>/100</small>`;
@@ -793,7 +796,7 @@ function updateResultCard() {
     const fillEl = $('#rc-ladder-fill');
     if (fillEl) fillEl.textContent = `Đã khớp ${ladderFilled(s)}/${LADDER_LEGS}`;
   }
-  $('#rc-timer').textContent = s.engine === 'v2' && s.validUntil && s.direction !== 'WAIT'
+  $('#rc-timer').textContent = !s.ladder && s.validUntil && s.direction !== 'WAIT'
     ? (Date.now() < s.validUntil ? `Tín hiệu còn hiệu lực tới ${dateTimeVN(s.validUntil)}; sau đó không vào đuổi.` : `Tín hiệu đã hết hiệu lực lúc ${dateTimeVN(s.validUntil)}. Không vào lệnh mới.`)
     : s.status === 'pending' && s.ladder
     ? `Thời gian còn lại của nhịp: ${fmtDuration(Math.max(0, Math.ceil((new Date(s.ladder.expiresAt).getTime() - Date.now()) / 1000)))}`
@@ -1065,6 +1068,25 @@ async function loadPro(force = false) {
   }
 }
 
+// Kế hoạch còn dùng được không: quá hạn, hoặc giá hiện tại đã chạm dừng lỗ / chốt lời 1.
+// Chỉ so được với giá đang thấy (không dựng lại đường đi của giá), nên đây là kiểm tra tối thiểu.
+function planState(plan, price, now = Date.now()) {
+  const { direction, validUntil, stopLoss, takeProfit1 } = plan;
+  const until = validUntil ? new Date(validUntil).getTime() : NaN;
+  if (Number.isFinite(until) && now >= until) return { dead: true, label: 'ĐÃ HẾT HẠN — không vào lệnh theo kế hoạch này.' };
+  const p = num(price); const sl = num(stopLoss); const tp = num(takeProfit1);
+  const buy = direction === 'BUY';
+  if (Number.isFinite(p) && Number.isFinite(sl) && (buy ? p <= sl : p >= sl)) return { dead: true, label: 'KHÔNG CÒN HIỆU LỰC — giá đã chạm mức dừng lỗ.' };
+  if (Number.isFinite(p) && Number.isFinite(tp) && (buy ? p >= tp : p <= tp)) return { dead: true, label: 'KHÔNG CÒN HIỆU LỰC — giá đã đi tới chốt lời 1, không vào đuổi.' };
+  if (!Number.isFinite(until)) return { dead: false, label: 'Kế hoạch không ghi hạn dùng.' };
+  return { dead: false, label: '' };
+}
+const currentPrice = sym => (prefs.symbol === sym && state.price ? state.price : watchPrices[sym]?.price);
+// Khối kế hoạch: tuổi + trạng thái ngay cạnh mức giá; hết hiệu lực thì làm mờ.
+function planBlock(levelsHtml, st, createdAt) {
+  return `<div class="plan-status${st.dead ? ' dead' : ''}">${st.label ? `<b>${esc(st.label)}</b> ` : ''}Lập ${esc(relTime(createdAt))} (${esc(dateTimeVN(createdAt))})</div><div class="${st.dead ? 'plan-dead' : ''}">${levelsHtml}</div>`;
+}
+
 // Nhịp tăng đọc đáy → đỉnh, nhịp giảm đọc đỉnh → đáy; các mức là mức HỒI của nhịp đó.
 function fibText(f) {
   const up = f.direction === 'up';
@@ -1127,7 +1149,7 @@ function renderPro() {
       </div>
     </div>
     <div class="hint">${esc(d.summary)}</div>
-    ${proSetupHtml(d)}
+    ${d.setup ? planBlock(proSetupHtml(d), planState({ direction: d.setup.direction, validUntil: d.setup.validUntil, stopLoss: d.setup.stopLoss, takeProfit1: d.setup.takeProfit?.[0] }, currentPrice(d.symbol)), d.updatedAt) : proSetupHtml(d)}
     ${d.warnings.length ? `<div class="hint agent-safety">${d.warnings.map(w => esc(w)).join('<br>')}</div>` : ''}
     <div class="pro-groups">${groups}</div>
     <div class="pro-levels">${lv.map(x => `<div>${esc(x)}</div>`).join('')}</div>
@@ -1170,12 +1192,26 @@ function agentLevels(r) {
   return `<div class="hint agent-watch">Kế hoạch ${w.direction === 'BUY' ? 'MUA' : 'BÁN'} đang theo dõi (CHƯA đủ điều kiện vào lệnh): vùng ${esc(agentPx(w.entry_zone.from))} – ${esc(agentPx(w.entry_zone.to))}, dừng lỗ ${esc(agentPx(w.stop_loss))}, chốt lời ${esc(agentPx(w.take_profit[0]))}${w.invalid_reasons?.length ? ` · ${esc(w.invalid_reasons.join('; '))}` : ''}</div>`;
 }
 
+function agentPlan(r) {
+  const html = agentLevels(r);
+  if (!html) return '';
+  const w = r.entry_zone ? null : r.watch_plan;
+  const plan = w
+    ? { direction: w.direction, validUntil: w.valid_until, stopLoss: w.stop_loss, takeProfit1: w.take_profit?.[0] }
+    : { direction: r.decision, validUntil: r.valid_until, stopLoss: r.stop_loss, takeProfit1: r.take_profit?.[0] };
+  return planBlock(html, planState(plan, currentPrice('XAUUSD')), r.generated_at);
+}
+
 function agentScores(r) {
   if (!r.score_breakdown) return '';
   const rows = Object.entries(r.score_breakdown).map(([k, s]) => `<div class="score-row">
       <span>${esc(SCORE_LABEL[k] || k)}</span><span class="meter"><i style="width:${Math.round(100 * Number(s.score) / Number(s.max)) || 0}%"></i></span><b>${esc(s.score)}/${esc(s.max)}</b>
       <small>${esc(s.reason)}</small></div>`).join('');
-  return `<div class="agent-scores">${rows}</div>`;
+  const parts = Object.values(r.score_breakdown);
+  const got = parts.reduce((n, s) => n + Number(s.score), 0);
+  const max = parts.reduce((n, s) => n + Number(s.max), 0);
+  const total = max ? `<div class="hint">Cộng ${parts.length} mục: ${esc(got)}/${esc(max)} điểm, quy đổi sang thang 100 = ${Math.round(100 * got / max)}/100.</div>` : '';
+  return `<div class="agent-scores">${rows}${total}</div>`;
 }
 
 function renderAgents() {
@@ -1204,7 +1240,7 @@ function renderAgents() {
         <div class="hint">${esc(r.confidence_scope || '')}</div>
       </div>
     </div>
-    ${agentLevels(r)}
+    ${agentPlan(r)}
     ${agentScores(r)}
     <div class="agent-reports">
       <div><span class="k">Kỹ thuật</span><p>${esc(rep.technical_analysis)}</p></div>
