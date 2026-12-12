@@ -88,6 +88,20 @@ test('lưu số thực tế: hôm sau Myfxbook không còn tin hôm trước nh�
   assert(/Myfxbook/.test(cal.source) && /Forex Factory/.test(cal.source));
 });
 
+test('khử trùng lịch: lệch 1 phút và trùng hệt thì gộp; khác kỳ hoặc khác tiền tệ thì giữ', () => {
+  const f = freshFeed();
+  const ev = (date, title, extra = {}) => ({ date, title, country: 'USD', impact: 'Low', forecast: '', previous: '', actual: '', ...extra });
+  const run = list => f._mergeCalendar([], list, []).length;
+  const day = m => new Date(Date.now() - 3600000 + m * 60000).toISOString();
+  assert.strictEqual(run([ev(day(0), 'ANZ Business Confidence', { country: 'NZD', previous: '64' }), ev(day(1), 'ANZ Business Confidence', { country: 'NZD', previous: '64', actual: '60' })]), 1);
+  const merged = f._mergeCalendar([], [ev(day(0), 'ADP Employment Change', { actual: '40K' }), ev(day(5), 'adp employment change')], []);
+  assert.strictEqual(merged.length, 1);
+  assert.strictEqual(merged[0].actual, '40K', 'giữ bản có số thực tế');
+  assert.strictEqual(run([ev(day(0), 'NIESR GDP Tracker', { previous: '0.1%' }), ev(day(5), 'NIESR GDP Tracker', { previous: '0.3%' })]), 2, 'kỳ trước khác nhau → hai kỳ công bố');
+  assert.strictEqual(run([ev(day(0), 'CPI YoY'), ev(day(40), 'CPI YoY')]), 2, 'cách nhau quá 15 phút');
+  assert.strictEqual(run([ev(day(0), 'CPI YoY'), ev(day(0), 'CPI YoY', { country: 'EUR' })]), 2);
+});
+
 test('một nguồn lịch lỗi: vẫn trả dữ liệu nguồn còn lại, đánh dấu stale', async () => {
   global.fetch = async url => (String(url).includes('myfxbook')
     ? { ok: false, status: 503, text: async () => '' }

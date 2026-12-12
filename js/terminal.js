@@ -1025,7 +1025,7 @@ function renderCalendar() {
       <td>${esc(e.country)}</td>
       <td style="text-align:left"><span class="impact ${esc(e.impact)}"><i></i>${esc(e.impactLabel)}</span></td>
       <td>${esc(e.title)}</td>
-      <td>${esc(e.actual || '—')}</td>
+      <td>${e.actual ? esc(e.actual) : t < now && (e.forecast || e.previous) ? '<span class="hint">Chưa có số</span>' : '—'}</td>
       <td>${esc(e.forecast || '—')}</td>
       <td>${esc(e.previous || '—')}</td>
       <td class="${biasClass(e.bias.xau)}">${esc(e.bias.xau)}</td>

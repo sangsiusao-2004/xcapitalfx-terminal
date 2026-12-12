@@ -96,7 +96,7 @@ function eventBias(event) {
   return usdStrong ? { xau: 'Giảm', btc: 'Giảm' } : { xau: 'Tăng', btc: 'Tăng' };
 }
 
-const IMPACT_LABEL = { High: 'Đỏ', Medium: 'Cam', Low: 'Vàng', Holiday: 'Xám', 'Non-Economic': 'Xám' };
+const IMPACT_LABEL = { High: 'Cao', Medium: 'Trung bình', Low: 'Thấp', Holiday: 'Nghỉ lễ', 'Non-Economic': 'Khác' };
 
 function summarizeBias(events, key) {
   let up = 0;
@@ -111,7 +111,7 @@ function summarizeBias(events, key) {
 }
 
 function finishEvent(event) {
-  event.impactLabel = IMPACT_LABEL[event.impact] || 'Xám';
+  event.impactLabel = IMPACT_LABEL[event.impact] || 'Khác';
   event.bias = eventBias(event);
   return event;
 }
@@ -219,6 +219,29 @@ function rememberEvents(events) {
 
 const utcDay = iso => String(iso).slice(0, 10);
 
+// Khử trùng: cùng tiền tệ + cùng tên (bỏ hoa thường, dấu câu) + lệch nhau không quá 15 phút là MỘT sự kiện
+// (nguồn hay xê dịch giờ 1 phút nên bản lưu và bản mới nằm cạnh nhau). KHÔNG gộp khi số thực tế hoặc kỳ trước
+// của hai bản đều có và khác nhau (hai kỳ công bố thật). Bản thắng: có số thực tế, rồi bản đến sau (mới hơn).
+const DEDUPE_WINDOW_MS = 15 * 60 * 1000;
+const titleKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim();
+const differs = (a, b) => Boolean(a) && Boolean(b) && a !== b;
+
+function dedupeEvents(events) {
+  const out = [];
+  const seen = new Map();
+  for (const e of events) {
+    const key = `${e.country}|${titleKey(e.title)}`;
+    const list = seen.get(key) || [];
+    const t = new Date(e.date).getTime();
+    const hit = list.find(i => Math.abs(new Date(out[i].date).getTime() - t) <= DEDUPE_WINDOW_MS
+      && !differs(out[i].actual, e.actual) && !differs(out[i].previous, e.previous));
+    if (hit === undefined) { list.push(out.length); seen.set(key, list); out.push(e); continue; }
+    const old = out[hit];
+    out[hit] = old.actual && !e.actual ? old : { ...e, forecast: e.forecast || old.forecast, previous: e.previous || old.previous };
+  }
+  return out;
+}
+
 // Gộp: ngày nào có dữ liệu Myfxbook (hôm nay + kho lưu) thì dùng Myfxbook cho cả ngày đó.
 function mergeCalendar(ffEvents, mfxEvents, archived) {
   const byKey = new Map();
@@ -240,7 +263,7 @@ function mergeCalendar(ffEvents, mfxEvents, archived) {
   const mfxInRange = mfxAll.filter(inRange);
   const coveredDays = new Set(mfxInRange.map(e => utcDay(e.date)));
   const events = [...ffEvents.filter(e => !coveredDays.has(utcDay(e.date))), ...mfxInRange];
-  return events.map(e => finishEvent({ ...e })).sort((a, b) => new Date(a.date) - new Date(b.date));
+  return dedupeEvents(events).map(e => finishEvent({ ...e })).sort((a, b) => new Date(a.date) - new Date(b.date));
 }
 
 async function getCalendar() {
