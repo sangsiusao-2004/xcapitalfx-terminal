@@ -84,6 +84,16 @@ test('điểm tổng hợp luôn nằm trong −100…+100 trên nhiều thị t
   }
 });
 
+test('Fibonacci: nhịp tăng và nhịp giảm 3688.20 ↔ 3745.40 cho mức hồi đúng; biên độ 0 hoặc thiếu đỉnh/đáy → null', () => {
+  const near = (a, b) => assert(Math.abs(a - b) < 0.01, `${a} != ${b}`);
+  const up = I.fibonacci({ highs: [{ i: 20, price: 3745.4 }], lows: [{ i: 10, price: 3688.2 }] });
+  assert.strictEqual(up.direction, 'up'); near(up.f382, 3723.55); near(up.f618, 3710.05);
+  const down = I.fibonacci({ highs: [{ i: 10, price: 3745.4 }], lows: [{ i: 20, price: 3688.2 }] });
+  assert.strictEqual(down.direction, 'down'); near(down.f382, 3710.05); near(down.f618, 3723.55);
+  assert.strictEqual(I.fibonacci({ highs: [{ i: 2, price: 10 }], lows: [{ i: 1, price: 10 }] }), null);
+  assert.strictEqual(I.fibonacci({ highs: [], lows: [{ i: 1, price: 10 }] }), null);
+});
+
 (async () => {
   let passed = 0;
   for (const { name, fn } of tests) { await fn(); passed++; console.log('  ✓', name); }

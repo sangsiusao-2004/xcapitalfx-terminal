@@ -1065,6 +1065,14 @@ async function loadPro(force = false) {
   }
 }
 
+// Nhịp tăng đọc đáy → đỉnh, nhịp giảm đọc đỉnh → đáy; các mức là mức HỒI của nhịp đó.
+function fibText(f) {
+  const up = f.direction === 'up';
+  const from = up ? f.low : f.high;
+  const to = up ? f.high : f.low;
+  return `Fibonacci nhịp ${up ? 'tăng' : 'giảm'} ${proPx(from)} → ${proPx(to)} · hồi 38.2% ${proPx(f.f382)} · 50% ${proPx(f.f500)} · 61.8% ${proPx(f.f618)}`;
+}
+
 function proSetupHtml(d) {
   const s = d.setup;
   if (s) {
@@ -1103,7 +1111,7 @@ function renderPro() {
   const lv = [
     k.pivots && `Pivot ngày: S2 ${proPx(k.pivots.S2)} · S1 ${proPx(k.pivots.S1)} · P ${proPx(k.pivots.P)} · R1 ${proPx(k.pivots.R1)} · R2 ${proPx(k.pivots.R2)}`,
     k.volumeProfile && `Volume Profile: POC ${proPx(k.volumeProfile.poc)} · vùng giá trị ${proPx(k.volumeProfile.val)} – ${proPx(k.volumeProfile.vah)}`,
-    k.fibonacci && `Fibonacci nhịp ${k.fibonacci.direction === 'up' ? 'tăng' : 'giảm'} ${proPx(k.fibonacci.low)} → ${proPx(k.fibonacci.high)}: 0.382 ${proPx(k.fibonacci.f382)} · 0.5 ${proPx(k.fibonacci.f500)} · 0.618 ${proPx(k.fibonacci.f618)}`,
+    k.fibonacci && fibText(k.fibonacci),
     `VWAP ${proPx(k.vwap)} · EMA21 ${proPx(k.ema21)} · EMA50 ${proPx(k.ema50)}`,
   ].filter(Boolean);
   box.innerHTML = `
