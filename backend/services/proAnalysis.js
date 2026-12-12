@@ -64,6 +64,7 @@ function analyzeBars(b, { tf, htfBars, daily, price }) {
   const volSma = I.sma(b.map(y => y.v), 20)[i]; const relVol = volSma ? x.v / volSma : 1;
   const anchor = tf === '4h' ? t => Math.floor((t + 4 * 864e5) / 6048e5) : tf === '1d' ? t => new Date(t).toISOString().slice(0, 7) : t => Math.floor((t + 2 * 36e5) / 864e5);
   const vwap = I.anchoredVwap(b, anchor)[i];
+  const vwapSpan = tf === '4h' ? 'tuần' : tf === '1d' ? 'tháng' : 'ngày, bắt đầu 22:00 UTC';
   const vp = I.volumeProfile(b, 120);
   const sw = I.swings(b.slice(-200)); const off = Math.max(0, b.length - 200);
   const swAbs = { highs: sw.highs.map(s => ({ ...s, i: s.i + off })), lows: sw.lows.map(s => ({ ...s, i: s.i + off })) };
@@ -109,7 +110,7 @@ function analyzeBars(b, { tf, htfBars, daily, price }) {
   const obvSlope = I.slope(ob, 20); const deltaSum = delta.slice(-20).reduce((a, y) => a + y, 0);
   const lastDir = Math.sign(x.c - x.o);
   const volume = [
-    item('VWAP phiên', fmt(vwap), price > vwap ? 1 : -1, price > vwap ? 'giá trên VWAP: bên mua kiểm soát phiên' : 'giá dưới VWAP: bên bán kiểm soát phiên', 1.2),
+    item(`VWAP (${vwapSpan})`, fmt(vwap), price > vwap ? 1 : -1, price > vwap ? 'giá trên VWAP: bên mua kiểm soát phiên' : 'giá dưới VWAP: bên bán kiểm soát phiên', 1.2),
     item('OBV (20 nến)', obvSlope > 0 ? 'đi lên' : 'đi xuống', obvSlope > 0 ? 1 : -1, obvSlope > 0 ? 'dòng tiền tích luỹ' : 'dòng tiền phân phối'),
     item('Lực mua/bán chủ động (20 nến)', `${deltaSum > 0 ? '+' : ''}${Math.round(deltaSum)}`, deltaSum > 0 ? 1 : -1, deltaSum > 0 ? 'bên MUA chủ động áp đảo' : 'bên BÁN chủ động áp đảo'),
     item('Khối lượng nến cuối', `${r2(relVol)}× trung bình`, relVol > 1.5 ? lastDir : 0, relVol > 1.5 ? `nến ${lastDir > 0 ? 'tăng' : 'giảm'} có khối lượng lớn: xác nhận lực` : relVol < 0.6 ? 'khối lượng thấp: thiếu xác nhận' : 'khối lượng bình thường'),
@@ -310,6 +311,7 @@ async function analyze({ symbol = 'XAUUSD', timeframe = '1h', nowMs = Date.now()
   const value = {
     symbol: sym, timeframe: tf, label: TF_LABEL[tf], price: r2(price), source: `${main.source}${basis ? ' (quy đổi giá OANDA)' : ''}`,
     updatedAt: new Date(nowMs).toISOString(),
+    volumeNote: `Khối lượng, VWAP, OBV và Volume Profile tính từ nến ${main.source}, ${sym === 'XAUUSD' ? 'là hợp đồng vàng trên một sàn, không phải khối lượng vàng toàn thị trường' : 'chỉ phản ánh giao dịch trên sàn đó'}.`,
     score: a.score, bias,
     groups: {
       trend: { title: 'Xu hướng', items: a.groups.trend }, momentum: { title: 'Động lượng', items: a.groups.momentum },

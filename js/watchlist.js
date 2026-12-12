@@ -49,6 +49,7 @@ export async function fetchWatchPrices(watchSymbols, watchPrices) {
         price: Number(d.price),
         change: Number(d.change),
         open: Number(d.open),
+        changeBasis: d.changeBasis,
         high: Number(d.high),
         low: Number(d.low),
         volume: Number(d.volume),
@@ -75,7 +76,8 @@ export function buildTicker(watchSymbols, watchPrices) {
           : p.price.toFixed(3))
       : '--';
     const chg = p ? formatChange(p.change) : '';
-    return `<span class="ticker-item">
+    const basis = p?.changeBasis === 'prev_close' ? '% so với đóng cửa phiên trước' : '% trong 24 giờ';
+    return `<span class="ticker-item" title="${w.label}: ${basis}">
       <span class="t-sym">${w.label}</span>
       <span class="t-price">${pStr}</span>
       <span class="t-chg ${cls}">${chg}</span>

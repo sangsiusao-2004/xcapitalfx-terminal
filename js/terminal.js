@@ -316,7 +316,7 @@ function renderTickerSide() {
   const change = Number(t.change);
   const ch = $('#rt-change');
   if (ch) {
-    ch.textContent = Number.isFinite(change) ? `${change >= 0 ? '+' : ''}${change.toFixed(2)}% (24h)` : '--';
+    ch.textContent = Number.isFinite(change) ? `${change >= 0 ? '+' : ''}${change.toFixed(2)}% (${t.changeBasis === 'prev_close' ? 'so với đóng cửa phiên trước' : 'trong 24 giờ'})` : '--';
     ch.className = `rt-change ${change >= 0 ? 'up' : 'down'}`;
   }
   $('#rt-open').textContent = fmtSym(t.open);
@@ -597,12 +597,12 @@ function renderSignalCard() {
     $('#sig-badge').textContent = `Chưa phân tích - ${prefs.tf}`;
     action.textContent = 'Chưa phân tích';
     action.className = 'sig-action';
-    $('#sig-quality').innerHTML = '0<small>/100</small>';
+    $('#sig-quality').innerHTML = '--<small>/100</small>';
     $('#sig-grade').textContent = '--';
     ['#sig-rr', '#sig-entry', '#sig-sl', '#sig-tp'].forEach(id => { $(id).textContent = '--'; });
     ['#sig-order', '#sig-sl-sub', '#sig-tp-sub'].forEach(id => { $(id).innerHTML = '&nbsp;'; });
     $('#sig-regime').textContent = st
-      ? `${st.trend} · Volatility ${st.volatility} · ${st.opportunityLabel}. Sẵn sàng phân tích theo giá thị trường.`
+      ? `Cấu trúc thị trường (chưa phải phân tích lệnh): ${st.trend} · Volatility ${st.volatility} · ${st.opportunityLabel}.`
       : 'Sẵn sàng phân tích theo giá thị trường';
     return;
   }
@@ -1137,6 +1137,7 @@ function renderPro() {
   const cls = d.score >= 20 ? 'up' : d.score <= -20 ? 'down' : 'flat';
   const groups = Object.values(d.groups).filter(g => g.items.length).map(g => `<div class="pro-group">
       <div class="k">${esc(g.title)}</div>
+      ${g === d.groups.volume && d.volumeNote ? `<div class="hint">${esc(d.volumeNote)}</div>` : ''}
       ${g.items.map(it => `<div class="pro-item"><span class="pro-name">${esc(it.name)}</span><span class="pro-val">${esc(it.value)}</span><span class="pro-sig ${it.vote > 0 ? 'up' : it.vote < 0 ? 'down' : 'flat'}">${esc(it.signal)}</span><small>${esc(it.note)}</small></div>`).join('')}
     </div>`).join('');
   const k = d.keyLevels || {};
