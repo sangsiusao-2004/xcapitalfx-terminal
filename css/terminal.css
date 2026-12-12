@@ -521,10 +521,16 @@ a { color: inherit; }
 .tb-logo img { width: 26px; height: 26px; border-radius: 7px; object-fit: cover; }
 .tb-x { color: #d5a83a; }
 .tb-sep { width: 1px; height: 24px; background: rgba(213, 168, 58, .25); flex-shrink: 0; }
-.tb-strip { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
-.tb-scroll { display: flex; gap: 28px; white-space: nowrap; animation: tickerMove 40s linear infinite; }
-.tb-strip:hover .tb-scroll { animation-play-state: paused; }
-@keyframes tickerMove { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.tb-strip { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent);
+  transform: translateZ(0); /* Safari iPhone: tạo lớp vẽ riêng để dải không bị mất khi đang chạy dưới mặt nạ mờ mép */ }
+/* Dải giá lặp nội dung 2 lần, trượt đúng một nửa nên vòng lặp liền mạch. flex: none + max-content giữ dải luôn
+   dài bằng nội dung. Tốc độ do JS đặt theo độ dài nội dung (--tb-duration) để chạy đều trên mọi màn hình. */
+.tb-scroll { display: flex; flex: none; width: max-content; gap: 28px; padding-right: 28px; white-space: nowrap; will-change: transform; animation: tickerMove var(--tb-duration, 40s) linear infinite; }
+/* Chỉ tạm dừng khi rê CHUỘT. Trên điện thoại, chạm màn hình làm trạng thái :hover bị "dính" → dải đứng yên. */
+@media (hover: hover) and (pointer: fine) { .tb-strip:hover .tb-scroll { animation-play-state: paused; } }
+@keyframes tickerMove { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
 .ticker-item { font-family: var(--sans); font-size: 11.5px; display: flex; align-items: center; gap: 8px; }
 .t-sym { color: #c9a84c; font-weight: 500; }
 .t-price { color: #f3eee2; font-weight: 600; }
@@ -532,7 +538,8 @@ a { color: inherit; }
 .t-chg.dn { color: #ff4757; }
 .t-chg.flat { color: #f3eee2; }
 .tb-clock { flex-shrink: 0; font-family: var(--mono); font-size: 11px; color: #a89a74; }
-@media (prefers-reduced-motion: reduce) { .tb-scroll { animation-duration: 120s; } }
+/* Máy bật giảm chuyển động / tiết kiệm pin: vẫn chạy, chỉ chậm hơn một chút (trước đây chậm gấp 3 nên trông như đứng yên). */
+@media (prefers-reduced-motion: reduce) { .tb-scroll { animation-duration: calc(var(--tb-duration, 40s) * 1.4); } }
 @media (max-width: 767px) {
   :root { --tickerbar: 36px; }
   .tb-logo, .tb-sep, .tb-clock { display: none; }

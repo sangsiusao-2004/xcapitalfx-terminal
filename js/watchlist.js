@@ -82,4 +82,14 @@ export function buildTicker(watchSymbols, watchPrices) {
     </span>`;
   }).join('');
   strip.innerHTML = items + items;
+  // Tốc độ đều ~45px/giây trên mọi màn hình: thời gian = nửa chiều dài dải ÷ tốc độ. Chỉ đặt lại khi độ dài
+  // đổi đáng kể, để mỗi lần cập nhật giá (3 giây/lần) không làm dải giật về đầu.
+  const half = strip.scrollWidth / 2;
+  if (half > 0) {
+    const seconds = Math.max(20, Math.round(half / 45));
+    if (Math.abs((Number(strip.dataset.tbSeconds) || 0) - seconds) > 2) {
+      strip.dataset.tbSeconds = String(seconds);
+      strip.style.setProperty('--tb-duration', `${seconds}s`);
+    }
+  }
 }
