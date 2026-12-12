@@ -88,7 +88,9 @@ function priceLine(ctx) {
   const p = t?.price ?? ctx.structure?.price ?? ctx.signal?.price;
   if (!Number.isFinite(Number(p))) return null;
   const ch = Number(t?.changePercent ?? t?.change ?? ctx.structure?.change);
-  return `Giá ${ctx.symbol} hiện tại: ${fmt(p)}${Number.isFinite(ch) ? ` (${ch >= 0 ? '+' : ''}${ch.toFixed(2)}% trong 24h)` : ''}.`;
+  const basis = t?.changeBasis === 'prev_close' ? 'so với đóng cửa phiên trước' : 'trong 24h';
+  const from = t?.receivedAt ? ` Nguồn ${t.sourceSymbol}, lấy lúc ${timeVN(t.receivedAt)}${t.status === 'closed' ? ' (thị trường đang nghỉ)' : t.status === 'delayed' ? ' (dữ liệu trễ)' : ''}.` : '';
+  return `Giá ${ctx.symbol} hiện tại: ${fmt(p)}${Number.isFinite(ch) ? ` (${ch >= 0 ? '+' : ''}${ch.toFixed(2)}% ${basis})` : ''}.${from}`;
 }
 
 function structureLines(ctx) {

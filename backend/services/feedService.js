@@ -388,6 +388,10 @@ async function investingCommodities(symbol) {
     .filter(item => re.test(item.title));
 }
 
+// Tin không nhắc tới tài sản hay yếu tố vĩ mô chi phối nó thì bỏ (kết quả tìm kiếm hay lẫn tin không liên quan).
+const MACRO_RE = /\bfed\b|fomc|federal reserve|dollar|yields?\b|treasur|inflation|\bcpi\b|payrolls?|interest rates?|rate (cut|hike)/i;
+const isRelevant = (item, symbol) => item.official || ASSET_RE[symbol].test(item.title) || MACRO_RE.test(item.title);
+
 const normTitle = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 70);
 
 function combineNews(symbol, lists, now = Date.now()) {
@@ -395,7 +399,7 @@ function combineNews(symbol, lists, now = Date.now()) {
   const out = [];
   const maxAge = 3 * 86400000;
   for (const item of lists.flat()) {
-    if (!item || !item.title) continue;
+    if (!item || !item.title || !isRelevant(item, symbol)) continue;
     const key = normTitle(item.title);
     if (seen.has(key)) continue;
     seen.add(key);
