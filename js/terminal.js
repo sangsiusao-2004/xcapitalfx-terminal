@@ -632,7 +632,11 @@ function renderSignalCard() {
 function renderHistory() {
   const body = $('#history-body');
   if (!body) return;
-  $('#history-count').textContent = `${state.history.length} tín hiệu · ${timeVN()}`;
+  $('#history-count').textContent = `${state.history.length} tín hiệu`;
+  const clear = $('[data-action="clear-history"]');
+  if (clear) clear.disabled = !state.history.length;
+  const view = $('#btn-result');
+  if (view) view.disabled = !state.history.length;
   if (!state.history.length) {
     body.innerHTML = '<tr class="empty"><td colspan="10">Chưa có tín hiệu. Bấm “Phân tích” để tạo tín hiệu đầu tiên.</td></tr>';
     return;
@@ -1288,24 +1292,24 @@ function relTime(iso) {
 }
 
 const TONE_TEXT = {
-  'Tích cực': 'Nghiêng về TĂNG giá tài sản này (vd: giá vượt mốc, Fed nới lỏng, USD yếu, nhu cầu trú ẩn).',
-  'Tiêu cực': 'Nghiêng về GIẢM giá tài sản này (vd: giá thủng mốc, Fed thắt chặt, USD/lợi suất tăng).',
-  'Trung tính': 'Tiêu đề trung tính, chưa thể hiện rõ thiên hướng giá.',
+  'Tích cực': 'Từ khoá trong tiêu đề nghiêng về TĂNG giá.',
+  'Tiêu cực': 'Từ khoá trong tiêu đề nghiêng về GIẢM giá.',
+  'Trung tính': 'Tiêu đề không có từ khoá nghiêng rõ về hướng nào.',
 };
 
 function renderNews() {
   const n = state.news;
   if (!n) return;
-  $('#news-meta').textContent = `${n.items.length} tin · ${n.source} · ${timeVN(n.fetchedAt)}`;
+  $('#news-meta').textContent = `${n.items.length} tin · ${n.source} · lấy lúc ${timeVN(n.fetchedAt)} · nhãn thiên hướng chỉ dò từ khoá tiêu đề, không phải phân tích nội dung`;
   if (!n.items.length) { $('#news-grid').innerHTML = '<div class="card news-card"><div class="news-title">Chưa có tin mới.</div></div>'; return; }
   $('#news-grid').innerHTML = n.items.map(item => {
     const cls = item.tone === 'Tích cực' ? 'pos' : item.tone === 'Tiêu cực' ? 'neg' : '';
     const tag = item.link ? 'a' : 'div';
     const href = item.link ? ` href="${esc(item.link)}" target="_blank" rel="noopener noreferrer"` : '';
     return `<${tag} class="card news-card"${href}>
-      <div class="news-top">${item.official ? '<span class="chip" style="margin-right:6px">CHÍNH THỨC</span>' : ''}<span class="score ${cls}" title="Điểm thiên hướng tiêu đề cho tài sản đang xem (50 = trung tính)">${Number(item.score).toFixed(1)}</span><span class="news-src">${esc(item.source)}</span><span class="news-time">${esc(relTime(item.publishedAt))}</span></div>
+      <div class="news-top">${item.official ? '<span class="chip" style="margin-right:6px">CHÍNH THỨC</span>' : ''}<span class="score ${cls}">${esc(item.tone)}</span><span class="news-src">${esc(item.source)}</span><span class="news-time">${esc(relTime(item.publishedAt))}</span></div>
       <div class="news-title">${esc(item.title)}</div>
-      <div class="news-tone">${esc(item.tone)} · ${esc(TONE_TEXT[item.tone] || '')}</div>
+      <div class="news-tone">${esc(TONE_TEXT[item.tone] || '')}</div>
     </${tag}>`;
   }).join('');
 }

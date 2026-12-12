@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Inter:wght@400;500;600;700;800&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/terminal.css?v=15">
+<link rel="stylesheet" href="/css/terminal.css?v=16">
 <script src="https://s3.tradingview.com/tv.js"></script>
 </head>
 <body>
@@ -213,7 +213,7 @@
         <div class="page-head">
           <div><div class="eyebrow">Bản tín hiệu</div><div class="page-title">Phân tích setup giao dịch</div></div>
           <div class="btn-row">
-            <button class="btn" id="btn-result" data-action="show-result" type="button">Xem kết quả</button>
+            <button class="btn" id="btn-result" data-action="show-result" type="button" title="Mở thẻ chi tiết của tín hiệu gần nhất">Xem kết quả</button>
             <button class="btn" data-action="scan" type="button">Phân tích XAUUSD</button>
           </div>
         </div>
@@ -228,6 +228,7 @@
             <div class="pipe-step" data-step="3"><b>SCORING</b><span>Lọc đa khung, tính điểm chất lượng setup và vùng thanh khoản</span><span class="pipe-state"></span></div>
             <div class="pipe-step" data-step="4"><b>DECISION</b><span>Ra BUY / SELL LIMIT với Entry, SL, 3 mức TP; chưa đồng thuận thì WAIT</span><span class="pipe-state"></span></div>
           </div>
+          <div class="hint">Vốn 1.000 USD và rủi ro 1% chỉ là số mẫu — nhập số của bạn để tính tiền rủi ro mỗi lệnh. Lịch sử bên dưới chỉ lưu trên trình duyệt này, không phải thống kê hiệu quả.</div>
           <div class="risk-row">
             <label class="field"><span class="k">Vốn (USD)</span><input class="input" id="risk-balance" type="number" min="0" step="100" value="1000"></label>
             <label class="field"><span class="k">Risk % mỗi lệnh</span><input class="input" id="risk-percent" type="number" min="0.1" max="10" step="0.1" value="1"></label>
@@ -454,7 +455,7 @@
   </div>
   <div class="card hub-item">
     <div class="k">Tin kế tiếp</div>
-    <div id="hub-event" style="color:var(--label)">--</div>
+    <div id="hub-event" style="color:var(--label)">Đang tải lịch kinh tế...</div>
   </div>
   <div class="hub-actions">
     <button class="btn" data-action="scan" type="button">⚡ Quét nhanh</button>
@@ -546,6 +547,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/terminal.js?v=20"></script>
+<script type="module" src="/js/terminal.js?v=21"></script>
 </body>
 </html>

@@ -425,7 +425,7 @@ a { color: inherit; }
   .rt-layout .chart-panel { height: 72vh; }
   .chart-head .eyebrow { font-size: 9px; }
   .feed [data-bind-text="feed"] { display: none; }
-  .feed::after { content: "Live"; font-size: 11px; }
+  .feed::after { content: "Biểu đồ"; font-size: 11px; }
   .chart-head .btn-row { display: none; }
   .signal-panel { padding: 16px; border-radius: 18px; }
   .sig-action { font-size: 30px; }
@@ -505,10 +505,17 @@ a { color: inherit; }
 .topbar { min-width: 0; }
 .controls { flex: 1 1 auto; min-width: 0; }
 .control { flex: 1 1 0; min-width: 0; max-width: 180px; }
-.control .select { width: 100%%; min-width: 0; }
+.control .select { width: 100%; min-width: 0; }
 .quote { flex-shrink: 0; gap: 18px; }
 @media (max-width: 1320px) { .quote-updated { font-size: 12px; } .quote-price { font-size: 19px; } .topbar { padding: 0 16px; } }
-@media (max-width: 1060px) { .quote-block:last-child { display: none; } }
+/* Màn hình vừa (vd 1078px): một hàng không đủ chỗ → giá và trạng thái nguồn xuống hàng riêng, không cắt chữ. */
+@media (min-width: 768px) and (max-width: 1320px) {
+  .topbar { height: auto; flex-wrap: wrap; row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
+  .controls { flex: 1 1 100%; }
+  .quote { flex: 1 1 100%; justify-content: flex-end; align-items: baseline; }
+  .quote-block { display: flex; align-items: baseline; gap: 8px; }
+  .chart-layout, .rt-layout { height: calc(100vh - 170px - var(--tickerbar)); min-height: 560px; }
+}
 
 /* ---------- thanh chạy giá (giữ từ bản trước) ---------- */
 .tickerbar {
@@ -694,3 +701,6 @@ body { font-size: var(--fs-base); line-height: 1.55; letter-spacing: 0; font-fea
 .plan-status.dead { color: #fca5a5; border: 1px solid rgba(248, 113, 113, .45); border-radius: 10px; padding: 8px 10px; }
 .plan-dead { opacity: .4; filter: grayscale(1); }
 .plan-dead b { text-decoration: line-through; }
+
+/* nút không dùng được */
+.btn:disabled { opacity: .45; cursor: not-allowed; }
