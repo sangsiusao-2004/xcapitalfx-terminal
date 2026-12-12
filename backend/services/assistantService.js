@@ -191,7 +191,6 @@ const ANSWERS = {
     '• Tin kinh tế sắp ra và tin vừa công bố (CPI, NFP, Fed...).',
     '• Tin tức mới nhất và thiên hướng của chúng.',
     '• Tính khối lượng lệnh (lot) theo vốn và dừng lỗ.',
-    '• Tỉ lệ thắng thật của bot theo từng khung.',
     'Bạn có thể bấm các câu hỏi mẫu phía trên hoặc gõ câu hỏi.',
   ].join('\n'),
 
@@ -325,6 +324,7 @@ const ANSWERS = {
   winrate: () => [
     'Bot phân tích bằng hội tụ nhiều chỉ báo trên 3 khung cùng lúc (EMA20/50/200, RSI, MACD, ADX, ATR, tổng hợp TradingView, vùng thanh khoản).',
     'Mỗi tín hiệu có "Trade Quality" từ 0–100: càng nhiều chỉ báo và khung đồng thuận thì điểm càng cao; khung lớn đi ngược thì bot đứng ngoài.',
+    'Web chưa có lịch sử hiệu quả được kiểm chứng nên mình không đưa ra con số thắng/thua.',
     'Không có hệ thống nào thắng mọi lệnh: luôn đặt SL, rủi ro 0.5–1% vốn mỗi lệnh, chốt một phần ở TP1 và dời SL về giá vào.',
   ].join('\n'),
 
@@ -383,7 +383,7 @@ const TRADING_WORDS = /vang|gold|xau|bac|silver|dau|oil|btc|bitcoin|crypto|forex
 function fallbackAnswer(ctx, question = '') {
   if (!TRADING_WORDS.test(normalize(question))) {
     return ['Mình là trợ lý chuyên về phân tích giao dịch (vàng, bạc, dầu, crypto), nên chưa trả lời được câu này.',
-      'Bạn có thể hỏi: giá và xu hướng hiện tại, kịch bản mua/bán, lịch tin kinh tế, tin tức mới, cách tính lot, tỉ lệ thắng của bot, nên chọn khung nào.',
+      'Bạn có thể hỏi: giá và xu hướng hiện tại, kịch bản mua/bán, lịch tin kinh tế, tin tức mới, cách tính lot, nên chọn khung nào.',
       `Câu hỏi khác về dịch vụ, bạn liên hệ người hỗ trợ qua ${SUPPORT} nhé.`].join('\n');
   }
   const lines = ['Câu này mình chưa có mẫu trả lời chính xác, nên gửi bạn ảnh chụp thị trường hiện tại để tham khảo:'];
@@ -392,7 +392,7 @@ function fallbackAnswer(ctx, question = '') {
   const s = signalSummary(ctx.signal); if (s) lines.push(s);
   const ev = nextHighImpact(ctx.calendar, 24)[0]; if (ev) lines.push(`Tin mạnh kế tiếp: ${ev.title} lúc ${timeVN(ev.date)} giờ VN.`);
   const t = newsTally(ctx.news); if (t) lines.push(`Tin tức gần đây ${t.lean} (${t.pos} tích cực / ${t.neg} tiêu cực).`);
-  lines.push('', 'Bạn có thể hỏi theo các chủ đề: giá, xu hướng, kịch bản mua/bán, lịch tin, tin tức, tính lot, tỉ lệ thắng, chọn khung.',
+  lines.push('', 'Bạn có thể hỏi theo các chủ đề: giá, xu hướng, kịch bản mua/bán, lịch tin, tin tức, tính lot, chọn khung.',
     `Để được giải đáp riêng câu hỏi này, bạn liên hệ người hỗ trợ qua ${SUPPORT} nhé.`);
   return lines.join('\n');
 }
