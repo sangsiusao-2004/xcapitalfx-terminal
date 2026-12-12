@@ -12,13 +12,20 @@ checkAuth();
 // ---------- hằng số ----------
 const SYMBOLS = {
   XAUUSD: { name: 'Vàng', short: 'XAU', digits: 2, analyzable: true, tv: { tv: 'TVC:GOLD', oanda: 'OANDA:XAUUSD', auto: 'OANDA:XAUUSD' }, feed: 'TradingView OANDA' },
-  XAGUSD: { name: 'Bạc', short: 'XAG', digits: 3, analyzable: false, tv: { tv: 'TVC:SILVER', oanda: 'OANDA:XAGUSD', auto: 'OANDA:XAGUSD' }, feed: 'TradingView TVC' },
-  USOIL: { name: 'Dầu WTI', short: 'USOIL', digits: 2, analyzable: false, tv: { tv: 'TVC:USOIL', oanda: 'OANDA:WTICOUSD', auto: 'TVC:USOIL' }, feed: 'TradingView FX' },
+  XAGUSD: { name: 'Bạc', short: 'XAG', digits: 3, analyzable: false, tv: { tv: 'TVC:SILVER', oanda: 'OANDA:XAGUSD', auto: 'TVC:SILVER' }, feed: 'TradingView TVC' },
+  USOIL: { name: 'Dầu WTI', short: 'USOIL', digits: 2, analyzable: false, tv: { tv: 'TVC:USOIL', oanda: 'OANDA:WTICOUSD', auto: 'FX:USOIL' }, feed: 'TradingView FX' },
   BTCUSDT: { name: 'Bitcoin', short: 'BTC', digits: 2, analyzable: true, tv: { tv: 'BINANCE:BTCUSDT', oanda: 'BINANCE:BTCUSDT', auto: 'BINANCE:BTCUSDT' }, feed: 'Binance' },
 };
 const TF_LABEL = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': '1H', '4h': '4H', '1d': '1D' };
 const TV_INTERVAL = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
-const SOURCE_FEED = { tv: 'TradingView Live Feed', auto: 'Auto Feed', oanda: 'OANDA Feed' };
+const SOURCE_FEED = { auto: 'Khớp nguồn giá', oanda: 'OANDA', tv: 'TVC' };
+// Mã của nguồn giá chuẩn (trùng backend/services/marketService.js). Biểu đồ khác mã này chỉ để tham chiếu.
+const QUOTE_SYMBOL = { XAUUSD: 'OANDA:XAUUSD', XAGUSD: 'TVC:SILVER', USOIL: 'FX:USOIL', BTCUSDT: 'BINANCE:BTCUSDT' };
+const STATUS_TEXT = { live: 'trực tiếp', delayed: 'dữ liệu trễ', closed: 'thị trường nghỉ' };
+const chartFeedText = () => {
+  const chart = SYMBOLS[prefs.symbol].tv[prefs.source];
+  return chart === QUOTE_SYMBOL[prefs.symbol] ? `Biểu đồ ${chart} · cùng nguồn giá` : `Biểu đồ ${chart} · khác nguồn giá (${QUOTE_SYMBOL[prefs.symbol]}), chỉ tham chiếu`;
+};
 const VIEWS = ['chart', 'signals', 'structure', 'calendar', 'news', 'assistant', 'realtime'];
 const VIEW_PATH = {
   chart: '/home/chartrealtime',
@@ -75,10 +82,13 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 // ---------- tiện ích ----------
 function loadPrefs() {
-  const defaults = { symbol: 'XAUUSD', tf: '1h', source: 'tv', mode: 'native', balance: 1000, risk: 1, ladder: false };
+  const defaults = { symbol: 'XAUUSD', tf: '1h', source: 'auto', mode: 'native', balance: 1000, risk: 1, ladder: false };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
     const merged = { ...defaults, ...saved };
+    // Mặc định cũ 'tv' làm biểu đồ (TVC) lệch với giá (OANDA): chuyển một lần sang nguồn khớp.
+    if (!saved.v && saved.source === 'tv') merged.source = 'auto';
+    merged.v = 2;
     if (!SYMBOLS[merged.symbol]) merged.symbol = defaults.symbol;
     if (!TF_LABEL[merged.tf]) merged.tf = defaults.tf;
     if (!SOURCE_FEED[merged.source]) merged.source = defaults.source;
@@ -170,7 +180,7 @@ function syncControls() {
   $$('[data-bind="mode"]').forEach(s => { s.value = prefs.mode; });
   bindText('symtf', `${prefs.symbol} · ${TF_LABEL[prefs.tf]}`);
   bindText('symbolName', `${prefs.symbol}`);
-  bindText('feed', SOURCE_FEED[prefs.source]);
+  bindText('feed', chartFeedText());
   $$('[data-action="scan"]').forEach(b => {
     if (b.classList.contains('scan-btn')) b.textContent = `Quét phân tích ${prefs.symbol}`;
     else if (b.closest('.page-head')) b.textContent = `Phân tích ${prefs.symbol}`;
@@ -289,8 +299,8 @@ async function refreshPrice() {
       el.classList.remove('up', 'down');
       if (state.prevPrice !== null && state.price !== state.prevPrice) el.classList.add(state.price > state.prevPrice ? 'up' : 'down');
     });
-    bindText('updated', `${SYMBOLS[sym].feed} · ${timeVN()}`);
-    $('#stream-dot')?.classList.remove('off');
+    bindText('updated', `${t.sourceSymbol} · ${STATUS_TEXT[t.status] || t.status} · nhận ${timeVN(t.receivedAt)}`);
+    $('#stream-dot')?.classList.toggle('off', t.status !== 'live');
     renderTickerSide();
     trackHistory(sym, state.price);
     updateResultCard();
@@ -808,7 +818,7 @@ function updateResultCard() {
   if (s.symbol !== prefs.symbol || state.price === null) { live.textContent = 'Đang chờ giá đối chiếu...'; return; }
   const diff = state.price - Number(s.entry);
   const diffText = s.direction === 'WAIT' || !Number.isFinite(diff) ? '' : ` · Chênh so với entry: ${diff >= 0 ? '+' : ''}${diff.toFixed(2)} giá`;
-  live.innerHTML = `Giá đối chiếu hiện tại: <b>${fmtSym(state.price, s.symbol)}</b> · ${timeVN()} · ${esc(SYMBOLS[s.symbol].feed)}${diffText}<br><span class="rc-sub">Giá cập nhật mỗi 2 giây. Các mức Entry/SL/TP giữ cố định; trạng thái TP/SL được theo dõi khi trang đang mở.</span>`;
+  live.innerHTML = `Giá đối chiếu hiện tại: <b>${fmtSym(state.price, s.symbol)}</b> · ${timeVN()} · ${esc(SYMBOLS[s.symbol].feed)}${diffText}<br><span class="rc-sub">Các mức Entry/SL/TP giữ cố định; trạng thái TP/SL được theo dõi khi trang đang mở.</span>`;
 }
 
 // ---------- quét phân tích ----------

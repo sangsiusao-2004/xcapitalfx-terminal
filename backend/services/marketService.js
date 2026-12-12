@@ -170,19 +170,65 @@ async function getKlines(symbol, interval) {
   };
 }
 
+// ---- Hợp đồng dữ liệu giá dùng chung ----
+// Mọi nơi trên web lấy giá qua đây. Mỗi bản ghi ghi rõ nguồn, mã của nguồn, giờ máy chủ nhận, trạng thái
+// (live / delayed / closed) và gốc tính % thay đổi. Bản ghi được giữ 2 giây để các khung cùng thấy một giá.
+const QUOTE_TTL_MS = 2000;
+const quoteCache = new Map();
+
+// Vàng/bạc/dầu nghỉ cuối tuần (xấp xỉ thứ Sáu 22:00 → Chủ nhật 22:00 UTC; chưa tính ngày lễ).
+function isWeekendClosed(now = new Date()) {
+  const day = now.getUTCDay();
+  const hour = now.getUTCHours();
+  return day === 6 || (day === 5 && hour >= 22) || (day === 0 && hour < 22);
+}
+
+function quoteStatus(symbol, updateMode, now = new Date()) {
+  if (TV_SYMBOLS[symbol] && isWeekendClosed(now)) return 'closed';
+  return /delayed|endofday/i.test(String(updateMode || '')) ? 'delayed' : 'live';
+}
+
+function withContract(ticker, symbol, updateMode, now = new Date()) {
+  const tv = TV_SYMBOLS[symbol];
+  return {
+    ...ticker,
+    source: tv ? 'TradingView' : 'Binance',
+    sourceSymbol: tv || `BINANCE:${symbol}`,
+    status: quoteStatus(symbol, updateMode, now),
+    changeBasis: tv ? 'prev_close' : '24h',
+    conversion: null,
+    receivedAt: now.toISOString(),
+  };
+}
+
+async function fetchQuotes(symbols) {
+  const now = Date.now();
+  const need = [...new Set(symbols)].filter(s => !(quoteCache.get(s)?.until > now));
+  const tvSymbols = need.filter(s => TV_SYMBOLS[s]);
+  const binanceSymbols = need.filter(s => !TV_SYMBOLS[s]);
+  const put = (symbol, value) => quoteCache.set(symbol, { until: now + QUOTE_TTL_MS, value });
+
+  if (binanceSymbols.length) {
+    const raw = await binanceRepository.getTickers24h(binanceSymbols);
+    raw.map(formatTicker).forEach(t => put(t.symbol, withContract(t, t.symbol)));
+  }
+  if (tvSymbols.length) {
+    const raw = await tradingViewRepository.getQuotes(tvSymbols.map(symbol => TV_SYMBOLS[symbol]));
+    raw.data.forEach(quote => {
+      const symbol = tvSymbols.find(item => TV_SYMBOLS[item] === quote.s);
+      put(symbol, withContract(formatTradingViewTicker(quote, symbol), symbol, quote.d[7]));
+    });
+  }
+  return symbols.map(s => quoteCache.get(s)?.value).filter(Boolean);
+}
+
 async function getTicker24h(symbol) {
   const cleanSymbol = normalizeSymbol(symbol);
   if (!cleanSymbol) throw new Error('symbol is required');
 
-  if (TV_SYMBOLS[cleanSymbol]) {
-    const raw = await tradingViewRepository.getQuotes([TV_SYMBOLS[cleanSymbol]]);
-    const quote = raw.data?.[0];
-    if (!quote) throw new Error(`No TradingView quote for ${cleanSymbol}`);
-    return formatTradingViewTicker(quote, cleanSymbol);
-  }
-
-  const raw = await binanceRepository.getTicker24h(cleanSymbol);
-  return formatTicker(raw);
+  const [quote] = await fetchQuotes([cleanSymbol]);
+  if (!quote) throw new Error(`No quote for ${cleanSymbol}`);
+  return quote;
 }
 
 async function getTickers24h(symbols) {
@@ -192,26 +238,7 @@ async function getTickers24h(symbols) {
     .filter(Boolean);
 
   if (!cleanSymbols.length) throw new Error('symbols is required');
-
-  const tvSymbols = cleanSymbols.filter(symbol => TV_SYMBOLS[symbol]);
-  const binanceSymbols = cleanSymbols.filter(symbol => !TV_SYMBOLS[symbol]);
-  const results = [];
-
-  if (binanceSymbols.length) {
-    const raw = await binanceRepository.getTickers24h(binanceSymbols);
-    results.push(...raw.map(formatTicker));
-  }
-
-  if (tvSymbols.length) {
-    const raw = await tradingViewRepository.getQuotes(tvSymbols.map(symbol => TV_SYMBOLS[symbol]));
-    raw.data.forEach(quote => {
-      const symbol = tvSymbols.find(item => TV_SYMBOLS[item] === quote.s);
-      results.push(formatTradingViewTicker(quote, symbol));
-    });
-  }
-
-  const bySymbol = new Map(results.map(item => [item.symbol, item]));
-  return cleanSymbols.map(symbol => bySymbol.get(symbol)).filter(Boolean);
+  return fetchQuotes(cleanSymbols);
 }
 
 function clampNumber(value, min, max) {
@@ -314,4 +341,5 @@ module.exports = {
   getTickers24h,
   getTechnicalSummary,
   getMarketStructure,
+  quoteStatus,
 };

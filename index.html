@@ -96,9 +96,9 @@
         </label>
         <label class="control"><span class="k">Nguồn</span>
           <select class="select" data-bind="source">
-            <option value="tv">TradingView Live</option>
-            <option value="auto">Auto</option>
+            <option value="auto">Khớp nguồn giá</option>
             <option value="oanda">OANDA</option>
+            <option value="tv">TVC (tham chiếu)</option>
           </select>
         </label>
         <label class="control"><span class="k">Chart mode</span>
@@ -161,10 +161,10 @@
           <div class="panel chart-panel">
             <div class="chart-head">
               <div>
-                <div class="eyebrow">Biểu đồ realtime · Feed TradingView</div>
+                <div class="eyebrow">Biểu đồ nhúng TradingView</div>
                 <div class="chart-sym" data-bind-text="symtf">XAUUSD · 1H</div>
               </div>
-              <div class="feed"><span class="dot"></span><span data-bind-text="feed">TradingView Live Feed</span></div>
+              <div class="feed"><span class="dot"></span><span data-bind-text="feed">Biểu đồ OANDA:XAUUSD</span></div>
             </div>
             <div class="chart-box"><div id="tv-chart-main"></div><div class="chart-loading" id="tv-loading-main">Đang tải biểu đồ TradingView...</div></div>
           </div>
@@ -535,7 +535,7 @@
     <div class="modal-head"><div class="modal-title">Nguồn &amp; chart mode</div><button class="x-btn" data-action="close-modal" type="button">×</button></div>
     <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
       <label class="field"><span class="k">Nguồn</span>
-        <select class="select" data-bind="source"><option value="tv">TradingView Live</option><option value="auto">Auto</option><option value="oanda">OANDA</option></select>
+        <select class="select" data-bind="source"><option value="auto">Khớp nguồn giá</option><option value="oanda">OANDA</option><option value="tv">TVC (tham chiếu)</option></select>
       </label>
       <label class="field"><span class="k">Chart mode</span>
         <select class="select" data-bind="mode"><option value="native">X Capital Native</option><option value="hybrid">TradingView Hybrid</option></select>

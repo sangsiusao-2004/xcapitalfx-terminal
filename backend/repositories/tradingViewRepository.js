@@ -9,7 +9,7 @@ async function getQuotes(tickers) {
         tickers,
         query: { types: [] },
       },
-      columns: ['name', 'close', 'change', 'open', 'high', 'low', 'volume'],
+      columns: ['name', 'close', 'change', 'open', 'high', 'low', 'volume', 'update_mode'],
     },
   });
 }
