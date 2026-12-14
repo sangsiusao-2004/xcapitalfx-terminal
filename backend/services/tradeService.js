@@ -322,7 +322,7 @@ function heartbeat(key, body, { price, now = Date.now() } = {}) {
   return { stop: u.stopped, active, commands };
 }
 
-function report(key, { orderId, status, ticket, message, lot, price }) {
+function report(key, { orderId, status, ticket, message, lot, price, sl, tp }) {
   const { email, conn } = findByKey(key);
   const order = store.load().orders.find(o => o.id === orderId && o.email === email && o.connectionId === conn.id);
   if (!order) throw bad('Không tìm thấy lệnh.', 404);
@@ -330,7 +330,10 @@ function report(key, { orderId, status, ticket, message, lot, price }) {
   setStatus(order, status, message);
   if (ticket) order.ticket = clean(ticket, 20);
   if (posNum(lot)) order.lot = Number(lot);
-  if (posNum(price)) order.fillPrice = Number(price);
+  // mức giá thật trên sàn (lệch giá web): dùng để vẽ trên biểu đồ
+  if (posNum(price)) order[status.startsWith('closed') ? 'closePrice' : 'brokerEntry'] = Number(price);
+  if (posNum(sl)) order.brokerSl = Number(sl);
+  if (posNum(tp)) order.brokerTp = Number(tp);
   audit(email, `order_${status}`, { orderId });
   store.save();
 }

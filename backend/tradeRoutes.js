@@ -1,4 +1,6 @@
 // Đường dẫn /api/trade/* (người dùng web, cần đăng nhập) và /api/ea/* (EA trong MT5, dùng khoá ghép nối).
+const fs = require('fs');
+const path = require('path');
 const trade = require('./services/tradeService');
 const marketService = require('./services/marketService');
 const { rateLimit, clientIp } = require('./utils/rateLimit');
@@ -59,6 +61,12 @@ async function handleTrade(req, res, url, { requireSession, readBody }) {
   const route = `${req.method} ${url.pathname.slice('/api/trade/'.length)}`;
   const body = req.method === 'POST' ? await readBody(req) : {};
   const withUnlock = out => { setUnlockCookie(req, res, out.token, out.until); return sendSuccess(res, { unlockedUntil: out.until }); };
+
+  if (route === 'GET ea-file') {
+    const file = fs.readFileSync(path.join(__dirname, '..', 'mt5', 'XCapitalBridge.mq5'));
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="XCapitalBridge.mq5"', 'Cache-Control': 'no-store' });
+    return res.end(file);
+  }
 
   switch (route) {
     case 'GET status': return sendSuccess(res, trade.status(email, token));

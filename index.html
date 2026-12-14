@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Inter:wght@400;500;600;700;800&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/terminal.css?v=20">
+<link rel="stylesheet" href="/css/terminal.css?v=21">
 <script src="https://s3.tradingview.com/tv.js"></script>
 </head>
 <body>
@@ -49,6 +49,7 @@
         <button class="nav-btn" data-view="news" type="button"><span class="ico">📡</span><span>Radar tin tức</span></button>
         <button class="nav-btn" data-view="assistant" type="button"><span class="ico">🤖</span><span>Trợ lý phân tích</span></button>
         <button class="nav-btn" data-view="realtime" type="button"><span class="ico">🪟</span><span>Cửa sổ realtime</span></button>
+        <button class="nav-btn" data-view="mt5" type="button"><span class="ico">🔗</span><span>Kết nối MT5</span></button>
       </nav>
     </div>
 
@@ -187,6 +188,7 @@
                   <div class="k">Trade<br>Quality</div>
                   <div class="quality-num" id="sig-quality">--<small>/100</small></div>
                   <div class="quality-grade" id="sig-grade">--</div>
+                  <div id="sig-trade"></div>
                 </div>
               </div>
               <div class="grid-2">
@@ -354,6 +356,32 @@
         </div>
       </section>
 
+      <!-- ===== KẾT NỐI MT5 ===== -->
+      <section class="view" data-view-panel="mt5">
+        <div class="page-head">
+          <div><div class="eyebrow">Đặt lệnh qua MT5 · chỉ tài khoản demo</div><div class="page-title">Kết nối MT5</div></div>
+          <div class="btn-row"><button class="btn" type="button" data-trade="pair">Lấy mã ghép nối</button><a class="btn ghost" id="mt-ea-link" href="/api/trade/ea-file" download>Tải EA</a></div>
+        </div>
+        <div class="hint mt-steps">Cách nối: mở MT5 trên máy tính hoặc VPS, đăng nhập sàn của bạn (web không hỏi mật khẩu sàn) → cài file EA → trong Tools &gt; Options &gt; Expert Advisors, cho phép WebRequest tới địa chỉ web này → lấy mã ghép nối, kéo EA vào biểu đồ vàng và dán mã. Cần mở quyền giao dịch bằng mã 6 số trước khi lấy mã.</div>
+        <div class="hint" id="mt-pair"></div>
+        <div class="mt-grid">
+          <div class="card mt-box" id="mt-security"><div class="hint">Đang tải...</div></div>
+          <div class="mt-accounts" id="mt-accounts"></div>
+        </div>
+        <div class="page-head section-gap">
+          <div><div class="eyebrow">Giá của sàn và lệnh đang mở</div><div class="page-title" style="font-size:17px">Biểu đồ M5 từ MT5</div></div>
+          <select class="select" id="mt-chart-conn" aria-label="Tài khoản hiển thị trên biểu đồ"></select>
+        </div>
+        <div class="card mt-chart-box"><canvas id="mt-chart"></canvas></div>
+        <div class="page-head section-gap"><div><div class="eyebrow">Nhật ký</div><div class="page-title" style="font-size:17px">Lệnh đặt từ web</div></div></div>
+        <div class="card table-wrap">
+          <table class="table">
+            <thead><tr><th>Thời gian</th><th>Lệnh</th><th>Lot</th><th>Vào</th><th>SL</th><th>TP</th><th>Ticket</th><th>Trạng thái</th></tr></thead>
+            <tbody id="mt-orders"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- ===== CỬA SỔ REALTIME ===== -->
       <section class="view" data-view-panel="realtime">
         <div class="rt-layout">
@@ -424,6 +452,7 @@
     <button class="nav-btn" data-view="news" type="button"><span class="ico">📡</span><span>Radar tin tức</span></button>
     <button class="nav-btn" data-view="assistant" type="button"><span class="ico">🤖</span><span>Trợ lý phân tích</span></button>
     <button class="nav-btn" data-view="realtime" type="button"><span class="ico">🪟</span><span>Cửa sổ realtime</span></button>
+        <button class="nav-btn" data-view="mt5" type="button"><span class="ico">🔗</span><span>Kết nối MT5</span></button>
   </nav>
   <div class="btn-row" style="margin-top:14px">
     <button class="btn ghost" data-action="settings-mobile" type="button">Nguồn &amp; chart mode</button>
@@ -539,8 +568,16 @@
   </div>
 </div>
 
+<!-- Xác nhận đặt lệnh MT5 -->
+<div class="modal-backdrop" id="trade-modal" role="dialog" aria-modal="true" aria-labelledby="trade-modal-title">
+  <div class="modal tm">
+    <div class="modal-head"><div class="modal-title" id="trade-modal-title"><span class="dot"></span>Đặt lệnh trên MT5 (demo)</div><button class="btn" data-trade="close" type="button">Đóng</button></div>
+    <div id="trade-modal-body"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/terminal.js?v=27"></script>
+<script type="module" src="/js/terminal.js?v=28"></script>
 </body>
 </html>
