@@ -704,3 +704,12 @@ body { font-size: var(--fs-base); line-height: 1.55; letter-spacing: 0; font-fea
 
 /* nút không dùng được */
 .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* dải xu hướng gọn */
+.trend-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 14px 18px; }
+.trend-cell { font-size: 14px; color: var(--label); }
+.trend-cell b { font-size: 17px; margin-left: 6px; }
+.trend-cell b.up { color: var(--teal); }
+.trend-cell b.down { color: var(--rose); }
+.trend-cell b.flat { color: #facc15; }
+.trend-bar .hint { margin-left: auto; }
