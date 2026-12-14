@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Inter:wght@400;500;600;700;800&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/terminal.css?v=19">
+<link rel="stylesheet" href="/css/terminal.css?v=20">
 <script src="https://s3.tradingview.com/tv.js"></script>
 </head>
 <body>
@@ -196,11 +196,13 @@
               <div class="levels">
                 <div class="level entry"><div class="k">Entry</div><div class="level-val" id="sig-entry">--</div><div class="level-sub" id="sig-order">&nbsp;</div></div>
                 <div class="level sl"><div class="k">Stop loss</div><div class="level-val" id="sig-sl">--</div><div class="level-sub" id="sig-sl-sub">&nbsp;</div></div>
-                <div class="level tp"><div class="k">Take profit</div><div class="level-val" id="sig-tp">--</div><div class="level-sub" id="sig-tp-sub">&nbsp;</div></div>
+                <div class="level tp main"><div class="k">Take profit</div><div class="level-val" id="sig-tp">--</div><div class="level-sub" id="sig-tp-sub">&nbsp;</div></div>
+                <div class="level tp"><div class="k">TP2</div><div class="level-val" id="sig-tp2">--</div></div>
+                <div class="level tp"><div class="k">TP3</div><div class="level-val" id="sig-tp3">--</div></div>
               </div>
               <div class="card regime"><div class="k">Regime</div><div class="regime-text" id="sig-regime">Sẵn sàng phân tích theo giá thị trường</div></div>
             </div>
-            <div>
+            <div class="sig-actions">
               <button class="scan-btn" data-action="scan" type="button">Quét phân tích XAUUSD</button>
               <div class="scan-note" data-bind-text="scanNote"></div>
             </div>
@@ -539,6 +541,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/terminal.js?v=26"></script>
+<script type="module" src="/js/terminal.js?v=27"></script>
 </body>
 </html>

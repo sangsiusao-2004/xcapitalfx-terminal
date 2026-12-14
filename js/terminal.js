@@ -604,7 +604,7 @@ function renderSignalCard() {
     $('#sig-quality').innerHTML = '--<small>/100</small>';
     $('#sig-quality').className = 'quality-num';
     $('#sig-grade').textContent = '--';
-    ['#sig-rr', '#sig-entry', '#sig-sl', '#sig-tp'].forEach(id => { $(id).textContent = '--'; });
+    ['#sig-rr', '#sig-entry', '#sig-sl', '#sig-tp', '#sig-tp2', '#sig-tp3'].forEach(id => { $(id).textContent = '--'; });
     ['#sig-order', '#sig-sl-sub', '#sig-tp-sub'].forEach(id => { $(id).innerHTML = '&nbsp;'; });
     $('#sig-regime').textContent = st
       ? `Cấu trúc thị trường (chưa phải phân tích lệnh): ${st.trend} · Volatility ${st.volatility} · ${st.opportunityLabel}.`
@@ -631,7 +631,9 @@ function renderSignalCard() {
   $('#sig-sl').textContent = fmtSym(s.stopLoss, s.symbol);
   $('#sig-sl-sub').textContent = s.riskPlan ? `-$${s.riskPlan.riskAmount.toFixed(2)}` : ' ';
   $('#sig-tp').textContent = fmtSym(s.takeProfit1, s.symbol);
-  $('#sig-tp-sub').textContent = Number.isFinite(num(s.takeProfit2)) ? `TP2 ${fmtSym(s.takeProfit2, s.symbol)}` : ' ';
+  $('#sig-tp-sub').innerHTML = Number.isFinite(num(s.takeProfit1)) ? 'Chốt lời 1' : '&nbsp;';
+  $('#sig-tp2').textContent = fmtSym(s.takeProfit2, s.symbol);
+  $('#sig-tp3').textContent = fmtSym(s.takeProfit3, s.symbol);
   $('#sig-regime').textContent = s.mtf?.reason || s.structure || s.conclusion || '--';
 }
 

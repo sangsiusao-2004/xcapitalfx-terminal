@@ -188,7 +188,8 @@ a { color: inherit; }
 .metric-val { font-size: 22px; font-weight: 700; color: var(--text); margin-top: 6px; }
 .levels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: center; }
 .level { padding: 10px; border-radius: 16px; background: var(--card-2); border: 1px solid var(--line); }
-.level.entry { grid-column: span 2; }
+/* Entry, Stop loss, Take profit mỗi ô một hàng; TP2 và TP3 chung một hàng, mỗi ô riêng */
+.level.entry, .level.sl, .level.tp.main { grid-column: span 2; }
 .level.sl { border-color: var(--rose-line); }
 .level.tp { border-color: var(--teal-line); }
 .level .k { font-size: 8.5px; }
@@ -731,3 +732,12 @@ body { font-size: var(--fs-base); line-height: 1.55; letter-spacing: 0; font-fea
 .sn-table tr.sn-tp th, .sn-table tr.sn-tp .sn-price { color: var(--teal); }
 .quality-num.q-good, .table td.q-good { color: var(--teal); }
 .quality-num.q-low, .table td.q-low { color: var(--rose); }
+
+/* khung tín hiệu cạnh biểu đồ: các ô gọn hơn; nút quét luôn nằm ở đáy khung khi nội dung dài hơn màn hình */
+.signal-panel .signal-stack { gap: 12px; }
+.signal-panel .level { padding: 8px 10px; }
+.signal-panel .level-val { margin-top: 4px; }
+.signal-panel .level-sub { margin-top: 2px; }
+@media (min-width: 961px) {
+  .signal-panel .sig-actions { position: sticky; bottom: -20px; margin: 12px -20px -20px; padding: 12px 20px 16px; background: #0a0a0a; border-top: 1px solid var(--line-soft); }
+}
