@@ -1,0 +1,360 @@
+// Đặt lệnh qua EA trong MT5 của khách. Web KHÔNG giữ mật khẩu sàn.
+// Nguyên tắc: máy chủ tự giữ mức giá của tín hiệu (không tin số do trình duyệt gửi), đặt lệnh phải mở khoá
+// bằng mã 6 số (15 phút, đúng thiết bị), EA còn giới hạn riêng ngay trên máy khách. Bản này CHỈ tài khoản demo.
+const crypto = require('crypto');
+const totp = require('../utils/totp');
+const store = require('../repositories/tradeStore');
+const { HttpError } = require('../utils/jsonResponse');
+
+const num = (v, d) => (Number.isFinite(Number(v)) && String(v ?? '').trim() !== '' ? Number(v) : d);
+const limits = () => ({
+  minQuality: num(process.env.TRADE_MIN_QUALITY, 70),
+  minRr: num(process.env.TRADE_MIN_RR, 1),
+  maxRiskPercent: num(process.env.TRADE_MAX_RISK_PERCENT, 2),
+  maxOrdersPerDay: num(process.env.TRADE_MAX_ORDERS_PER_DAY, 10),
+  pairDelayHours: num(process.env.TRADE_PAIR_DELAY_HOURS, 24),
+});
+
+const UNLOCK_MS = 15 * 60 * 1000;
+const PAIR_CODE_MS = 10 * 60 * 1000;
+const ONLINE_MS = 30 * 1000;
+const SIGNAL_KEEP_MS = 2 * 86400000;
+const DEAD_STATUS = new Set(['rejected', 'cancelled', 'expired', 'failed']);
+const EA_STATUS = new Set(['placed', 'filled', 'closed_tp', 'closed_sl', 'closed', 'rejected', 'cancelled', 'expired', 'failed']);
+
+const sha = v => crypto.createHash('sha256').update(String(v)).digest('hex');
+const randomId = (bytes = 12) => crypto.randomBytes(bytes).toString('hex');
+const clean = (v, max = 60) => String(v ?? '').replace(/[\r\n;|]/g, ' ').slice(0, max);
+const bad = (msg, status = 400) => new HttpError(status, msg);
+
+// Khoá mã hoá bí mật 6 số: lấy từ SESSION_SECRET (hoặc TRADE_SECRET nếu đặt riêng).
+function cryptKey() {
+  const secret = process.env.TRADE_SECRET || process.env.SESSION_SECRET;
+  if (!secret) throw bad('Máy chủ chưa đặt SESSION_SECRET nên chưa bật được chức năng đặt lệnh.', 503);
+  return crypto.createHash('sha256').update(`trade-totp:${secret}`).digest();
+}
+function encrypt(text) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', cryptKey(), iv);
+  const data = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+  return [iv, c.getAuthTag(), data].map(b => b.toString('base64')).join('.');
+}
+function decrypt(blob) {
+  const [iv, tag, data] = String(blob).split('.').map(s => Buffer.from(s, 'base64'));
+  const d = crypto.createDecipheriv('aes-256-gcm', cryptKey(), iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(data), d.final()]).toString('utf8');
+}
+
+function userOf(email) {
+  const db = store.load();
+  if (!db.users[email]) db.users[email] = { totp: null, unlocks: [], stopped: false, pairing: null, connections: [] };
+  return db.users[email];
+}
+
+function audit(email, action, detail = {}) {
+  const db = store.load();
+  db.audit.push({ at: new Date().toISOString(), email, action, ...detail });
+  if (db.audit.length > 2000) db.audit.splice(0, db.audit.length - 2000);
+}
+
+// ---------------------------------------------------------------- mã 6 số & mở khoá theo thiết bị
+function setupTotp(email) {
+  const u = userOf(email);
+  if (u.totp?.enabled) throw bad('Bạn đã bật mã xác thực rồi.');
+  const secret = totp.newSecret();
+  u.totp = { secret: encrypt(secret), enabled: false, lastStep: 0 };
+  audit(email, 'totp_setup');
+  store.save();
+  return { secret, uri: totp.otpauthUri(secret, email) };
+}
+
+function checkCode(email, code, now) {
+  const u = userOf(email);
+  if (!u.totp) throw bad('Bạn chưa thiết lập mã xác thực.');
+  const step = totp.verify(decrypt(u.totp.secret), code, now, u.totp.lastStep);
+  if (step === null) { audit(email, 'code_wrong'); store.save(); throw bad('Mã xác thực không đúng hoặc đã dùng rồi. Đợi mã mới rồi thử lại.', 401); }
+  u.totp.lastStep = step;
+  return u;
+}
+
+function issueUnlock(u, now) {
+  const token = randomId(24);
+  u.unlocks = [...u.unlocks.filter(x => x.until > now).slice(-4), { hash: sha(token), until: now + UNLOCK_MS }];
+  return { token, until: now + UNLOCK_MS };
+}
+
+function confirmTotp(email, code, now = Date.now()) {
+  const u = checkCode(email, code, now);
+  u.totp.enabled = true;
+  const unlock = issueUnlock(u, now);
+  audit(email, 'totp_enabled');
+  store.save();
+  return unlock;
+}
+
+function unlock(email, code, now = Date.now()) {
+  if (!userOf(email).totp?.enabled) throw bad('Hãy thiết lập mã xác thực trước.');
+  const u = checkCode(email, code, now);
+  const out = issueUnlock(u, now);
+  audit(email, 'unlock');
+  store.save();
+  return out;
+}
+
+function unlockedUntil(email, token, now = Date.now()) {
+  if (!token) return 0;
+  const hit = userOf(email).unlocks.find(x => x.hash === sha(token) && x.until > now);
+  return hit ? hit.until : 0;
+}
+
+function requireUnlocked(email, token, now) {
+  if (!unlockedUntil(email, token, now)) throw bad('Cần nhập mã xác thực 6 số để mở quyền giao dịch (hiệu lực 15 phút trên thiết bị này).', 403);
+}
+
+// ---------------------------------------------------------------- ghép nối EA
+function createPairing(email, token, now = Date.now()) {
+  requireUnlocked(email, token, now);
+  const code = crypto.randomBytes(5).toString('hex').toUpperCase();
+  userOf(email).pairing = { hash: sha(code), until: now + PAIR_CODE_MS };
+  audit(email, 'pair_code');
+  store.save();
+  return { code, until: now + PAIR_CODE_MS };
+}
+
+function pairEa({ code, account, server, broker }, now = Date.now()) {
+  const db = store.load();
+  const hash = sha(String(code || '').trim().toUpperCase());
+  const email = Object.keys(db.users).find(e => db.users[e].pairing?.hash === hash && db.users[e].pairing.until > now);
+  if (!email) throw bad('Mã ghép nối sai hoặc đã hết hạn.', 401);
+  const u = db.users[email];
+  u.pairing = null;
+  const key = randomId(32);
+  // Lần ghép đầu dùng được ngay; ghép thêm hoặc đổi máy phải chờ, để chủ tài khoản kịp phát hiện nếu không phải mình.
+  const activeAt = u.connections.length ? now + limits().pairDelayHours * 3600000 : now;
+  const conn = { id: randomId(6), keyHash: sha(key), createdAt: now, activeAt, revoked: false, lastSeen: 0, info: { account: clean(account, 20), server: clean(server), broker: clean(broker) }, candles: [] };
+  u.connections.push(conn);
+  audit(email, 'ea_paired', { connectionId: conn.id, account: conn.info.account, server: conn.info.server });
+  store.save();
+  return { key, connectionId: conn.id, activeAt, email };
+}
+
+function findByKey(key) {
+  const db = store.load();
+  const hash = sha(key || '');
+  for (const [email, u] of Object.entries(db.users)) {
+    const conn = u.connections.find(c => c.keyHash === hash && !c.revoked);
+    if (conn) return { email, u, conn };
+  }
+  throw bad('Khoá EA không hợp lệ hoặc đã bị thu hồi.', 401);
+}
+
+function revokeConnection(email, id) {
+  const conn = userOf(email).connections.find(c => c.id === id && !c.revoked);
+  if (!conn) throw bad('Không tìm thấy kết nối.', 404);
+  conn.revoked = true;
+  for (const o of store.load().orders) if (o.connectionId === id && o.status === 'queued') setStatus(o, 'cancelled', 'Kết nối đã bị thu hồi');
+  audit(email, 'ea_revoked', { connectionId: id });
+  store.save();
+}
+
+// ---------------------------------------------------------------- tín hiệu & lệnh
+function setStatus(order, status, message = '') {
+  order.status = status;
+  order.message = clean(message, 200);
+  order.updatedAt = new Date().toISOString();
+}
+
+// Máy chủ ghi lại tín hiệu vừa phân tích; lệnh chỉ được lập từ bản ghi này.
+function recordSignal(email, signal, now = Date.now()) {
+  if (!['BUY', 'SELL'].includes(signal.direction) || !String(signal.symbol).startsWith('XAU')) return null;
+  const tps = [signal.takeProfit1, signal.takeProfit2, signal.takeProfit3].map(Number);
+  if (![signal.entry, signal.stopLoss, ...tps].every(v => Number.isFinite(Number(v)) && Number(v) > 0)) return null;
+  const db = store.load();
+  for (const [id, s] of Object.entries(db.signals)) if (now - s.createdAt > SIGNAL_KEEP_MS) delete db.signals[id];
+  const id = randomId(8);
+  db.signals[id] = {
+    email, symbol: 'XAUUSD', timeframe: clean(signal.timeframe, 4), direction: signal.direction,
+    pending: /LIMIT/.test(signal.orderType || ''), entry: Number(signal.entry), stopLoss: Number(signal.stopLoss), tps,
+    validUntil: Number(signal.validUntil) || now + 30 * 60000, quality: Number(signal.confidence) || 0,
+    newsRisk: Array.isArray(signal.quality) && signal.quality.some(p => p.label === 'Rủi ro tin tức'), createdAt: now,
+  };
+  store.save();
+  return id;
+}
+
+function resolveTp(sig, tpChoice, customTp) {
+  if (['1', '2', '3'].includes(String(tpChoice))) return sig.tps[Number(tpChoice) - 1];
+  if (tpChoice !== 'custom') throw bad('Hãy chọn TP1, TP2, TP3 hoặc nhập TP của bạn.');
+  const tp = Number(customTp);
+  if (!Number.isFinite(tp) || tp <= 0) throw bad('TP tự nhập phải là một mức giá hợp lệ.');
+  return Math.round(tp * 100) / 100;
+}
+
+// Kiểm tra mọi điều kiện và tính lot; dùng chung cho xem trước và đặt thật.
+function evaluate(email, input, { price, marketStatus, now }) {
+  const cfg = limits();
+  const db = store.load();
+  const u = userOf(email);
+  const sig = db.signals[input.signalId];
+  if (!sig || sig.email !== email) throw bad('Không tìm thấy tín hiệu. Hãy phân tích lại.', 404);
+  if (u.stopped) throw bad('Bạn đang bật DỪNG KHẨN CẤP. Mở lại ở trang kết nối MT5 trước khi đặt lệnh.');
+  if (now >= sig.validUntil) throw bad('Tín hiệu đã hết hạn. Hãy phân tích lại.');
+  if (sig.quality < cfg.minQuality) throw bad(`Trade Quality ${sig.quality}/100 thấp hơn mức cho phép đặt lệnh (${cfg.minQuality}).`);
+  if (sig.newsRisk) throw bad('Sắp có tin mạnh: không cho đặt lệnh từ web lúc này.');
+  if (marketStatus === 'closed') throw bad('Thị trường đang nghỉ.');
+  const buy = sig.direction === 'BUY';
+  if (Number.isFinite(price) && (buy ? price <= sig.stopLoss : price >= sig.stopLoss)) throw bad('Giá đã chạm mức dừng lỗ: tín hiệu không còn hiệu lực.');
+
+  const tp = resolveTp(sig, input.tpChoice, input.customTp);
+  if (buy ? tp <= sig.entry : tp >= sig.entry) throw bad(`Lệnh ${buy ? 'MUA' : 'BÁN'}: TP phải ${buy ? 'cao' : 'thấp'} hơn giá vào ${sig.entry}.`);
+  // lệnh vào ngay: TP còn phải nằm đúng phía so với giá hiện tại
+  if (!sig.pending && Number.isFinite(price) && (buy ? tp <= price : tp >= price)) throw bad('Giá đã đi qua mức TP này. Hãy chọn TP xa hơn hoặc phân tích lại.');
+  const distance = Math.abs(sig.entry - sig.stopLoss);
+  const rr = Math.round(100 * Math.abs(tp - sig.entry) / distance) / 100;
+  if (rr < cfg.minRr) throw bad(`TP quá gần: R:R 1:${rr}, tối thiểu 1:${cfg.minRr}.`);
+  if (rr > 20) throw bad('TP quá xa (R:R trên 1:20). Hãy kiểm tra lại mức giá.');
+
+  const conn = u.connections.find(c => c.id === input.connectionId && !c.revoked);
+  if (!conn) throw bad('Hãy chọn một kết nối MT5.');
+  if (now < conn.activeAt) throw bad(`Kết nối mới đang trong thời gian chờ bảo vệ, dùng được từ ${new Date(conn.activeAt).toISOString()}.`);
+  if (now - conn.lastSeen > ONLINE_MS) throw bad('MT5 chưa kết nối (EA không phản hồi). Mở MT5 và kiểm tra EA.');
+  const info = conn.info;
+  if (info.demo !== true) throw bad('Bản này chỉ cho đặt lệnh trên tài khoản DEMO.');
+  if (info.autoTrading !== true) throw bad('MT5 đang tắt AutoTrading nên EA không đặt được lệnh.');
+
+  const risk = Number(input.riskPercent);
+  if (!Number.isFinite(risk) || risk < 0.1 || risk > cfg.maxRiskPercent) throw bad(`Rủi ro mỗi lệnh phải từ 0.1% đến ${cfg.maxRiskPercent}%.`);
+  const { equity, valuePerPrice, minLot, lotStep, maxLot } = info;
+  if (![equity, valuePerPrice, minLot, lotStep].every(v => Number.isFinite(v) && v > 0)) throw bad('EA chưa gửi đủ thông số tài khoản. Đợi vài giây rồi thử lại.');
+  const lossPerLot = distance * valuePerPrice;
+  let lot = Math.floor((equity * risk / 100) / lossPerLot / lotStep + 1e-9) * lotStep;
+  lot = Math.min(Math.round(lot * 100) / 100, maxLot || Infinity);
+  if (lot < minLot) {
+    const atMin = Math.round(lossPerLot * minLot * 100) / 100;
+    throw bad(`Vốn và mức rủi ro này nhỏ hơn lot tối thiểu ${minLot}. Ở lot ${minLot}, chạm SL sẽ mất khoảng ${atMin} ${info.currency || ''} (${Math.round(1000 * atMin / equity) / 10}% vốn).`);
+  }
+
+  if (db.orders.some(o => o.email === email && o.signalId === input.signalId && o.connectionId === conn.id && !DEAD_STATUS.has(o.status))) {
+    throw bad('Tín hiệu này đã được đặt lệnh trên kết nối này rồi.', 409);
+  }
+  const today = new Date(now).toISOString().slice(0, 10);
+  if (db.orders.filter(o => o.email === email && o.createdAt.startsWith(today) && !DEAD_STATUS.has(o.status)).length >= cfg.maxOrdersPerDay) {
+    throw bad(`Đã đủ ${cfg.maxOrdersPerDay} lệnh hôm nay.`);
+  }
+  return {
+    sig, conn, tp, rr, lot, risk,
+    lossAtSl: Math.round(lossPerLot * lot * 100) / 100,
+    gainAtTp: Math.round(Math.abs(tp - sig.entry) * valuePerPrice * lot * 100) / 100,
+    currency: info.currency || '',
+  };
+}
+
+const previewOut = e => ({ direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server });
+
+function preview(email, input, ctx) { return previewOut(evaluate(email, input, { now: Date.now(), ...ctx })); }
+
+const CONSENT_VERSION = 'v1';
+
+function createOrder(email, token, input, ctx) {
+  const now = ctx.now || Date.now();
+  requireUnlocked(email, token, now);
+  if (input.accept !== true) throw bad('Bạn cần đánh dấu đồng ý trước khi đặt lệnh.');
+  const e = evaluate(email, input, { ...ctx, now });
+  const order = {
+    id: randomId(8), email, signalId: input.signalId, connectionId: e.conn.id,
+    symbol: e.sig.symbol, timeframe: e.sig.timeframe, direction: e.sig.direction, pending: e.sig.pending,
+    entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tpChoice: String(input.tpChoice),
+    riskPercent: e.risk, lot: e.lot, lossAtSl: e.lossAtSl, currency: e.currency, validUntil: e.sig.validUntil,
+    status: 'queued', message: '', ticket: '', createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
+  };
+  const db = store.load();
+  db.orders.push(order);
+  if (db.orders.length > 5000) db.orders.splice(0, db.orders.length - 5000);
+  audit(email, 'order_created', { orderId: order.id, consent: CONSENT_VERSION, lossAtSl: order.lossAtSl, lot: order.lot });
+  store.save();
+  return order;
+}
+
+function stopAll(email) {
+  const u = userOf(email);
+  u.stopped = true;
+  u.unlocks = [];
+  for (const o of store.load().orders) if (o.email === email && o.status === 'queued') setStatus(o, 'cancelled', 'Dừng khẩn cấp');
+  audit(email, 'stop_all');
+  store.save();
+}
+
+function resume(email, token, now = Date.now()) {
+  requireUnlocked(email, token, now);
+  userOf(email).stopped = false;
+  audit(email, 'resume');
+  store.save();
+}
+
+// ---------------------------------------------------------------- phần dành cho EA
+const posNum = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+
+function heartbeat(key, body, { price, now = Date.now() } = {}) {
+  const { email, u, conn } = findByKey(key);
+  conn.lastSeen = now;
+  conn.info = {
+    account: clean(body.account, 20), server: clean(body.server), broker: clean(body.broker), name: clean(body.name),
+    currency: clean(body.currency, 8), symbol: clean(body.symbol, 20), demo: body.demo === true, autoTrading: body.autoTrading === true,
+    balance: Number(body.balance) || 0, equity: Number(body.equity) || 0, bid: posNum(body.bid), ask: posNum(body.ask),
+    valuePerPrice: posNum(body.valuePerPrice), minLot: posNum(body.minLot), lotStep: posNum(body.lotStep), maxLot: posNum(body.maxLot),
+  };
+  if (Array.isArray(body.candles) && body.candles.length) {
+    conn.candles = body.candles.slice(-150).map(c => c.slice(0, 5).map(Number)).filter(c => c.length === 5 && c.every(Number.isFinite));
+  }
+  const commands = [];
+  const active = now >= conn.activeAt && !u.stopped;
+  for (const o of store.load().orders) {
+    if (o.email !== email || o.connectionId !== conn.id) continue;
+    if (o.status === 'queued' && now >= o.validUntil) setStatus(o, 'expired', 'Hết hạn trước khi EA nhận');
+    else if (o.status === 'queued' && active && Number.isFinite(price)) {
+      setStatus(o, 'sent');
+      commands.push({ ...o, webPrice: price });
+      audit(email, 'order_sent', { orderId: o.id });
+    }
+  }
+  store.save();
+  return { stop: u.stopped, active, commands };
+}
+
+function report(key, { orderId, status, ticket, message, lot, price }) {
+  const { email, conn } = findByKey(key);
+  const order = store.load().orders.find(o => o.id === orderId && o.email === email && o.connectionId === conn.id);
+  if (!order) throw bad('Không tìm thấy lệnh.', 404);
+  if (!EA_STATUS.has(status)) throw bad('Trạng thái không hợp lệ.');
+  setStatus(order, status, message);
+  if (ticket) order.ticket = clean(ticket, 20);
+  if (posNum(lot)) order.lot = Number(lot);
+  if (posNum(price)) order.fillPrice = Number(price);
+  audit(email, `order_${status}`, { orderId });
+  store.save();
+}
+
+// ---------------------------------------------------------------- cho giao diện
+function status(email, token, now = Date.now()) {
+  const u = userOf(email);
+  return {
+    totpEnabled: Boolean(u.totp?.enabled),
+    unlockedUntil: unlockedUntil(email, token, now),
+    stopped: u.stopped,
+    limits: limits(),
+    connections: u.connections.filter(c => !c.revoked).map(c => ({ id: c.id, ...c.info, online: now - c.lastSeen <= ONLINE_MS, lastSeen: c.lastSeen, activeAt: c.activeAt })),
+    orders: store.load().orders.filter(o => o.email === email).slice(-50).reverse().map(({ email: _, ...o }) => o),
+  };
+}
+
+function candles(email, connectionId) {
+  const conn = userOf(email).connections.find(c => c.id === connectionId && !c.revoked);
+  if (!conn) throw bad('Không tìm thấy kết nối.', 404);
+  return { candles: conn.candles, symbol: conn.info.symbol || '', bid: conn.info.bid };
+}
+
+module.exports = {
+  setupTotp, confirmTotp, unlock, unlockedUntil, createPairing, pairEa, revokeConnection,
+  recordSignal, preview, createOrder, stopAll, resume, heartbeat, report, status, candles, limits,
+};
