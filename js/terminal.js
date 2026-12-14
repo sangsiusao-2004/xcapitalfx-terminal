@@ -451,10 +451,13 @@ const gradeOf = s => {
   const c = Number(s.confidence) || 0;
   return c >= 80 ? 'A' : c >= 70 ? 'B' : c >= 55 ? 'C' : 'D';
 };
+// Màu điểm chất lượng: từ 50 trở lên xanh (như chữ Buy), dưới 50 đỏ; chưa có điểm thì giữ màu thường.
+const qualityClass = q => (Number.isFinite(q) ? (q >= 50 ? 'q-good' : 'q-low') : '');
+
 function qualityHtml(s) {
   if (s.engine === 'pro') return `<div class="k">Điểm hội tụ</div><div class="quality-num">${Math.abs(Number(s.score) || 0)}<small>/100</small></div><div class="quality-grade">${esc(s.bias || '')}</div>`;
   const q = s.direction === 'WAIT' || s.confidence === null || s.confidence === undefined ? '--' : Number(s.confidence);
-  return `<div class="k">Trade<br>Quality</div><div class="quality-num">${q}<small>/100</small></div><div class="quality-grade">Grade ${gradeOf(s)}</div>`;
+  return `<div class="k">Trade<br>Quality</div><div class="quality-num ${qualityClass(q)}">${q}<small>/100</small></div><div class="quality-grade">Grade ${gradeOf(s)}</div>`;
 }
 
 const STATUS = {
@@ -599,6 +602,7 @@ function renderSignalCard() {
     action.textContent = 'Chưa phân tích';
     action.className = 'sig-action';
     $('#sig-quality').innerHTML = '--<small>/100</small>';
+    $('#sig-quality').className = 'quality-num';
     $('#sig-grade').textContent = '--';
     ['#sig-rr', '#sig-entry', '#sig-sl', '#sig-tp'].forEach(id => { $(id).textContent = '--'; });
     ['#sig-order', '#sig-sl-sub', '#sig-tp-sub'].forEach(id => { $(id).innerHTML = '&nbsp;'; });
@@ -617,6 +621,7 @@ function renderSignalCard() {
   action.textContent = dir === 'WAIT' ? 'WAIT' : (s.orderType || dir);
   action.className = `sig-action ${dir === 'BUY' ? 'buy' : dir === 'SELL' ? 'sell' : ''} ${String(action.textContent).length > 8 ? 'small' : ''}`;
   $('#sig-quality').innerHTML = `${s.direction === 'WAIT' || s.confidence === null || s.confidence === undefined ? '--' : Number(s.confidence)}<small>/100</small>`;
+  $('#sig-quality').className = `quality-num ${qualityClass(s.direction === 'WAIT' || s.confidence === null || s.confidence === undefined ? NaN : Number(s.confidence))}`;
   $('#sig-grade').textContent = `Grade ${gradeOf(s)}`;
   const rr = rrOf(s);
   $('#sig-rr').textContent = rr ? `1:${rr.toFixed(2)}` : '--';
@@ -651,10 +656,10 @@ function renderHistory() {
       <td>${esc(s.symbol)} · ${esc(TF_LABEL[s.timeframe] || s.timeframe)} <span class="tag ${dir}">${esc(s.direction === 'WAIT' ? 'WAIT' : (s.orderType || s.direction))}</span>${s.ladder ? ` <span class="tag live">Chuỗi ${ladderFilled(s)}/${LADDER_LEGS}</span>` : ''}</td>
       <td>${s.direction === 'WAIT' ? '--' : fmtSym(s.entry, s.symbol)}</td>
       <td>${fmtSym(s.stopLoss, s.symbol)}</td>
-      <td>${fmtSym(s.takeProfit1, s.symbol)}</td>
+      <td class="tp">${fmtSym(s.takeProfit1, s.symbol)}</td>
       <td>${rr ? `1:${rr.toFixed(2)}` : '--'}</td>
       <td>${s.riskPlan ? `$${Number(s.riskPlan.riskAmount).toFixed(2)}` : '--'}</td>
-      <td>${Number(s.confidence) || 0}</td>
+      <td class="${qualityClass(s.direction === 'WAIT' ? NaN : Number(s.confidence))}">${Number(s.confidence) || 0}</td>
       <td>${gradeOf(s)}</td>
       <td><span class="tag ${statusCls}">${statusText}</span></td>
     </tr>`;
@@ -728,8 +733,8 @@ function openResultCard(id, { type = false } = {}) {
     <div class="rc-box"><div class="k">Stop loss</div><div class="rc-val down">${price(s.stopLoss)}</div></div>
     <div class="rc-box">
       <div class="k">Take profit</div>
-      <div class="rc-val">${price(s.takeProfit1)}</div>
-      <div class="rc-split"><div><div class="k">TP2 · mở rộng</div><div class="rc-val small">${price(s.takeProfit2)}</div></div><div><div class="k">TP3 · mở rộng</div><div class="rc-val small">${price(s.takeProfit3)}</div></div></div>
+      <div class="rc-val tp">${price(s.takeProfit1)}</div>
+      <div class="rc-split"><div><div class="k">TP2 · mở rộng</div><div class="rc-val small tp">${price(s.takeProfit2)}</div></div><div><div class="k">TP3 · mở rộng</div><div class="rc-val small tp">${price(s.takeProfit3)}</div></div></div>
     </div>
     <div class="rc-box">
       <div class="k">R:R</div>
@@ -769,7 +774,7 @@ function openResultCard(id, { type = false } = {}) {
 
 // "Lý do thiết lập" dạng bảng gọn.
 function setupNoteHtml(n, price) {
-  const rows = n.levels.map(l => `<tr><th>${esc(l.label)}</th><td class="sn-price">${l.price === undefined ? `${esc(price(l.from))} – ${esc(price(l.to))}` : esc(price(l.price))}</td><td>${esc(l.basis)}</td></tr>`).join('');
+  const rows = n.levels.map(l => `<tr class="${/^TP/.test(l.label) ? 'sn-tp' : ''}"><th>${esc(l.label)}</th><td class="sn-price">${l.price === undefined ? `${esc(price(l.from))} – ${esc(price(l.to))}` : esc(price(l.price))}</td><td>${esc(l.basis)}</td></tr>`).join('');
   return `<div class="sn">
     <div class="sn-head">${esc(n.header)}</div>
     <div>${esc(n.signals)}</div>
@@ -1139,7 +1144,7 @@ function proSetupHtml(d) {
   if (d.scenarios) {
     return `<div class="pro-setup">
       <div class="pro-setup-head"><b>CHƯA NGHIÊNG RÕ — 2 KỊCH BẢN PHÁ VỠ</b></div>
-      ${d.scenarios.map(x => `<div class="pro-scen ${x.direction === 'BUY' ? 'buy' : 'sell'}"><b>${x.direction === 'BUY' ? 'MUA' : 'BÁN'}</b> khi ${esc(x.trigger)} → vào ${esc(proPx(x.entry))}, SL ${esc(proPx(x.stopLoss))}, TP ${esc(proPx(x.takeProfit[0]))} / ${esc(proPx(x.takeProfit[1]))}</div>`).join('')}
+      ${d.scenarios.map(x => `<div class="pro-scen ${x.direction === 'BUY' ? 'buy' : 'sell'}"><b>${x.direction === 'BUY' ? 'MUA' : 'BÁN'}</b> khi ${esc(x.trigger)} → vào ${esc(proPx(x.entry))}, SL ${esc(proPx(x.stopLoss))}, TP <b class="tp">${esc(proPx(x.takeProfit[0]))} / ${esc(proPx(x.takeProfit[1]))}</b></div>`).join('')}
     </div>`;
   }
   return '';

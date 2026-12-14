@@ -725,3 +725,9 @@ body { font-size: var(--fs-base); line-height: 1.55; letter-spacing: 0; font-fea
 .sn-warn { color: #fcd34d; }
 .sn-quality { color: var(--label); }
 @media (max-width: 767px) { .sn-table .sn-price { white-space: normal; } .sn-table th, .sn-table td { padding: 6px 4px; } }
+
+/* mức chốt lời màu xanh; điểm chất lượng xanh (≥50) / đỏ (<50) */
+.rc-val.tp, .level.tp .level-val, .level.tp .level-sub, .table td.tp, b.tp,
+.sn-table tr.sn-tp th, .sn-table tr.sn-tp .sn-price { color: var(--teal); }
+.quality-num.q-good, .table td.q-good { color: var(--teal); }
+.quality-num.q-low, .table td.q-low { color: var(--rose); }
