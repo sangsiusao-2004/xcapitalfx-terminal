@@ -610,7 +610,7 @@ function renderSignalCard() {
 
   const dir = s.direction;
   const [statusText] = STATUS[s.status] || ['--'];
-  const st2 = dir === 'WAIT' ? { dead: false } : planState({ direction: dir, validUntil: s.validUntil, stopLoss: s.stopLoss, takeProfit1: s.takeProfit1 }, ['pending'].includes(s.status) ? currentPrice(s.symbol) : NaN);
+  const st2 = dir === 'WAIT' ? { dead: false } : planState({ direction: dir, validUntil: s.validUntil, stopLoss: s.stopLoss, takeProfit1: s.takeProfit1, priceAtPlan: s.priceAtPlan }, ['pending'].includes(s.status) ? currentPrice(s.symbol) : NaN);
   const dead = st2.dead || ['expired', 'sl', 'tp3'].includes(s.status);
   $('.levels')?.classList.toggle('plan-dead', dead);
   $('#sig-badge').textContent = `${dead && s.status === 'pending' ? 'Hết hiệu lực' : statusText} · ${relTime(s.createdAt)}`;
@@ -741,7 +741,7 @@ function openResultCard(id, { type = false } = {}) {
     <div class="rc-box">
       <div class="rc-reason-head"><span class="k">Lý do thiết lập</span><span class="rc-sub">${esc(s.source || SYMBOLS[s.symbol]?.feed || '')}</span></div>
       <div class="rc-reason" id="rc-reason"></div>
-      <div class="rc-sub">Tín hiệu chỉ mang tính tham khảo, không phải khuyến nghị đầu tư. Giá đối chiếu lấy từ nguồn dữ liệu (cập nhật mỗi 2 giây), có thể khác giá, spread và phí trên sàn của bạn; trạng thái khớp/TP/SL chỉ là mô phỏng khi trang đang mở, không phải lệnh thật. Lot tính theo hợp đồng chuẩn, hãy kiểm tra lại với sàn trước khi đặt lệnh.</div>
+      <div class="rc-sub">Tín hiệu chỉ mang tính tham khảo, không phải khuyến nghị đầu tư. Giá đối chiếu lấy từ nguồn dữ liệu, có thể khác giá, spread và phí trên sàn của bạn; trạng thái khớp/TP/SL chỉ là mô phỏng khi trang đang mở, không phải lệnh thật. Lot tính theo hợp đồng chuẩn, hãy kiểm tra lại với sàn trước khi đặt lệnh.</div>
     </div>
     <button class="btn rc-again" data-action="scan" type="button">Phân tích lại ${esc(s.symbol)}</button>`;
   box.classList.remove('hidden');
@@ -1092,7 +1092,10 @@ function planState(plan, price, now = Date.now()) {
   const p = num(price); const sl = num(stopLoss); const tp = num(takeProfit1);
   const buy = direction === 'BUY';
   if (Number.isFinite(p) && Number.isFinite(sl) && (buy ? p <= sl : p >= sl)) return { dead: true, label: 'KHÔNG CÒN HIỆU LỰC — giá đã chạm mức dừng lỗ.' };
-  if (Number.isFinite(p) && Number.isFinite(tp) && (buy ? p >= tp : p <= tp)) return { dead: true, label: 'KHÔNG CÒN HIỆU LỰC — giá đã đi tới chốt lời 1, không vào đuổi.' };
+  // Lệnh chờ hồi có thể đặt TP1 ngay dưới giá hiện tại; luật TP1 chỉ áp dụng khi lúc LẬP kế hoạch giá chưa tới TP1.
+  const p0 = num(plan.priceAtPlan);
+  const notYet = Number.isFinite(p0) && (buy ? p0 < tp : p0 > tp);
+  if (notYet && Number.isFinite(p) && (buy ? p >= tp : p <= tp)) return { dead: true, label: 'KHÔNG CÒN HIỆU LỰC — giá đã đi tới chốt lời 1, không vào đuổi.' };
   if (!Number.isFinite(until)) return { dead: false, label: 'Kế hoạch không ghi hạn dùng.' };
   return { dead: false, label: '' };
 }
@@ -1165,7 +1168,7 @@ function renderPro() {
       </div>
     </div>
     <div class="hint">${esc(d.summary)}</div>
-    ${d.setup ? planBlock(proSetupHtml(d), planState({ direction: d.setup.direction, validUntil: d.setup.validUntil, stopLoss: d.setup.stopLoss, takeProfit1: d.setup.takeProfit?.[0] }, currentPrice(d.symbol)), d.updatedAt) : proSetupHtml(d)}
+    ${d.setup ? planBlock(proSetupHtml(d), planState({ direction: d.setup.direction, validUntil: d.setup.validUntil, stopLoss: d.setup.stopLoss, takeProfit1: d.setup.takeProfit?.[0], priceAtPlan: d.price }, currentPrice(d.symbol)), d.updatedAt) : proSetupHtml(d)}
     ${d.warnings.length ? `<div class="hint agent-safety">${d.warnings.map(w => esc(w)).join('<br>')}</div>` : ''}
     <div class="pro-groups">${groups}</div>
     <div class="pro-levels">${lv.map(x => `<div>${esc(x)}</div>`).join('')}</div>

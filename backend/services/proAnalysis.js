@@ -16,6 +16,8 @@ const SYMBOLS = {
   BTCUSDT: { gold: false, sources: [{ base: 'https://api.binance.com/api/v3/klines', symbol: 'BTCUSDT', name: 'Binance BTCUSDT' }, { base: 'https://data-api.binance.vision/api/v3/klines', symbol: 'BTCUSDT', name: 'Binance BTCUSDT' }], digits: 2 },
 };
 const CACHE_MS = 30e3;
+const MIN_BARS = 210;     // tối thiểu để EMA200 và các chỉ báo có nghĩa
+const TARGET_BARS = 300;  // ít hơn mức này thì tải thêm nến cũ
 const cache = new Map();
 
 const r2 = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
@@ -23,18 +25,40 @@ const fmt = v => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFracti
 const goldOpen = t => { const d = new Date(t), day = d.getUTCDay(), h = d.getUTCHours(); return !(day === 6 || (day === 5 && h >= 21) || (day === 0 && h < 22)); };
 
 // ---------------------------------------------------------------- dữ liệu
-async function fetchKlines(cfg, interval, limit, nowMs) {
+// Sau khi bỏ nến lúc vàng nghỉ, số nến còn lại có thể quá ít (vd M5 sáng thứ Hai chỉ còn vài chục).
+// Khi đó lùi tiếp về quá khứ từng trang cho tới khi đủ `minBars` (tối đa MAX_OLDER_PAGES trang).
+const PAGE_LIMIT = 1500;
+const OLDER_PAGE_LIMIT = 1000; // Binance spot chỉ cho tối đa 1000 nến/lần
+const MAX_OLDER_PAGES = 6;
+
+async function fetchRows(src, interval, limit, endTime) {
+  const end = endTime ? `&endTime=${endTime}` : '';
+  const res = await fetch(`${src.base}?symbol=${src.symbol}&interval=${interval}&limit=${limit}${end}`, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('dữ liệu nến không hợp lệ');
+  return rows;
+}
+
+async function fetchKlines(cfg, interval, limit, nowMs, minBars = 0) {
+  const usable = rows => rows.map(r => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5], tb: +r[9] }))
+    .filter(b => b.t + BAR_MS[interval] <= nowMs)
+    .filter(b => !cfg.gold || interval === '1w' || (interval === '1d' ? ![0, 6].includes(new Date(b.t).getUTCDay()) : goldOpen(b.t)));
   let lastErr;
   for (const src of cfg.sources) {
     try {
-      const res = await fetch(`${src.base}?symbol=${src.symbol}&interval=${interval}&limit=${limit}`, { signal: AbortSignal.timeout(10000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const rows = await res.json();
-      if (!Array.isArray(rows) || rows.length < 30) throw new Error('thiếu nến');
-      const bars = rows.map(r => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5], tb: +r[9] }));
-      const live = bars[bars.length - 1].c;
-      const closed = bars.filter(b => b.t + BAR_MS[interval] <= nowMs)
-        .filter(b => !cfg.gold || interval === '1w' || (interval === '1d' ? ![0, 6].includes(new Date(b.t).getUTCDay()) : goldOpen(b.t)));
+      let rows = await fetchRows(src, interval, Math.min(limit, PAGE_LIMIT));
+      if (rows.length < 30) throw new Error('thiếu nến');
+      const live = +rows[rows.length - 1][4];
+      let closed = usable(rows);
+      for (let page = 0; page < MAX_OLDER_PAGES && closed.length < minBars; page++) {
+        // trang cũ lỗi thì dùng phần đã có; nơi gọi sẽ tự báo nếu vẫn thiếu
+        const older = await fetchRows(src, interval, OLDER_PAGE_LIMIT, rows[0][0] - 1).catch(() => []);
+        const fresh = older.filter(r => r[0] < rows[0][0]);
+        if (!fresh.length) break;
+        rows = [...fresh, ...rows];
+        closed = usable(rows);
+      }
       return { bars: closed, live, source: src.name };
     } catch (err) { lastErr = err; }
   }
@@ -228,11 +252,12 @@ function biasLabel(score) {
 // ---------------------------------------------------------------- API chính
 // Tải nến (khung chính, khung lớn, ngày), giá OANDA và lịch kinh tế; nhớ tạm 30 giây.
 const dataCache = new Map();
+const shortage = (tf, have) => new Error(`Chưa đủ dữ liệu nến ${TF_LABEL[tf]} để phân tích (có ${have}/${MIN_BARS} nến).`);
 async function loadData(sym, cfg, tf, nowMs) {
   const key = `${sym}:${tf}`; const hit = dataCache.get(key);
   if (hit && nowMs - hit.at < CACHE_MS) return hit.value;
   const [main, big, day, quote, cal] = await Promise.all([
-    fetchKlines(cfg, tf, 500, nowMs), fetchKlines(cfg, HTF[tf], 400, nowMs).catch(() => null), fetchKlines(cfg, '1d', 10, nowMs).catch(() => null),
+    fetchKlines(cfg, tf, 500, nowMs, TARGET_BARS), fetchKlines(cfg, HTF[tf], 400, nowMs, MIN_BARS).catch(() => null), fetchKlines(cfg, '1d', 10, nowMs).catch(() => null),
     cfg.gold ? marketService.getTicker24h('XAUUSD').catch(() => null) : null,
     cfg.gold ? feedService.getCalendar().catch(() => null) : null,
   ]);
@@ -251,7 +276,7 @@ async function planFor({ symbol = 'XAUUSD', timeframe = '1h', direction, nowMs =
   const basis = cfg.gold && Number.isFinite(oanda) ? oanda - main.live : 0;
   const price = cfg.gold && Number.isFinite(oanda) ? oanda : main.live;
   const bars = shift(main.bars, basis);
-  if (bars.length < 210) return null;
+  if (bars.length < MIN_BARS) throw shortage(tf, bars.length);
   const daily = day ? shift(day.bars, basis) : [];
   const a = analyzeBars(bars, { tf, htfBars: big ? shift(big.bars, basis) : null, daily: daily[daily.length - 1], price });
   const setup = buildSetup(direction, a, price, tf);
@@ -277,7 +302,7 @@ async function analyze({ symbol = 'XAUUSD', timeframe = '1h', nowMs = Date.now()
   const basis = cfg.gold && Number.isFinite(oanda) ? oanda - main.live : 0;
   const price = cfg.gold && Number.isFinite(oanda) ? oanda : main.live;
   const bars = shift(main.bars, basis);
-  if (bars.length < 210) throw new Error('Chưa đủ dữ liệu nến để phân tích.');
+  if (bars.length < MIN_BARS) throw shortage(tf, bars.length);
   const daily = day ? shift(day.bars, basis) : [];
   const a = analyzeBars(bars, { tf, htfBars: big ? shift(big.bars, basis) : null, daily: daily[daily.length - 1], price });
 

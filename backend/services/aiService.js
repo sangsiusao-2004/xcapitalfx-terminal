@@ -547,6 +547,29 @@ Không dùng markdown phức tạp. Trả lời tối đa 3-4 câu.`,
   }
 }
 
+// Chỉ báo có hướng nhưng không dựng được mốc giá từ nến: đứng ngoài, không Entry/SL/TP, không trừ lượt.
+function noPlanResult({ context, analysis, labels, selectedTimeframe, reason }) {
+  const tf = TF_LABEL[context.timeframe] || context.timeframe;
+  const why = reason || `Chưa đủ dữ liệu nến ${tf}.`;
+  const note = `${why} Chỉ báo đang nghiêng ${viDir(analysis.direction)} nhưng web không đưa mức giá ước lượng. Lượt này không bị trừ.`;
+  return {
+    ...analysis,
+    symbol: context.symbol,
+    timeframe: selectedTimeframe,
+    source: `${context.source} · đa khung ${labels.higher}/${labels.setup}/${labels.entry}`,
+    direction: 'WAIT',
+    orderType: 'WAIT',
+    confidence: null,
+    quality: null,
+    entry: null, entryZone: null, stopLoss: null, takeProfit1: null, takeProfit2: null, takeProfit3: null,
+    validUntil: null,
+    entryReason: note,
+    mtf: { ...analysis.mtf, reason: note },
+    dataMissing: true,
+    conclusion: `${context.symbol} ${tf}: ĐỨNG NGOÀI. ${note}\nChỉ báo ${tf}: ${indicatorLine(analysis)}.`,
+  };
+}
+
 async function analyzeSignal({ symbol, timeframe, riskSettings }) {
   const selectedTimeframe = normalizeTimeframe(timeframe);
   const [higherTf, setupTf, entryTf] = MTF_SETS[selectedTimeframe] || MTF_SETS['5m'];
@@ -566,23 +589,26 @@ async function analyzeSignal({ symbol, timeframe, riskSettings }) {
     analysis = { ...analysis, confidence: null };
   } else {
     // Hướng lệnh do các dây chỉ báo đa khung quyết định; mức giá + điểm chất lượng lấy từ số đo THẬT của biểu đồ.
-    const plan = await proAnalysis.planFor({ symbol, timeframe: entryTf, direction: analysis.direction }).catch(() => null);
+    let planError = null;
+    const plan = await proAnalysis.planFor({ symbol, timeframe: entryTf, direction: analysis.direction })
+      .catch(err => { planError = err.message; return null; });
+    // Không có mốc giá thật thì KHÔNG đưa lệnh bằng khoảng cách ước lượng.
+    if (!plan) return noPlanResult({ context, analysis, labels, selectedTimeframe, reason: planError });
     const quality = scoreQuality({
       direction: analysis.direction, mtf: analysis.mtf, labels, indicatorScore: analysis.score, indicators: analysis.indicators,
       zone: analysis.zone, setup: plan?.setup, divergence: plan?.analysis?.divergence, adx: analysis.indicators.adx ?? plan?.analysis?.adx, news: plan?.news,
     });
-    if (plan) {
-      const st = plan.setup;
-      analysis = {
-        ...analysis,
-        orderType: st.entryType === 'pullback' ? `${analysis.direction} LIMIT` : analysis.direction,
-        entry: st.entry, entryZone: st.entryZone, stopLoss: st.stopLoss,
-        takeProfit1: st.takeProfit[0], takeProfit2: st.takeProfit[1], takeProfit3: st.takeProfit3,
-        validUntil: st.validUntil,
-        indicators: { ...analysis.indicators, atr: st.atr },
-        liquidity: `Đỉnh cấu trúc gần nhất ${plan.liquidity.swingHigh ?? '--'} (thanh khoản phe mua phía trên), đáy cấu trúc gần nhất ${plan.liquidity.swingLow ?? '--'} (thanh khoản phe bán phía dưới).`,
-      };
-    }
+    const st = plan.setup;
+    analysis = {
+      ...analysis,
+      orderType: st.entryType === 'pullback' ? `${analysis.direction} LIMIT` : analysis.direction,
+      entry: st.entry, entryZone: st.entryZone, stopLoss: st.stopLoss,
+      takeProfit1: st.takeProfit[0], takeProfit2: st.takeProfit[1], takeProfit3: st.takeProfit3,
+      validUntil: st.validUntil,
+      priceAtPlan: plan.price,
+      indicators: { ...analysis.indicators, atr: st.atr },
+      liquidity: `Đỉnh cấu trúc gần nhất ${plan.liquidity.swingHigh ?? '--'} (thanh khoản phe mua phía trên), đáy cấu trúc gần nhất ${plan.liquidity.swingLow ?? '--'} (thanh khoản phe bán phía dưới).`,
+    };
     analysis = { ...analysis, confidence: quality.score, quality: quality.parts };
     conclusion = realConclusion(context, analysis, plan, quality, labels);
   }

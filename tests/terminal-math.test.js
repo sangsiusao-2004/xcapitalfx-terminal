@@ -213,11 +213,15 @@ test('giá trống hiển thị "--", không phải "0.00"', () => {
 
 test('kế hoạch hết hạn, chạm SL hoặc đã tới TP1 thì không còn dùng được', () => {
   const now = 1000000;
-  const sell = { direction: 'SELL', validUntil: now + 1000, stopLoss: 3758, takeProfit1: 3684 };
+  const sell = { direction: 'SELL', validUntil: now + 1000, stopLoss: 3758, takeProfit1: 3684, priceAtPlan: 3721 };
   assert.strictEqual(api.planState(sell, 3721, now).dead, false);
   assert.strictEqual(api.planState({ ...sell, validUntil: now - 1 }, 3721, now).dead, true);
   assert.strictEqual(api.planState(sell, 3759, now).dead, true);
   assert.strictEqual(api.planState(sell, 3683, now).dead, true);
+  // lệnh chờ hồi lập khi giá đã ở trên TP1: không được coi là hết hiệu lực ngay
+  const pullback = { direction: 'BUY', validUntil: now + 1000, stopLoss: 3712.72, takeProfit1: 3727.16, priceAtPlan: 3727.2 };
+  assert.strictEqual(api.planState(pullback, 3727.2, now).dead, false);
+  assert.strictEqual(api.planState({ ...pullback, priceAtPlan: undefined }, 3730, now).dead, false);
   const buy = { direction: 'BUY', validUntil: new Date(now + 1000).toISOString(), stopLoss: 3700, takeProfit1: 3750 };
   assert.strictEqual(api.planState(buy, 3699, now).dead, true);
   assert.strictEqual(api.planState(buy, null, now).dead, false);

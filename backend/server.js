@@ -395,7 +395,10 @@ async function routeApi(req, res, url) {
     const body = await readRequestBody(req);
     await signalQuotaService.assertCanAnalyze(email);
     const signal = await signalEngine.analyzeSignal({ ...body, userEmail: email });
-    const usage = await signalQuotaService.recordUsage(email);
+    // thiếu dữ liệu nến nên không ra được lệnh: không tính lượt của khách
+    const usage = signal.dataMissing
+      ? await signalQuotaService.getUsageStatus(email)
+      : await signalQuotaService.recordUsage(email);
     const data = { ...signal, usage };
     sendJson(res, 200, { ok: true, data });
     return;
