@@ -1105,14 +1105,6 @@ function planBlock(levelsHtml, st, createdAt) {
   return `<div class="plan-status${st.dead ? ' dead' : ''}">${st.label ? `<b>${esc(st.label)}</b> ` : ''}Lập ${esc(relTime(createdAt))} (${esc(dateTimeVN(createdAt))})</div><div class="${st.dead ? 'plan-dead' : ''}">${levelsHtml}</div>`;
 }
 
-// Nhịp tăng đọc đáy → đỉnh, nhịp giảm đọc đỉnh → đáy; các mức là mức HỒI của nhịp đó.
-function fibText(f) {
-  const up = f.direction === 'up';
-  const from = up ? f.low : f.high;
-  const to = up ? f.high : f.low;
-  return `Fibonacci nhịp ${up ? 'tăng' : 'giảm'} ${proPx(from)} → ${proPx(to)} · hồi 38.2% ${proPx(f.f382)} · 50% ${proPx(f.f500)} · 61.8% ${proPx(f.f618)}`;
-}
-
 function proSetupHtml(d) {
   const s = d.setup;
   if (s) {
@@ -1137,29 +1129,18 @@ function proSetupHtml(d) {
   return '';
 }
 
+// Chỉ hiện kết luận, điểm hội tụ và kế hoạch; chi tiết từng chỉ báo vẫn được tính ở máy chủ nhưng không bày ra màn hình.
 function renderPro() {
   const box = $('#pro-card');
   const d = state.pro?.data;
   if (!box || !d) return;
+  const cls = d.score >= 20 ? 'buy' : d.score <= -20 ? 'sell' : 'wait';
   const pct = Math.round((d.score + 100) / 2);
-  const cls = d.score >= 20 ? 'up' : d.score <= -20 ? 'down' : 'flat';
-  const groups = Object.values(d.groups).filter(g => g.items.length).map(g => `<div class="pro-group">
-      <div class="k">${esc(g.title)}</div>
-      ${g === d.groups.volume && d.volumeNote ? `<div class="hint">${esc(d.volumeNote)}</div>` : ''}
-      ${g.items.map(it => `<div class="pro-item"><span class="pro-name">${esc(it.name)}</span><span class="pro-val">${esc(it.value)}</span><span class="pro-sig ${it.vote > 0 ? 'up' : it.vote < 0 ? 'down' : 'flat'}">${esc(it.signal)}</span><small>${esc(it.note)}</small></div>`).join('')}
-    </div>`).join('');
-  const k = d.keyLevels || {};
-  const lv = [
-    k.pivots && `Pivot ngày: S2 ${proPx(k.pivots.S2)} · S1 ${proPx(k.pivots.S1)} · P ${proPx(k.pivots.P)} · R1 ${proPx(k.pivots.R1)} · R2 ${proPx(k.pivots.R2)}`,
-    k.volumeProfile && `Volume Profile: POC ${proPx(k.volumeProfile.poc)} · vùng giá trị ${proPx(k.volumeProfile.val)} – ${proPx(k.volumeProfile.vah)}`,
-    k.fibonacci && fibText(k.fibonacci),
-    `VWAP ${proPx(k.vwap)} · EMA21 ${proPx(k.ema21)} · EMA50 ${proPx(k.ema50)}`,
-  ].filter(Boolean);
   box.innerHTML = `
     <div class="agent-head">
       <div>
         <div class="k">${esc(d.symbol)} · ${esc(d.label)} · giá ${esc(proPx(d.price))}</div>
-        <div class="agent-decision ${cls === 'up' ? 'buy' : cls === 'down' ? 'sell' : 'wait'}">${esc(d.bias)}</div>
+        <div class="agent-decision ${cls}">${esc(d.bias)}</div>
       </div>
       <div class="agent-conf">
         <div class="k">Điểm hội tụ chỉ báo</div>
@@ -1167,12 +1148,7 @@ function renderPro() {
         <div class="pro-gauge"><i style="left:${pct}%"></i></div>
       </div>
     </div>
-    <div class="hint">${esc(d.summary)}</div>
-    ${d.setup ? planBlock(proSetupHtml(d), planState({ direction: d.setup.direction, validUntil: d.setup.validUntil, stopLoss: d.setup.stopLoss, takeProfit1: d.setup.takeProfit?.[0], priceAtPlan: d.price }, currentPrice(d.symbol)), d.updatedAt) : proSetupHtml(d)}
-    ${d.warnings.length ? `<div class="hint agent-safety">${d.warnings.map(w => esc(w)).join('<br>')}</div>` : ''}
-    <div class="pro-groups">${groups}</div>
-    <div class="pro-levels">${lv.map(x => `<div>${esc(x)}</div>`).join('')}</div>
-    <div class="source-note">Cập nhật ${esc(dateTimeVN(d.updatedAt))} · ${esc(d.source)} · ${esc(d.disclaimer)}</div>`;
+    ${d.setup ? planBlock(proSetupHtml(d), planState({ direction: d.setup.direction, validUntil: d.setup.validUntil, stopLoss: d.setup.stopLoss, takeProfit1: d.setup.takeProfit?.[0], priceAtPlan: d.price }, currentPrice(d.symbol)), d.updatedAt) : proSetupHtml(d)}`;
 }
 
 // ---------- xu hướng gọn (Hội đồng AI vẫn chạy ngầm ở máy chủ, không vẽ lên trang khách) ----------
