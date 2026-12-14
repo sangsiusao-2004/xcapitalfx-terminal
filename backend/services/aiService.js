@@ -3,7 +3,7 @@ const anthropicRepository = require('../repositories/anthropicRepository');
 const marketService = require('./marketService');
 const tradingViewRepository = require('../repositories/tradingViewRepository');
 const proAnalysis = require('./proAnalysis');
-const { scoreQuality, qualityLines } = require('./signalQuality');
+const { scoreQuality } = require('./signalQuality');
 
 const TV_SYMBOLS = {
   XAUUSD: 'OANDA:XAUUSD',
@@ -470,25 +470,65 @@ ${analysis.structure} ${analysis.liquidity}
 ${analysis.entryReason} ${riskLine} Lệnh sai khi giá chạm SL; chỉ vào khi giá retest vùng vào có phản ứng rõ.`;
 }
 
-// Kết luận cho lệnh có hướng: mọi mức giá kèm nguồn gốc thật, điểm chất lượng kèm lý do từng mục.
-function realConclusion(context, a, plan, quality, labels) {
+// Phần "Lý do thiết lập" của lệnh có hướng: ngắn gọn, mỗi mức giá ghi đúng căn cứ của nó.
+const BAR_MINUTES = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240, '1d': 1440 };
+function durationText(minutes) {
+  if (minutes >= 1440) return `${Math.round(minutes / 1440)} ngày`;
+  if (minutes >= 60) return `${Math.round(minutes / 6) / 10} giờ`;
+  return `${minutes} phút`;
+}
+// Tên mốc nội bộ kiểu "4R" đổi sang chữ dễ hiểu.
+const targetText = name => String(name).replace(/^(\d+(?:\.\d+)?)R\b/, '$1 lần rủi ro');
+const upperFirst = t => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+
+function buildSetupNote({ context, a, plan, quality, labels }) {
+  const st = plan.setup;
   const tf = TF_LABEL[context.timeframe] || context.timeframe;
-  const dirText = a.direction === 'BUY' ? 'MUA' : 'BÁN';
-  const lines = [`${context.symbol} ${tf}: ${a.orderType} — thiên hướng ${dirText}. ${a.mtf?.reason || ''}`,
-    `Chỉ báo ${tf}: ${indicatorLine(a)}.`,
-    `${a.structure} ${a.liquidity}`];
-  if (plan) {
-    const st = plan.setup;
-    const fmtT = v => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    lines.push(`Vùng vào ${fmtT(st.entryZone.from)} – ${fmtT(st.entryZone.to)}: ${st.entryType === 'pullback' ? `hội tụ ${st.confluence.join(' + ')}, chờ giá hồi về rồi khớp` : 'không có vùng hồi gần, vào quanh giá hiện tại'}.`);
-    lines.push(`SL ${fmtT(st.stopLoss)} — ${st.stopSource}, cách vào ${st.riskUsd} giá (${st.stopAtr} ATR, ATR ${tf} = ${st.atr}).`);
-    lines.push(`TP1 ${fmtT(st.takeProfit[0])} (${st.targetSources[0]}, R:R 1:${st.rr[0]}) · TP2 ${fmtT(st.takeProfit[1])} (${st.targetSources[1]}, 1:${st.rr[1]}) · TP3 ${fmtT(st.takeProfit3)} (${st.targetSources[2]}, 1:${st.rr[2]}).`);
-    lines.push(`Lệnh chờ hiệu lực ${st.validBars} nến ${tf}. ${st.invalidation} Chạm TP1 thì dời SL về giá vào.`);
-    if (!st.good) lines.push(`⚠ R:R tới TP1 chỉ 1:${st.rr[0]} (dưới 1:1.2): lãi không đáng so với rủi ro — chờ giá về sâu hơn trong vùng vào hoặc bỏ qua lệnh này.`);
-  }
-  lines.push(`Trade Quality ${quality.score}/100:`);
-  qualityLines(quality).forEach(l => lines.push(`• ${l}`));
-  return lines.join('\n');
+  const buy = a.direction === 'BUY';
+  const i = a.indicators || {};
+  const header = a.mtf?.aligned
+    ? `${labels.higher}, ${labels.setup}, ${labels.entry} cùng ${viDir(a.direction)}`
+    : `${labels.higher} ${viDir(a.mtf?.bias)} · ${labels.setup} ${viDir(a.mtf?.setup)} · ${labels.entry} ${viDir(a.mtf?.entry)}`;
+  const signals = [];
+  if (Number.isFinite(i.ema20) && Number.isFinite(i.ema50)) signals.push(`EMA20 ${i.ema20 > i.ema50 ? 'trên' : 'dưới'} EMA50`);
+  if (Number.isFinite(i.rsi)) signals.push(`RSI ${Math.round(i.rsi)}`);
+  if (Number.isFinite(i.macd) && Number.isFinite(i.macdSignal)) signals.push(`MACD ${i.macd > i.macdSignal ? 'tăng' : 'giảm'}`);
+  if (Number.isFinite(i.adx)) signals.push(`ADX ${Math.round(i.adx)}${i.adx > 25 ? ' (xu hướng mạnh)' : i.adx < 20 ? ' (xu hướng yếu)' : ''}`);
+
+  const levels = [
+    { label: 'Vào', from: st.entryZone.from, to: st.entryZone.to, basis: st.entryType === 'pullback' ? `Chờ giá hồi về ${st.confluence.join(' + ')}` : 'Quanh giá hiện tại' },
+    { label: 'SL', price: st.stopLoss, basis: `${upperFirst(st.stopSource)} · ATR ${st.atr}` },
+    ...[st.takeProfit[0], st.takeProfit[1], st.takeProfit3].map((price, n) => ({
+      label: `TP${n + 1}`, price, basis: `${upperFirst(targetText(st.targetSources[n]))} · R:R 1:${st.rr[n]}`,
+    })),
+  ];
+
+  const valid = durationText(st.validBars * (BAR_MINUTES[context.timeframe] || 60));
+  const cancel = `nến ${tf} đóng ${buy ? 'dưới' : 'trên'} ${priceText(st.stopLoss)}, hoặc quá ${valid}${st.entryType === 'pullback' ? ' chưa khớp' : ''}. Chạm TP1 thì dời SL về giá vào.`;
+
+  const warnings = [];
+  if (!st.good) warnings.push(`TP1 lãi chỉ bằng ${st.rr[0]} lần rủi ro, cân nhắc bỏ qua.`);
+  // mục trừ điểm (tin mạnh, phân kỳ ngược, xu hướng yếu) luôn được nêu rõ
+  quality.parts.filter(p => !p.max).forEach(p => warnings.push(`${p.label}: ${p.reason}.`));
+
+  const SHORT = { 'Đồng thuận đa khung': 'Đa khung', 'Sức mạnh tín hiệu chỉ báo': 'Chỉ báo', 'Chất lượng điểm vào': 'Điểm vào', 'Động lượng phù hợp': 'Động lượng' };
+  const parts = quality.parts.map(p => (p.max ? `${SHORT[p.label] || p.label} ${p.points}/${p.max}` : `${p.label} ${p.points}`));
+
+  return { header, signals: signals.join(' · '), levels, cancel, warnings, quality: { score: quality.score, parts: parts.join(' · ') } };
+}
+
+const priceText = v => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function noteText(context, a, note) {
+  const tf = TF_LABEL[context.timeframe] || context.timeframe;
+  return [
+    `${context.symbol} ${tf}: ${a.orderType} — ${note.header}.`,
+    `Tín hiệu: ${note.signals}.`,
+    ...note.levels.map(l => `${l.label} ${l.price === undefined ? `${priceText(l.from)} – ${priceText(l.to)}` : priceText(l.price)} — ${l.basis}`),
+    `Huỷ lệnh: ${note.cancel}`,
+    ...note.warnings.map(w => `⚠ ${w}`),
+    `Trade Quality ${note.quality.score}/100: ${note.quality.parts}.`,
+  ].join('\n');
 }
 
 async function buildAiConclusion(context, analysis) {
@@ -584,6 +624,7 @@ async function analyzeSignal({ symbol, timeframe, riskSettings }) {
   const labels = { higher: TF_LABEL[higherTf], setup: TF_LABEL[setupTf], entry: TF_LABEL[entryTf] };
   let analysis = applyMultiTimeframeFilter(analysisByTimeframe, labels);
   let conclusion;
+  let setupNote = null;
   if (analysis.direction === 'WAIT') {
     conclusion = await buildAiConclusion(context, analysis);
     analysis = { ...analysis, confidence: null };
@@ -610,7 +651,8 @@ async function analyzeSignal({ symbol, timeframe, riskSettings }) {
       liquidity: `Đỉnh cấu trúc gần nhất ${plan.liquidity.swingHigh ?? '--'} (thanh khoản phe mua phía trên), đáy cấu trúc gần nhất ${plan.liquidity.swingLow ?? '--'} (thanh khoản phe bán phía dưới).`,
     };
     analysis = { ...analysis, confidence: quality.score, quality: quality.parts };
-    conclusion = realConclusion(context, analysis, plan, quality, labels);
+    setupNote = buildSetupNote({ context, a: analysis, plan, quality, labels });
+    conclusion = noteText(context, analysis, setupNote);
   }
 
   return {
@@ -618,6 +660,7 @@ async function analyzeSignal({ symbol, timeframe, riskSettings }) {
     timeframe: selectedTimeframe,
     source: `${context.source} · đa khung ${labels.higher}/${labels.setup}/${labels.entry}`,
     conclusion,
+    setupNote,
     ...analysis,
   };
 }

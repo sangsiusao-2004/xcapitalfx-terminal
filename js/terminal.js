@@ -741,7 +741,7 @@ function openResultCard(id, { type = false } = {}) {
     <div class="rc-box">
       <div class="rc-reason-head"><span class="k">Lý do thiết lập</span><span class="rc-sub">${esc(s.source || SYMBOLS[s.symbol]?.feed || '')}</span></div>
       <div class="rc-reason" id="rc-reason"></div>
-      <div class="rc-sub">Tín hiệu chỉ mang tính tham khảo, không phải khuyến nghị đầu tư. Giá đối chiếu lấy từ nguồn dữ liệu, có thể khác giá, spread và phí trên sàn của bạn; trạng thái khớp/TP/SL chỉ là mô phỏng khi trang đang mở, không phải lệnh thật. Lot tính theo hợp đồng chuẩn, hãy kiểm tra lại với sàn trước khi đặt lệnh.</div>
+      <div class="rc-sub">Tham khảo, không phải khuyến nghị đầu tư. Giá, phí và lot trên sàn của bạn có thể khác.</div>
     </div>
     <button class="btn rc-again" data-action="scan" type="button">Phân tích lại ${esc(s.symbol)}</button>`;
   box.classList.remove('hidden');
@@ -749,7 +749,10 @@ function openResultCard(id, { type = false } = {}) {
   $('#btn-result').textContent = 'Làm mới';
 
   const target = $('#rc-reason');
-  if (type && reason) {
+  if (s.setupNote) {
+    target.classList.add('sn-wrap');
+    target.innerHTML = setupNoteHtml(s.setupNote, price);
+  } else if (type && reason) {
     let i = 0;
     target.classList.add('typing-caret');
     state.card.typer = setInterval(() => {
@@ -762,6 +765,19 @@ function openResultCard(id, { type = false } = {}) {
   }
   updateResultCard();
   updateScanButtons();
+}
+
+// "Lý do thiết lập" dạng bảng gọn.
+function setupNoteHtml(n, price) {
+  const rows = n.levels.map(l => `<tr><th>${esc(l.label)}</th><td class="sn-price">${l.price === undefined ? `${esc(price(l.from))} – ${esc(price(l.to))}` : esc(price(l.price))}</td><td>${esc(l.basis)}</td></tr>`).join('');
+  return `<div class="sn">
+    <div class="sn-head">${esc(n.header)}</div>
+    <div>${esc(n.signals)}</div>
+    <table class="sn-table"><tbody>${rows}</tbody></table>
+    <div><b>Huỷ lệnh:</b> ${esc(n.cancel)}</div>
+    ${n.warnings.map(w => `<div class="sn-warn">⚠ ${esc(w)}</div>`).join('')}
+    <div class="sn-quality"><b>Trade Quality ${esc(n.quality.score)}/100:</b> ${esc(n.quality.parts)}</div>
+  </div>`;
 }
 
 function ladderRr(s) {

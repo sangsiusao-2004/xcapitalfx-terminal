@@ -199,8 +199,11 @@ function buildSetup(dir, a, price, tf) {
   const ref = behind.length ? (buy ? Math.max(...behind) : Math.min(...behind)) : null;
   let sl = ref !== null ? ref - s * 0.3 * at : entry - s * 1.5 * at;
   let R = Math.abs(entry - sl);
-  if (R < at) { sl = entry - s * at; R = at; }
-  if (R > 3 * at) { sl = entry - s * 2 * at; R = 2 * at; }
+  // ghi lại dừng lỗ thực sự được đặt theo gì, để lời giải thích khớp với mức giá
+  const swingName = buy ? 'đáy' : 'đỉnh';
+  let stopBasis = ref !== null ? 'structure' : 'no-swing';
+  if (R < at) { sl = entry - s * at; R = at; stopBasis = 'min'; }
+  if (R > 3 * at) { sl = entry - s * 2 * at; R = 2 * at; stopBasis = 'max'; }
   // mục tiêu: vùng cản THẬT kế tiếp (pivot ngày, đỉnh/đáy, VAH/VAL, dải Bollinger, đỉnh/đáy nhịp Fibo), đặt trước mốc 0.1 ATR
   const tgt = [
     lv.piv && { price: buy ? lv.piv.R1 : lv.piv.S1, name: buy ? 'Pivot R1' : 'Pivot S1' },
@@ -219,7 +222,10 @@ function buildSetup(dir, a, price, tf) {
   const t3 = tgt.find(t => (buy ? t.price >= tp2 + 0.5 * R : t.price <= tp2 - 0.5 * R));
   const tp3 = t3 ? t3.price : (buy ? Math.max(entry + 4 * R, tp2 + R) : Math.min(entry - 4 * R, tp2 - R));
   const rr = Math.abs(tp1 - entry) / R;
-  const stopRef = ref !== null ? (buy ? 'dưới đáy cấu trúc gần nhất' : 'trên đỉnh cấu trúc gần nhất') : 'theo ATR (không có đỉnh/đáy phù hợp)';
+  const stopRef = stopBasis === 'structure' ? `${buy ? 'dưới' : 'trên'} ${swingName} cấu trúc gần nhất`
+    : stopBasis === 'min' ? (ref !== null ? `cách vào 1 ATR (${swingName} gần nhất quá sát)` : 'cách vào 1 ATR')
+      : stopBasis === 'max' ? `cách vào 2 ATR (${swingName} gần nhất quá xa)`
+        : `cách vào 1.5 ATR (không có ${swingName} phù hợp)`;
   return {
     direction: dir,
     orderType: type === 'pullback' ? `${dir} LIMIT` : dir,

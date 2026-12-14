@@ -713,3 +713,15 @@ body { font-size: var(--fs-base); line-height: 1.55; letter-spacing: 0; font-fea
 .trend-cell b.down { color: var(--rose); }
 .trend-cell b.flat { color: #facc15; }
 .trend-bar .hint { margin-left: auto; }
+
+/* Lý do thiết lập dạng bảng gọn */
+.rc-reason.sn-wrap { white-space: normal; }
+.sn { display: flex; flex-direction: column; gap: 10px; }
+.sn-head { font-weight: 700; color: var(--text); }
+.sn-table { width: 100%; border-collapse: collapse; }
+.sn-table th, .sn-table td { padding: 7px 8px; border-top: 1px solid var(--line-soft); text-align: left; vertical-align: top; }
+.sn-table th { width: 44px; color: var(--muted); font-weight: 700; }
+.sn-table .sn-price { white-space: nowrap; font-family: var(--mono); font-weight: 700; color: var(--text); }
+.sn-warn { color: #fcd34d; }
+.sn-quality { color: var(--label); }
+@media (max-width: 767px) { .sn-table .sn-price { white-space: normal; } .sn-table th, .sn-table td { padding: 6px 4px; } }
