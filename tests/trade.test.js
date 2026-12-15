@@ -7,7 +7,9 @@ const http = require('http');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xc-trade-'));
 process.env.TRADE_STORE_FILE = path.join(tmp, 'trade.json');
-process.env.SESSION_SECRET = 'khoa-thu-nghiem-khong-dung-that-0123456789';
+// không đặt SESSION_SECRET: phải chạy được bằng khoá lưu trong data/ như khi thử trên máy
+delete process.env.SESSION_SECRET;
+process.env.TRADE_SECRET = 'khoa-thu-nghiem-khong-dung-that-0123456789';
 process.env.PORT = '39224';
 const at = p => require(path.join(__dirname, '..', 'backend', p));
 const totp = at('utils/totp.js');

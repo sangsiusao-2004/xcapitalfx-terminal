@@ -3,6 +3,7 @@
 // bằng mã 6 số (15 phút, đúng thiết bị), EA còn giới hạn riêng ngay trên máy khách. Bản này CHỈ tài khoản demo.
 const crypto = require('crypto');
 const totp = require('../utils/totp');
+const sessionService = require('./sessionService');
 const store = require('../repositories/tradeStore');
 const { HttpError } = require('../utils/jsonResponse');
 
@@ -27,10 +28,11 @@ const randomId = (bytes = 12) => crypto.randomBytes(bytes).toString('hex');
 const clean = (v, max = 60) => String(v ?? '').replace(/[\r\n;|]/g, ' ').slice(0, max);
 const bad = (msg, status = 400) => new HttpError(status, msg);
 
-// Khoá mã hoá bí mật 6 số: lấy từ SESSION_SECRET (hoặc TRADE_SECRET nếu đặt riêng).
+// Khoá mã hoá bí mật 6 số: TRADE_SECRET nếu đặt riêng, không thì cùng khoá với phiên đăng nhập
+// (SESSION_SECRET trong .env, hoặc tệp data/session-secret khi chạy thử trên máy).
 function cryptKey() {
-  const secret = process.env.TRADE_SECRET || process.env.SESSION_SECRET;
-  if (!secret) throw bad('Máy chủ chưa đặt SESSION_SECRET nên chưa bật được chức năng đặt lệnh.', 503);
+  const secret = process.env.TRADE_SECRET || sessionService.getSecret();
+  if (!secret) throw bad('Máy chủ chưa có khoá bí mật nên chưa bật được chức năng đặt lệnh.', 503);
   return crypto.createHash('sha256').update(`trade-totp:${secret}`).digest();
 }
 function encrypt(text) {
