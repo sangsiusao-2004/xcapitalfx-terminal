@@ -59,7 +59,9 @@ string FindSymbol()
    return "";
   }
 
-// Gửi JSON, nhận văn bản từng dòng. Trả về mã HTTP (âm nếu không gọi được).
+int g_lastError = 0;   // mã lỗi MT5 của lần WebRequest thất bại gần nhất
+
+// Gửi JSON, nhận văn bản từng dòng. Trả về mã HTTP (-1 nếu MT5 không gọi được máy chủ).
 int Http(const string path, const string json, string &reply)
   {
    char data[], result[];
@@ -73,7 +75,8 @@ int Http(const string path, const string json, string &reply)
    int status = WebRequest("POST", ServerUrl + path, headers, 8000, data, result, response_headers);
    if(status == -1)
      {
-      Print("Không gọi được máy chủ, mã lỗi ", GetLastError(), ". Kiểm tra mục Allow WebRequest.");
+      g_lastError = GetLastError();
+      Print("Không gọi được máy chủ, mã lỗi MT5 ", g_lastError, ". Kiểm tra mục Allow WebRequest và địa chỉ web.");
       return -1;
      }
    reply = CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
@@ -123,9 +126,16 @@ bool Pair()
                               Esc(AccountInfoString(ACCOUNT_SERVER)), Esc(AccountInfoString(ACCOUNT_COMPANY)));
    string reply;
    int code = Http("/api/ea/pair", json, reply);
+   if(code == -1)
+     {
+      Alert("X Capital: MT5 không gọi được ", ServerUrl, " (lỗi ", g_lastError, ").\n",
+            g_lastError == 4014 ? "Hãy thêm đúng địa chỉ này vào Tools > Options > Expert Advisors > Allow WebRequest."
+                                : "Kiểm tra web đang chạy và địa chỉ có đúng không.");
+      return false;
+     }
    if(code != 200)
      {
-      Alert("X Capital: ghép nối thất bại (", code, "). Mã sai hoặc đã hết hạn.");
+      Alert("X Capital: ghép nối thất bại (máy chủ trả ", code, "). Mã sai hoặc đã hết hạn, hãy lấy mã mới trên web.");
       return false;
      }
    g_key = Value(reply, "key");
