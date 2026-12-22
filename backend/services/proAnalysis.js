@@ -371,4 +371,4 @@ function summaryText(a, bias, setup, tf) {
   return `${base} Kế hoạch ${setup.direction === 'BUY' ? 'MUA' : 'BÁN'} tại vùng hội tụ ${setup.confluence.join(' + ')} (${fmt(setup.entryZone.from)} – ${fmt(setup.entryZone.to)}).`;
 }
 
-module.exports = { analyze, analyzeBars, buildSetup, biasLabel, planFor, SYMBOLS, HTF };
+module.exports = { analyze, analyzeBars, buildSetup, biasLabel, planFor, fetchRows, SYMBOLS, HTF, BAR_MS };

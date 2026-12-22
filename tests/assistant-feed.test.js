@@ -118,6 +118,50 @@ test('một nguồn lịch lỗi: vẫn trả dữ liệu nguồn còn lại, đ
   assert.strictEqual(cal.stale, true);
 });
 
+test('Myfxbook lỗi sau khi đã chạy tốt: vẫn đủ lịch từ bản cũ, có cờ báo, không hỏi dồn nguồn đang lỗi', async () => {
+  const realNow = Date.now;
+  let clock = Date.UTC(2026, 11, 10, 15);
+  Date.now = () => clock;
+  try {
+    mockFetch();
+    mfxXml = mfxItem('United States Initial Jobless Claims', rssDate(10, 13, 30), 'high', '181.0K', '191.0K', '230.0K');
+    const f = freshFeed();
+    assert.strictEqual((await f.getCalendar()).actualsDown, undefined);
+    const good = global.fetch;
+    let asked = 0;
+    global.fetch = async url => { if (!String(url).includes('myfxbook')) return good(url); asked++; return { ok: false, status: 503 }; };
+    clock += 4 * 60000;
+    const cal = await f.getCalendar();
+    assert.strictEqual(cal.actualsDown, true); assert.strictEqual(cal.stale, true);
+    assert.strictEqual(cal.events.find(e => e.title === 'Initial Jobless Claims').actual, '230.0K');
+    await f.getCalendar(); assert.strictEqual(asked, 1, 'trong một phút không hỏi lại');
+    global.fetch = good; clock += 61000;
+    assert.strictEqual((await f.getCalendar()).actualsDown, undefined, 'nguồn sống lại thì hết báo');
+  } finally { Date.now = realNow; }
+});
+
+test('bỏ dòng Sentiment; đấu thầu tín phiếu và tin mức thấp không kéo thiên hướng chung', () => {
+  const f = freshFeed();
+  const xml = mfxItem('Australia Myfxbook AUDUSD Sentiment', rssDate(9, 8), 'low', '', '', '82.0%')
+    + mfxItem('United States Chicago Fed National Activity Index', rssDate(9, 13, 30), 'medium', '0.0', '0.2', '-0.15')
+    + mfxItem('United States 3-Month Bill Auction', rssDate(9, 16, 30), 'high', '4.28%', '4.2087%', '4.345%')
+    + mfxItem('United States Redbook YoY', rssDate(9, 14), 'low', '9.8', '9.0', '9.9');
+  const ev = f._mergeCalendar(FF, f._parseMyfxbook(`<rss>${xml}</rss>`), []);
+  assert(!ev.some(e => /sentiment/i.test(e.title)));
+  assert.strictEqual(ev.find(e => /Auction/.test(e.title)).bias.xau, 'Chưa xác định');
+  assert.strictEqual(f._summarizeBias(ev, 'xau'), 'Tăng', 'chỉ còn Chicago Fed (mức trung bình) quyết định');
+});
+
+test('hai nguồn lệch ngày: một dòng, ghi rõ ngày của nguồn kia; khác số kỳ trước thì không gộp', () => {
+  const f = freshFeed();
+  const claims = prev => f._parseMyfxbook(`<rss>${mfxItem('United States Initial Jobless Claims', rssDate(9, 13, 30), 'high', prev, '191.0K', '')}</rss>`);
+  const one = f._mergeCalendar(FF.map(e => ({ ...e, source: 'Forex Factory' })), claims('181.0K'), []).filter(e => /claims/i.test(e.title));
+  assert.strictEqual(one.length, 1);
+  assert.strictEqual(one[0].date, iso(9, 13, 30));
+  assert.deepStrictEqual(one[0].otherDate, { source: 'Forex Factory', date: iso(10, 13, 30) });
+  assert.strictEqual(f._mergeCalendar(FF, claims('199.0K'), []).filter(e => /claims/i.test(e.title)).length, 2);
+});
+
 // ---------------------------------------------------------------- TIN TỨC
 test('chấm tiêu đề theo đúng tài sản (tiêu đề thật)', () => {
   const f = freshFeed();

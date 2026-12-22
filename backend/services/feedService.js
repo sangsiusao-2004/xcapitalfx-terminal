@@ -23,19 +23,30 @@ const FETCH_TIMEOUT_MS = 12000;
 const ARCHIVE_DAYS = 10;
 const ARCHIVE_FILE = process.env.CALENDAR_ARCHIVE_FILE || path.join(__dirname, '..', '..', 'data', 'calendar-actuals.json');
 
+const RETRY_MS = 60 * 1000;               // nguồn vừa lỗi thì một phút sau mới hỏi lại, khỏi bắt khách chờ
 const cache = new Map();
+const failures = new Map();              // nguồn đang lỗi: { at, err }
+
+const usable = (hit, err) => {
+  if (!hit) throw err;
+  // danh sách phải giữ nguyên là danh sách; nơi gọi xem failures để biết đây là bản cũ
+  return Array.isArray(hit.value) ? hit.value : { ...hit.value, stale: true };
+};
 
 async function cached(key, ttlMs, loader) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+  const failed = failures.get(key);
+  if (failed && Date.now() - failed.at < RETRY_MS) return usable(hit, failed.err);
   try {
     const value = await loader();
     cache.set(key, { at: Date.now(), value });
+    failures.delete(key);
     return value;
   } catch (err) {
     // Nguồn lỗi tạm thời: trả bản cũ nếu có, để giao diện không trống.
-    if (hit) return { ...hit.value, stale: true };
-    throw err;
+    failures.set(key, { at: Date.now(), err });
+    return usable(hit, err);
   }
 }
 
@@ -83,9 +94,14 @@ function parseNumber(value) {
 
 // Tin "tốt cho USD" thường gây áp lực lên vàng/BTC. Với thất nghiệp/trợ cấp, số cao hơn là xấu cho USD.
 const INVERTED_TITLES = /unemployment|jobless|claims|deficit/i;
+// Đấu thầu và mua tín phiếu: "dự báo" không phải kỳ vọng thị trường về kinh tế nên không suy ra thiên hướng.
+const NOT_A_SURPRISE = /\b(auction|bill purchases)\b/i;
+// Thống kê vị thế của người dùng Myfxbook nằm lẫn trong RSS, không phải tin kinh tế.
+const NOT_NEWS = /^myfxbook\b/i;
+const IMPACT_WEIGHT = { High: 2, Medium: 1 }; // tin mức thấp không tính vào thiên hướng chung
 
 function eventBias(event) {
-  if (event.country !== 'USD') return { xau: 'Chưa xác định', btc: 'Chưa xác định' };
+  if (event.country !== 'USD' || NOT_A_SURPRISE.test(event.title || '')) return { xau: 'Chưa xác định', btc: 'Chưa xác định' };
   const actual = parseNumber(event.actual);
   const forecast = parseNumber(event.forecast);
   if (!Number.isFinite(actual) || !Number.isFinite(forecast) || actual === forecast) {
@@ -102,8 +118,9 @@ function summarizeBias(events, key) {
   let up = 0;
   let down = 0;
   events.forEach(event => {
-    if (event.bias[key] === 'Tăng') up += event.impact === 'High' ? 2 : 1;
-    if (event.bias[key] === 'Giảm') down += event.impact === 'High' ? 2 : 1;
+    const weight = IMPACT_WEIGHT[event.impact] || 0;
+    if (event.bias[key] === 'Tăng') up += weight;
+    if (event.bias[key] === 'Giảm') down += weight;
   });
   if (!up && !down) return 'Chưa xác định';
   if (up === down) return 'Trung tính';
@@ -150,12 +167,13 @@ function parseMyfxbook(xml) {
     const country = Object.keys(COUNTRY_CCY).find(name => fullTitle.startsWith(`${name} `));
     if (!country) continue;
     const date = new Date(tag(itemXml, 'pubDate'));
-    if (Number.isNaN(date.getTime())) continue;
+    const title = fullTitle.slice(country.length + 1).trim();
+    if (Number.isNaN(date.getTime()) || NOT_NEWS.test(title)) continue;
     const desc = decodeEntities(tag(itemXml, 'description'));
     const cells = [...desc.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
     const impactKey = (desc.match(/sprite-(\w+)-impact/) || [])[1];
     out.push({
-      title: fullTitle.slice(country.length + 1).trim(),
+      title,
       country: COUNTRY_CCY[country],
       date: date.toISOString(),
       impact: MFX_IMPACT[impactKey] || 'Low',
@@ -181,7 +199,7 @@ function loadArchive() {
   archive = new Map();
   try {
     const rows = JSON.parse(fs.readFileSync(ARCHIVE_FILE, 'utf8'));
-    if (Array.isArray(rows)) rows.forEach(e => { if (e && e.date && e.title) archive.set(eventKey(e), e); });
+    if (Array.isArray(rows)) rows.forEach(e => { if (e && e.date && e.title && !NOT_NEWS.test(e.title)) archive.set(eventKey(e), e); });
   } catch { /* chưa có file: bắt đầu trống */ }
   return archive;
 }
@@ -242,6 +260,53 @@ function dedupeEvents(events) {
   return out;
 }
 
+// ---- Hai nguồn ghi lệch ngày cùng một tin ----
+// Hai nguồn đặt tên khác nhau; quy về một tên chung. Chỉ kết luận "cùng một tin" khi trùng cả tên, tiền tệ VÀ số kỳ trước.
+const SAME_TITLE = {
+  'unemployment claims': 'initial jobless claims',
+  'non farm employment change': 'non farm payrolls',
+  'adp non farm employment change': 'adp employment change',
+  'adp weekly employment change': 'adp employment change weekly',
+  'cpi mom': 'inflation rate mom', 'cpi yoy': 'inflation rate yoy',
+  'core cpi mom': 'core inflation rate mom', 'core cpi yoy': 'core inflation rate yoy',
+  'gdp qoq': 'gdp growth rate qoq', 'gdp yoy': 'gdp growth rate yoy',
+  'core durable goods orders mom': 'durable goods orders ex transp mom',
+  'core retail sales mom': 'retail sales ex autos mom',
+  'crude oil inventories': 'eia crude oil stocks change',
+  'empire state manufacturing index': 'ny empire state manufacturing index',
+  'philly fed manufacturing index': 'philadelphia fed manufacturing index',
+  'uom consumer sentiment': 'michigan consumer sentiment',
+};
+function commonTitle(title) {
+  const t = titleKey(String(title || '').replace(/\b([mqy])\/([mqy])\b/gi, '$1o$2'))
+    .replace(/\b(final|prelim|prel|flash|revised|advance|adv|2nd est)\b/g, '').replace(/\s+/g, ' ').trim();
+  return SAME_TITLE[t] || t;
+}
+// "181K" và "181.0K" là một; so theo độ chính xác của số ghi thô hơn.
+function sameFigure(a, b) {
+  const x = parseNumber(a); const y = parseNumber(b);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || /%/.test(a) !== /%/.test(b)) return false;
+  const step = text => {
+    const m = String(text).match(/\d+(?:\.(\d+))?\s*([KMBT]?)/i);
+    return ({ K: 1e3, M: 1e6, B: 1e9, T: 1e12 }[m[2].toUpperCase()] || 1) / 10 ** (m[1] || '').length;
+  };
+  return Math.abs(x - y) <= Math.max(step(a), step(b)) / 2 + 1e-9;
+}
+const CONFLICT_MS = 72 * 3600 * 1000;
+
+// Lệch ngày: giữ dòng của Myfxbook (lịch trong ngày, có số thực tế), ghi rõ Forex Factory ghi lúc nào, bỏ dòng trùng.
+function reconcileDates(ffRows, mfxRows) {
+  const rows = mfxRows.map(e => ({ ...e }));
+  const kept = ffRows.filter(f => {
+    const same = rows.filter(m => m.country === f.country && commonTitle(m.title) === commonTitle(f.title)
+      && Math.abs(new Date(m.date) - new Date(f.date)) <= CONFLICT_MS && sameFigure(m.previous, f.previous));
+    if (same.length !== 1) return true;
+    same[0].otherDate = { source: f.source, date: f.date };
+    return false;
+  });
+  return [...kept, ...rows];
+}
+
 // Gộp: ngày nào có dữ liệu Myfxbook (hôm nay + kho lưu) thì dùng Myfxbook cho cả ngày đó.
 function mergeCalendar(ffEvents, mfxEvents, archived) {
   const byKey = new Map();
@@ -262,7 +327,7 @@ function mergeCalendar(ffEvents, mfxEvents, archived) {
   const inRange = e => { const t = new Date(e.date).getTime(); return t >= from && t <= to; };
   const mfxInRange = mfxAll.filter(inRange);
   const coveredDays = new Set(mfxInRange.map(e => utcDay(e.date)));
-  const events = [...ffEvents.filter(e => !coveredDays.has(utcDay(e.date))), ...mfxInRange];
+  const events = reconcileDates(ffEvents.filter(e => !coveredDays.has(utcDay(e.date))), mfxInRange);
   return dedupeEvents(events).map(e => finishEvent({ ...e })).sort((a, b) => new Date(a.date) - new Date(b.date));
 }
 
@@ -273,6 +338,7 @@ async function getCalendar() {
   }
   const ffEvents = ff.status === 'fulfilled' ? ff.value : [];
   const mfxEvents = mfx.status === 'fulfilled' ? mfx.value : [];
+  const actualsDown = failures.has('cal:mfx');
   const stored = rememberEvents(mfxEvents);
   const events = mergeCalendar(ffEvents, mfxEvents, [...stored.values()]);
   const sources = [ffEvents.length ? 'Forex Factory' : null, mfxEvents.length || stored.size ? 'Myfxbook (số thực tế)' : null].filter(Boolean);
@@ -282,7 +348,8 @@ async function getCalendar() {
     bias: { xau: summarizeBias(events, 'xau'), btc: summarizeBias(events, 'btc') },
     source: sources.join(' + '),
     withActual,
-    stale: ff.status === 'rejected' || mfx.status === 'rejected' || undefined,
+    stale: failures.has('cal:ff') || actualsDown || undefined,
+    actualsDown: actualsDown || undefined, // giao diện mở bảng TradingView thay thế
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -437,4 +504,5 @@ module.exports = {
   _assessHeadline: assessHeadline,
   _combineNews: combineNews,
   _eventBias: eventBias,
+  _summarizeBias: summarizeBias,
 };

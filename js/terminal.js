@@ -7,15 +7,16 @@ import { getJson, postJson } from './request/apiClient.js';
 import { CONFIG } from './config.js';
 import { buildTicker } from './watchlist.js';
 import { startQuotes } from './quotes.js';
+import { createPlanChart } from './planChart.js';
 
 checkAuth();
 
 // ---------- hằng số ----------
 const SYMBOLS = {
-  XAUUSD: { name: 'Vàng', short: 'XAU', digits: 2, analyzable: true, tv: { tv: 'TVC:GOLD', oanda: 'OANDA:XAUUSD', auto: 'OANDA:XAUUSD' }, feed: 'TradingView OANDA' },
-  XAGUSD: { name: 'Bạc', short: 'XAG', digits: 3, analyzable: false, tv: { tv: 'TVC:SILVER', oanda: 'OANDA:XAGUSD', auto: 'TVC:SILVER' }, feed: 'TradingView TVC' },
-  USOIL: { name: 'Dầu WTI', short: 'USOIL', digits: 2, analyzable: false, tv: { tv: 'TVC:USOIL', oanda: 'OANDA:WTICOUSD', auto: 'FX:USOIL' }, feed: 'TradingView FX' },
-  BTCUSDT: { name: 'Bitcoin', short: 'BTC', digits: 2, analyzable: true, tv: { tv: 'BINANCE:BTCUSDT', oanda: 'BINANCE:BTCUSDT', auto: 'BINANCE:BTCUSDT' }, feed: 'Binance' },
+  XAUUSD: { name: 'Vàng', pair: 'Vàng/Dollar', short: 'XAU', digits: 2, analyzable: true, tv: { tv: 'TVC:GOLD', oanda: 'OANDA:XAUUSD', auto: 'OANDA:XAUUSD' }, feed: 'TradingView OANDA' },
+  XAGUSD: { name: 'Bạc', pair: 'Bạc/Dollar', short: 'XAG', digits: 3, analyzable: false, tv: { tv: 'TVC:SILVER', oanda: 'OANDA:XAGUSD', auto: 'TVC:SILVER' }, feed: 'TradingView TVC' },
+  USOIL: { name: 'Dầu WTI', pair: 'Dầu WTI/Dollar', short: 'USOIL', digits: 2, analyzable: false, tv: { tv: 'TVC:USOIL', oanda: 'OANDA:WTICOUSD', auto: 'FX:USOIL' }, feed: 'TradingView FX' },
+  BTCUSDT: { name: 'Bitcoin', pair: 'Bitcoin/USDT', short: 'BTC', digits: 2, analyzable: true, tv: { tv: 'BINANCE:BTCUSDT', oanda: 'BINANCE:BTCUSDT', auto: 'BINANCE:BTCUSDT' }, feed: 'Binance' },
 };
 const TF_LABEL = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': '1H', '4h': '4H', '1d': '1D' };
 const TV_INTERVAL = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
@@ -24,6 +25,7 @@ const SOURCE_FEED = { auto: 'Khớp nguồn giá', oanda: 'OANDA', tv: 'TVC' };
 const QUOTE_SYMBOL = { XAUUSD: 'OANDA:XAUUSD', XAGUSD: 'TVC:SILVER', USOIL: 'FX:USOIL', BTCUSDT: 'BINANCE:BTCUSDT' };
 const STATUS_TEXT = { live: 'trực tiếp', delayed: 'dữ liệu trễ', closed: 'thị trường nghỉ' };
 const chartFeedText = () => {
+  if (usePlanChart()) return prefs.symbol === 'XAUUSD' ? 'Nến Binance XAUUSDT · quy về giá OANDA' : 'Nến Binance BTCUSDT · cùng nguồn giá';
   const chart = SYMBOLS[prefs.symbol].tv[prefs.source];
   return chart === QUOTE_SYMBOL[prefs.symbol] ? `Biểu đồ ${chart} · cùng nguồn giá` : `Biểu đồ ${chart} · khác nguồn giá (${QUOTE_SYMBOL[prefs.symbol]}), chỉ tham chiếu`;
 };
@@ -48,6 +50,7 @@ const COOLDOWN_KEY = `xc_cooldown_until:${getUser().email}`;
 const WELCOME_KEY = 'xc_welcome_hidden';
 const HISTORY_LIMIT = 50;
 const STRUCTURE_REFRESH_MS = 60000;
+const CAL_REFRESH_MS = 180000; // số thực tế vừa ra tự hiện, khỏi bấm làm mới
 const PENDING_EXPIRE_MS = 24 * 60 * 60 * 1000;
 const TELEGRAM_URL = 'https://t.me/VipLEVIATHANFX';
 const PIPE_STEP_MS = 650;
@@ -68,6 +71,7 @@ const state = {
   card: { open: false, id: null, typer: null },
   cooldownUntil: Number(localStorage.getItem(COOLDOWN_KEY) || 0),
   calendar: null,
+  calLoadedAt: 0,
   calFilter: 'all',
   calScrolled: false,
   news: null,
@@ -82,17 +86,19 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 // ---------- tiện ích ----------
 function loadPrefs() {
-  const defaults = { symbol: 'XAUUSD', tf: '1h', source: 'auto', mode: 'native', balance: 1000, risk: 1, ladder: false };
+  const defaults = { symbol: 'XAUUSD', tf: '1h', source: 'auto', mode: 'plan', balance: 1000, risk: 1, ladder: false };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
     const merged = { ...defaults, ...saved };
     // Mặc định cũ 'tv' làm biểu đồ (TVC) lệch với giá (OANDA): chuyển một lần sang nguồn khớp.
     if (!saved.v && saved.source === 'tv') merged.source = 'auto';
-    merged.v = 2;
+    // Biểu đồ lệnh thành mặc định: chuyển một lần cho người đang ở mặc định cũ, ai tự chọn kiểu khác thì giữ.
+    if (!(saved.v >= 3) && saved.mode === 'native') merged.mode = 'plan';
+    merged.v = 3;
     if (!SYMBOLS[merged.symbol]) merged.symbol = defaults.symbol;
     if (!TF_LABEL[merged.tf]) merged.tf = defaults.tf;
     if (!SOURCE_FEED[merged.source]) merged.source = defaults.source;
-    if (!['native', 'hybrid'].includes(merged.mode)) merged.mode = defaults.mode;
+    if (!['native', 'hybrid', 'plan'].includes(merged.mode)) merged.mode = defaults.mode;
     return merged;
   } catch {
     return defaults;
@@ -184,6 +190,15 @@ function syncControls() {
   bindText('symtf', `${prefs.symbol} · ${TF_LABEL[prefs.tf]}`);
   bindText('symbolName', `${prefs.symbol}`);
   bindText('feed', chartFeedText());
+  bindText('pairName', SYMBOLS[prefs.symbol].pair);
+  $$('[data-chart-mode]').forEach(b => {
+    const planBtn = b.dataset.chartMode === 'plan';
+    b.setAttribute('aria-pressed', String(planBtn === usePlanChart()));
+    if (planBtn) {
+      b.disabled = !SYMBOLS[prefs.symbol].analyzable;
+      b.title = b.disabled ? 'Biểu đồ lệnh có cho Vàng và Bitcoin' : '';
+    }
+  });
   $$('[data-action="scan"]').forEach(b => {
     if (b.classList.contains('scan-btn')) b.textContent = `Quét phân tích ${prefs.symbol}`;
     else if (b.closest('.page-head')) b.textContent = `Phân tích ${prefs.symbol}`;
@@ -194,6 +209,7 @@ function syncControls() {
 
 function onControlChange(key, value) {
   if (prefs[key] === value) return;
+  if (key === 'mode' && prefs.mode !== 'plan') prefs.tvMode = prefs.mode; // nhớ kiểu TradingView để quay lại
   prefs[key] = value;
   savePrefs();
   syncControls();
@@ -224,6 +240,7 @@ function onControlChange(key, value) {
 }
 
 // ---------- biểu đồ TradingView ----------
+const usePlanChart = () => prefs.mode === 'plan' && SYMBOLS[prefs.symbol].analyzable;
 function chartConfigKey() { return `${prefs.symbol}|${prefs.tf}|${prefs.source}|${prefs.mode}`; }
 
 // Thư viện biểu đồ nằm ở máy chủ TradingView: tải song song để trang hiện ngay, không phải chờ nó.
@@ -247,6 +264,20 @@ async function mountChart(slot) {
   const loading = $(slot === 'main' ? '#tv-loading-main' : '#tv-loading-rt');
   const container = document.getElementById(containerId);
   if (!container) return;
+  if (slot === 'main') {
+    const own = usePlanChart();
+    container.classList.toggle('hidden', own);
+    $('#plan-chart').classList.toggle('hidden', !own);
+    if (own) {
+      state.charts.main = key;
+      container.innerHTML = ''; // gỡ khung TradingView để máy khỏi chạy hai biểu đồ
+      planChart ??= createPlanChart($('#plan-chart'), { formatPrice: v => fmtSym(v), onStatus: renderPlanStatus, onBar: renderPlanBar });
+      syncPlanChart();
+      planChart.show({ symbol: prefs.symbol, tf: prefs.tf, digits: SYMBOLS[prefs.symbol].digits });
+      return;
+    }
+    planChart?.hide();
+  }
   try { await loadTradingView(); } catch {
     if (loading) { loading.textContent = 'Không tải được thư viện TradingView. Kiểm tra kết nối mạng rồi tải lại trang.'; loading.classList.remove('hidden'); }
     return;
@@ -304,6 +335,58 @@ async function mountChart(slot) {
   }
 }
 
+// ---------- biểu đồ lệnh (js/planChart.js) ----------
+let planChart = null;
+
+function renderPlanStatus({ loading, error, stale }) {
+  const box = $('#tv-loading-main');
+  box.classList.toggle('hidden', !loading && !error);
+  if (loading) box.textContent = 'Đang tải biểu đồ lệnh...';
+  if (error) box.innerHTML = `<div class="pc-error"><span>${esc(error)}</span><button class="btn" data-action="plan-retry" type="button">Thử lại</button></div>`;
+  $('#pc-stale').textContent = stale ? `Nến chưa cập nhật từ ${timeVN(stale)}` : '';
+}
+
+function renderPlanBar(bar) {
+  $('#pc-ohlc').innerHTML = bar
+    ? [['Mở', bar.open], ['Cao', bar.high], ['Thấp', bar.low], ['Đóng', bar.close]].map(([k, v]) => `<span>${k} <b class="${bar.close >= bar.open ? 'up' : 'down'}">${fmtSym(v)}</b></span>`).join('')
+    : '';
+}
+
+// Đổi tín hiệu gần nhất thành các mức để vẽ.
+function planFromSignal(s) {
+  if (!s || s.direction === 'WAIT' || !Number.isFinite(num(s.entry))) return null;
+  const sec = v => Math.floor(new Date(v).getTime() / 1000);
+  const dead = isPlanDead(s);
+  const ended = !dead ? null : s.closedAt ? sec(s.closedAt) : s.status === 'pending' || s.status === 'expired' ? Math.min(sec(Date.now()), Math.floor(pendingDeadline(s) / 1000)) : null;
+  const risk = Math.abs(num(s.entry) - num(s.stopLoss));
+  return {
+    id: s.id,
+    dead,
+    from: sec(s.createdAt),
+    to: ended,
+    entries: s.ladder
+      ? s.ladder.legs.map((leg, i) => ({ price: num(leg.price), label: `L${i + 1}`, filled: leg.filled }))
+      : [{ price: num(s.entry), label: 'Entry', filled: s.status !== 'pending' }],
+    sl: num(s.stopLoss),
+    tps: [s.takeProfit1, s.takeProfit2, s.takeProfit3].map(num)
+      .map((price, i) => ({ price, label: `TP${i + 1}${risk > 0 ? ` · 1:${(Math.abs(price - num(s.entry)) / risk).toFixed(1)}` : ''}` }))
+      .filter(t => Number.isFinite(t.price)),
+  };
+}
+
+function syncPlanChart() {
+  if (!planChart || !usePlanChart()) return;
+  const s = latestSignal();
+  const plan = planFromSignal(s);
+  planChart.setPlan(plan);
+  const el = $('#pc-plan');
+  const text = !s ? 'Chưa có lệnh. Quét phân tích để vẽ Entry, SL, TP.'
+    : !plan ? 'Lần phân tích gần nhất: đứng ngoài, không có lệnh để vẽ.'
+      : `${s.orderType || s.direction} · ${plan.dead && s.status === 'pending' ? 'Hết hiệu lực' : (STATUS[s.status] || ['--'])[0]}${s.timeframe !== prefs.tf ? ` · lệnh khung ${TF_LABEL[s.timeframe] || s.timeframe}` : ''}`;
+  if (el.textContent !== text) el.textContent = text;
+  el.className = `pc-plan ${!plan || plan.dead ? '' : s.direction === 'BUY' ? 'up' : 'down'}`;
+}
+
 // ---------- giá realtime ----------
 // Máy chủ đẩy giá mọi mã qua một kết nối (js/quotes.js). Đổi mã là có giá ngay, không phải hỏi lại.
 const quotes = {};
@@ -320,6 +403,7 @@ function onQuotes(list) {
   for (const q of list) quotes[q.symbol] = { ...q, price: Number(q.price), change: Number(q.change) };
   buildTicker(CONFIG.WATCH_SYMBOLS, watchPrices);
   for (const q of list) if (SYMBOLS[q.symbol]) trackHistory(q.symbol, Number(q.price));
+  for (const q of list) planChart?.tick(q.symbol, Number(q.price), q.status);
   if (list.some(q => q.symbol === prefs.symbol)) showPrice();
 }
 
@@ -389,9 +473,11 @@ async function loadStructure(force = false) {
     const data = await getJson(`/api/market/structure?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(tf)}`);
     if (sym !== prefs.symbol || tf !== prefs.tf) return;
     state.structure = { ...data, loadedAt: Date.now() };
+    $('#st-error').hidden = true;
   } catch (err) {
     state.structure = null;
-    $('#st-notes').innerHTML = `<li>Không lấy được dữ liệu cấu trúc: ${esc(err.message)}</li>`;
+    $('#st-error').textContent = `Không lấy được dữ liệu cấu trúc: ${err.message}`;
+    $('#st-error').hidden = false;
   }
   renderStructure();
   renderSignalCard();
@@ -420,8 +506,6 @@ function renderStructure() {
   $('#st-opp').textContent = `${s.opportunity}/100`;
   $('#st-opp-bar').style.width = `${s.opportunity}%`;
   $('#struct-label').textContent = vi(s.opportunityLabel);
-  $('#st-notes').innerHTML = s.notes.map(n => `<li>${esc(n)}</li>`).join('');
-  $('#st-source').textContent = `Nguồn: TradingView scanner (${s.source}). Volume của CFD là tick volume, không phải khối lượng giao dịch thật. Cập nhật: ${dateTimeVN(s.updatedAt)} (UTC+7).`;
 
   // thẻ bên cửa sổ realtime
   const rt = $('#rt-trend');
@@ -562,7 +646,7 @@ function trackHistory(sym, price) {
       if (!Number.isFinite(tp)) continue;
       const hit = buy ? price >= tp : price <= tp;
       const rank = { running: -1, tp1: 0, tp2: 1, tp3: 2 }[item.status] ?? -1;
-      if (hit && i > rank) { item.status = `tp${i + 1}`; changed = true; break; }
+      if (hit && i > rank) { item.status = `tp${i + 1}`; if (i === 2) item.closedAt = new Date().toISOString(); changed = true; break; }
     }
   });
   if (changed) {
@@ -647,7 +731,14 @@ function latestSignal(sym = prefs.symbol) {
   return state.history.find(item => item.symbol === sym) || null;
 }
 
+// Lệnh đã xong, hết hạn hoặc giá đã chạy khỏi kế hoạch.
+function isPlanDead(s) {
+  const st = s.direction === 'WAIT' ? { dead: false } : planState({ direction: s.direction, validUntil: s.validUntil, stopLoss: s.stopLoss, takeProfit1: s.takeProfit1, priceAtPlan: s.priceAtPlan }, s.status === 'pending' ? currentPrice(s.symbol) : NaN);
+  return st.dead || ['expired', 'sl', 'tp3'].includes(s.status);
+}
+
 function renderSignalCard() {
+  syncPlanChart();
   const s = latestSignal();
   const st = state.structure && state.structure.symbol === prefs.symbol ? state.structure : null;
   const action = $('#sig-action');
@@ -666,16 +757,12 @@ function renderSignalCard() {
     $('#sig-grade').textContent = '--';
     ['#sig-rr', '#sig-entry', '#sig-sl', '#sig-tp', '#sig-tp2', '#sig-tp3'].forEach(id => { $(id).textContent = '--'; });
     ['#sig-order', '#sig-sl-sub', '#sig-tp-sub'].forEach(id => { $(id).innerHTML = '&nbsp;'; });
-    $('#sig-regime').textContent = st
-      ? `Xu hướng ${vi(st.trend).toLowerCase()}, biến động ${vi(st.volatility).toLowerCase()}, ${vi(st.opportunityLabel).toLowerCase()}. Đây là bối cảnh chung, chưa phải lệnh.`
-      : 'Sẵn sàng phân tích theo giá thị trường';
     return;
   }
 
   const dir = s.direction;
   const [statusText] = STATUS[s.status] || ['--'];
-  const st2 = dir === 'WAIT' ? { dead: false } : planState({ direction: dir, validUntil: s.validUntil, stopLoss: s.stopLoss, takeProfit1: s.takeProfit1, priceAtPlan: s.priceAtPlan }, ['pending'].includes(s.status) ? currentPrice(s.symbol) : NaN);
-  const dead = st2.dead || ['expired', 'sl', 'tp3'].includes(s.status);
+  const dead = isPlanDead(s);
   $('.levels')?.classList.toggle('plan-dead', dead);
   $('#sig-badge').textContent = `${dead && s.status === 'pending' ? 'Hết hiệu lực' : statusText} · ${relTime(s.createdAt)}`;
   action.textContent = dir === 'WAIT' ? 'WAIT' : (s.orderType || dir);
@@ -694,7 +781,6 @@ function renderSignalCard() {
   $('#sig-tp-sub').innerHTML = Number.isFinite(num(s.takeProfit1)) ? 'Chốt lời 1' : '&nbsp;';
   $('#sig-tp2').textContent = fmtSym(s.takeProfit2, s.symbol);
   $('#sig-tp3').textContent = fmtSym(s.takeProfit3, s.symbol);
-  $('#sig-regime').textContent = s.mtf?.reason || s.structure || s.conclusion || '--';
 }
 
 function renderHistory() {
@@ -1067,15 +1153,39 @@ function renderQuota() {
 
 // ---------- lịch kinh tế ----------
 async function loadCalendar(force = false) {
-  if (state.calendar && !force) { renderCalendar(); return; }
-  $('#cal-meta').textContent = 'Đang tải lịch kinh tế...';
+  if (state.calendar) renderCalendar();
+  if (state.calendar && !force && Date.now() - state.calLoadedAt < CAL_REFRESH_MS) return;
+  if (!state.calendar) $('#cal-meta').textContent = 'Đang tải lịch kinh tế...';
   try {
     state.calendar = await getJson('/api/feed/calendar');
+    state.calLoadedAt = Date.now();
     renderCalendar();
   } catch (err) {
+    if (state.calendar) { $('#cal-meta').textContent = `Chưa làm mới được, đang xem bản lúc ${dateTimeVN(state.calendar.fetchedAt)}: ${err.message}`; return; }
     $('#cal-meta').textContent = `Không tải được lịch kinh tế: ${err.message}`;
     $('#cal-body').innerHTML = '<tr class="empty"><td colspan="9">Không có dữ liệu. Bấm “Làm mới dữ liệu” để thử lại.</td></tr>';
   }
+}
+
+// Bảng lịch chính thức của TradingView (loại cho phép nhúng), có số thực tế riêng: dự phòng khi Myfxbook lỗi.
+let calTvByUser = null; // khách tự mở/đóng thì theo ý khách
+function showCalTv(open) {
+  const box = $('#cal-tv');
+  if (open && !box.firstChild) {
+    const holder = document.createElement('div');
+    holder.className = 'tradingview-widget-container';
+    const script = document.createElement('script');
+    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-events.js';
+    script.async = true;
+    script.textContent = JSON.stringify({ colorTheme: 'dark', isTransparent: true, width: '100%', height: '520', locale: 'vi_VN', importanceFilter: '0,1', countryFilter: 'us,eu,gb,jp,au,ca,nz,ch,cn' });
+    holder.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
+    holder.append(script);
+    box.append(holder);
+  }
+  if (!open) box.textContent = '';
+  box.hidden = !open;
+  $('#cal-tv-btn').textContent = open ? 'Đóng bảng TradingView' : 'Mở bảng TradingView';
+  $('#cal-tv-btn').setAttribute('aria-expanded', String(open));
 }
 
 function nextEvent() {
@@ -1088,6 +1198,9 @@ const biasClass = b => (b === 'Tăng' ? 'bias-up' : b === 'Giảm' ? 'bias-down'
 function renderCalendar() {
   const cal = state.calendar;
   if (!cal) return;
+  $('#cal-down').hidden = !cal.actualsDown;
+  const wantTv = calTvByUser ?? Boolean(cal.actualsDown);
+  if (wantTv === $('#cal-tv').hidden) showCalTv(wantTv);
   const now = Date.now();
   const todayKey = dayKeyVN(new Date());
   $('#cal-meta').textContent = `${cal.events.length} sự kiện trong tuần · ${cal.withActual || 0} tin đã có số thực tế · giờ Việt Nam (UTC+7) · nguồn ${cal.source} · cập nhật: ${dateTimeVN(cal.fetchedAt)}${cal.stale ? ' · (một nguồn đang lỗi, dùng bản lưu tạm)' : ''}`;
@@ -1119,7 +1232,7 @@ function renderCalendar() {
     const t = new Date(e.date).getTime();
     const cls = next && e === next ? 'next' : t < now ? 'past' : '';
     return `${dayRow}<tr class="${cls}" ${cls === 'next' ? 'id="cal-next-row"' : ''}>
-      <td>${esc(dateTimeVN(e.date))}</td>
+      <td>${esc(dateTimeVN(e.date))}${e.otherDate ? `<span class="cal-other">${esc(e.otherDate.source)} ghi ${esc(dateTimeVN(e.otherDate.date))}</span>` : ''}</td>
       <td>${esc(e.country)}</td>
       <td style="text-align:left"><span class="impact ${esc(e.impact)}"><i></i>${esc(e.impactLabel)}</span></td>
       <td>${esc(e.title)}</td>
@@ -1399,8 +1512,16 @@ function handleAction(action, el) {
       break;
     case 'refresh-structure': loadStructure(true); loadTimeframeStrip(); break;
     case 'refresh-calendar': state.calScrolled = false; loadCalendar(true); break;
+    case 'toggle-cal-tv': calTvByUser = $('#cal-tv').hidden; showCalTv(calTvByUser); break;
     case 'refresh-news': loadNews(true); break;
     case 'refresh-pro': loadPro(true); break;
+    case 'chart-mode': {
+      const next = el.dataset.chartMode === 'plan' ? 'plan' : prefs.tvMode || 'native';
+      if (el.dataset.chartMode === 'plan' || prefs.mode === 'plan') onControlChange('mode', next);
+      break;
+    }
+    case 'plan-retry': state.charts.main = ''; mountChart('main'); break;
+    case 'plan-reset': planChart?.resetView(); break;
     case 'popout': {
       const url = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(SYMBOLS[prefs.symbol].tv[prefs.source])}&interval=${encodeURIComponent(TV_INTERVAL[prefs.tf])}`;
       window.open(url, '_blank', 'noopener');
@@ -1497,6 +1618,7 @@ function init() {
   loadUsage();
   updateTickerClock();
   setInterval(() => { if (!document.hidden) loadStructure(); }, STRUCTURE_REFRESH_MS);
+  setInterval(() => { if (!document.hidden && state.view === 'calendar') loadCalendar(); }, 30000);
   // Xu hướng và phân tích chuyên sâu: làm mới mỗi phút khi đang xem Bản tín hiệu.
   setInterval(() => { if (!document.hidden && state.view === 'signals') { loadTrend(); loadPro(true); } }, 60000);
   setInterval(() => {

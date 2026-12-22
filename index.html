@@ -26,7 +26,6 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@500;600;700;800&family=Caveat:wght@700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@500;600;700;800&family=Caveat:wght@700&display=swap"></noscript>
 <link rel="stylesheet" href="/css/terminal.css?v=20">
-<link rel="preload" as="script" href="https://s3.tradingview.com/tv.js">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3.5-4 3 2.5L20 7"/></symbol><symbol id="i-signals" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3z"/></symbol><symbol id="i-structure" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-10"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></symbol><symbol id="i-news" viewBox="0 0 24 24"><path d="M5 5h11v14H7a2 2 0 0 1-2-2V5zM16 9h3v8a2 2 0 0 1-2 2M8 9h5M8 12.5h5M8 16h3"/></symbol><symbol id="i-assistant" viewBox="0 0 24 24"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4v-4H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></symbol><symbol id="i-realtime" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 20.5h6"/></symbol><symbol id="i-hub" viewBox="0 0 24 24"><path d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol></svg>
@@ -40,7 +39,6 @@
         <div class="brand-mark"><img src="/assets/logo-128.png?v=1" alt="X Capital"></div>
         <div>
           <div class="brand-name">X Capital AI</div>
-          <div class="brand-sub">Trade Intelligence V2.5</div>
         </div>
       </div>
       <nav class="nav" id="nav">
@@ -109,7 +107,7 @@
         <label class="control"><span class="k">Kiểu biểu đồ</span>
           <select class="select" data-bind="mode">
             <option value="native">TradingView gọn</option>
-            <option value="hybrid">TradingView đủ công cụ</option>
+            <option value="hybrid">TradingView đủ công cụ</option><option value="plan">Biểu đồ lệnh (Entry, SL, TP)</option>
           </select>
         </label>
       </div>
@@ -131,7 +129,6 @@
         <div class="brand-mark"><img src="/assets/logo-128.png?v=1" alt="X Capital"></div>
         <div>
           <div class="brand-name">X Capital AI</div>
-          <div class="brand-sub">Trade Intel v2.5</div>
         </div>
       </div>
       <div class="m-controls">
@@ -166,12 +163,25 @@
           <div class="panel chart-panel">
             <div class="chart-head">
               <div>
-                <div class="eyebrow">Biểu đồ nhúng TradingView</div>
-                <div class="chart-sym" data-bind-text="symtf">XAUUSD · 1H</div>
+                <div class="chart-sym" data-bind-text="symbolName">XAUUSD</div>
+                <div class="chart-pair" data-bind-text="pairName">Vàng/Dollar</div>
+              </div>
+              <div class="seg" role="group" aria-label="Kiểu biểu đồ">
+                <button type="button" data-action="chart-mode" data-chart-mode="plan" aria-pressed="false">Biểu đồ lệnh</button>
+                <button type="button" data-action="chart-mode" data-chart-mode="tv" aria-pressed="true">TradingView</button>
               </div>
               <div class="feed"><span class="dot"></span><span data-bind-text="feed">Biểu đồ OANDA:XAUUSD</span></div>
             </div>
-            <div class="chart-box"><div id="tv-chart-main"></div><div class="chart-loading" id="tv-loading-main">Đang tải biểu đồ TradingView...</div></div>
+            <div class="chart-box"><div id="tv-chart-main"></div>
+              <div id="plan-chart" class="hidden">
+                <div class="pc-canvas"></div>
+                <div class="pc-legend">
+                  <div class="pc-ohlc" id="pc-ohlc"></div>
+                  <div class="pc-plan" id="pc-plan"></div>
+                  <div class="pc-stale" id="pc-stale"></div>
+                </div>
+                <button class="pc-reset" data-action="plan-reset" type="button">Căn lại</button>
+              </div><div class="chart-loading" id="tv-loading-main">Đang tải biểu đồ TradingView...</div></div>
           </div>
 
           <aside class="panel signal-panel" id="signal-card">
@@ -206,7 +216,6 @@
                 <div class="level tp"><div class="k">TP2</div><div class="level-val" id="sig-tp2">--</div></div>
                 <div class="level tp"><div class="k">TP3</div><div class="level-val" id="sig-tp3">--</div></div>
               </div>
-              <div class="card regime"><div class="k">Bối cảnh</div><div class="regime-text" id="sig-regime">Sẵn sàng phân tích theo giá thị trường</div></div>
             </div>
             <div class="sig-actions">
               <button class="scan-btn" data-action="scan" type="button">Quét phân tích XAUUSD</button>
@@ -287,11 +296,7 @@
           <div class="card struct-card"><div class="k">Market opportunity</div><div class="struct-val" id="st-opp">--</div><div class="struct-sub">Độ đáng chú ý · tham khảo</div><div class="meter"><i id="st-opp-bar" style="width:0%"></i></div></div>
         </div>
         <div class="tf-strip" id="tf-strip"></div>
-        <div class="card notes">
-          <div class="k">Diễn giải</div>
-          <ul id="st-notes"><li>Đang tải dữ liệu...</li></ul>
-          <div class="source-note" id="st-source"></div>
-        </div>
+        <div class="hint" id="st-error" role="status" hidden></div>
       </section>
 
       <!-- ===== LỊCH KINH TẾ ===== -->
@@ -307,14 +312,17 @@
           <div class="card cal-cell"><div class="k">Thiên hướng XAU</div><div class="cal-big" id="cal-bias-xau">--</div></div>
           <div class="card cal-cell"><div class="k">Thiên hướng BTC</div><div class="cal-big" id="cal-bias-btc">--</div></div>
         </div>
-        <div class="hint" style="margin-bottom:12px">Thiên hướng chỉ dựa trên tin USD đã công bố có số thực tế và dự báo; không phải khuyến nghị giao dịch.</div>
+        <div class="hint" style="margin-bottom:12px">Thiên hướng chỉ tính tin USD mức cao và trung bình đã có số thực tế và dự báo, không tính đấu thầu trái phiếu; không phải khuyến nghị giao dịch.</div>
         <div class="cal-filters" id="cal-filters">
           <button class="filter-btn active" data-filter="all" type="button">Tất cả</button>
           <button class="filter-btn" data-filter="usd" type="button">Chỉ USD</button>
           <button class="filter-btn" data-filter="high" type="button">Tác động cao</button>
           <button class="filter-btn" data-filter="today" type="button">Hôm nay</button>
           <button class="filter-btn" data-filter="upcoming" type="button">Sắp diễn ra</button>
+          <button class="filter-btn cal-tv-btn" data-action="toggle-cal-tv" id="cal-tv-btn" type="button" aria-expanded="false" aria-controls="cal-tv">Mở bảng TradingView</button>
         </div>
+        <div class="cal-down" id="cal-down" role="status" hidden>Nguồn số thực tế (Myfxbook) đang lỗi nên cột Thực tế có thể thiếu. Xem số mới nhất ở bảng TradingView bên dưới.</div>
+        <div class="card cal-tv" id="cal-tv" hidden></div>
         <div class="card table-wrap">
           <table class="table cal-table">
             <thead><tr><th>Ngày/giờ VN</th><th>Tiền tệ</th><th>Mức độ</th><th>Sự kiện</th><th>Thực tế</th><th>Dự báo</th><th>Trước đó</th><th>XAU</th><th>BTC</th></tr></thead>
@@ -538,7 +546,7 @@
         <select class="select" data-bind="source"><option value="auto">Khớp nguồn giá</option><option value="oanda">OANDA</option><option value="tv">TVC (tham chiếu)</option></select>
       </label>
       <label class="field"><span class="k">Kiểu biểu đồ</span>
-        <select class="select" data-bind="mode"><option value="native">TradingView gọn</option><option value="hybrid">TradingView đủ công cụ</option></select>
+        <select class="select" data-bind="mode"><option value="native">TradingView gọn</option><option value="hybrid">TradingView đủ công cụ</option><option value="plan">Biểu đồ lệnh (Entry, SL, TP)</option></select>
       </label>
     </div>
   </div>
