@@ -12,6 +12,7 @@ const authService = require('./services/authService');
 const sessionService = require('./services/sessionService');
 const { rateLimit, clientIp } = require('./utils/rateLimit');
 const signalQuotaService = require('./services/signalQuotaService');
+const quoteStream = require('./services/quoteStream');
 const feedService = require('./services/feedService');
 const assistantService = require('./services/assistantService');
 const agents = require('./agents');
@@ -270,8 +271,15 @@ async function routeApi(req, res, url) {
     return;
   }
 
+  // Luồng giá đẩy: một kết nối cho mỗi tab, thay cho việc hỏi giá liên tục.
+  if (req.method === 'GET' && url.pathname === '/api/market/stream') {
+    limitPublic(req, 'stream', 200, 5 * MIN);
+    quoteStream.subscribe(req, res, clientIp(req));
+    return;
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/market/klines') {
-    limitPublic(req, 'market', 120, 5 * MIN);
+    limitPublic(req, 'klines', 120, 5 * MIN);
     const data = await marketService.getKlines(
       url.searchParams.get('symbol'),
       url.searchParams.get('interval')
@@ -280,22 +288,23 @@ async function routeApi(req, res, url) {
     return;
   }
 
+  // Giá và cấu trúc có bộ nhớ đệm nên nguồn không bị hỏi dồn; giới hạn chỉ để chống phá, đủ cho nhiều người chung mạng.
   if (req.method === 'GET' && url.pathname === '/api/market/ticker24h') {
-    limitPublic(req, 'market', 120, 5 * MIN);
+    limitPublic(req, 'market', 1500, 5 * MIN);
     const data = await marketService.getTicker24h(url.searchParams.get('symbol'));
     sendJson(res, 200, { ok: true, data });
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market/tickers24h') {
-    limitPublic(req, 'market', 120, 5 * MIN);
+    limitPublic(req, 'market', 1500, 5 * MIN);
     const data = await marketService.getTickers24h(url.searchParams.get('symbols'));
     sendJson(res, 200, { ok: true, data });
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market/technical-summary') {
-    limitPublic(req, 'market', 120, 5 * MIN);
+    limitPublic(req, 'summary', 120, 5 * MIN);
     const data = await marketService.getTechnicalSummary(
       url.searchParams.get('symbol'),
       url.searchParams.get('interval')
@@ -305,7 +314,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market/structure') {
-    limitPublic(req, 'market', 120, 5 * MIN);
+    limitPublic(req, 'market', 1500, 5 * MIN);
     const data = await marketService.getMarketStructure(
       url.searchParams.get('symbol'),
       url.searchParams.get('interval')
@@ -428,7 +437,7 @@ async function sendProtectedApp(req, res, filePath) {
     const bootstrap = '<script>try{sessionStorage.setItem("tx_auth","1");sessionStorage.setItem("tx_user",'
       + JSON.stringify(JSON.stringify(user)).replace(/</g, String.fromCharCode(92) + "u003c")
       + ');}catch(e){}</script>';
-    const html = (await fs.promises.readFile(filePath, 'utf8')).replace(/<head[^>]*>/i, m => m + bootstrap);
+    const html = withAssetVersions(await fs.promises.readFile(filePath, 'utf8')).replace(/<head[^>]*>/i, m => m + bootstrap);
     const buf = Buffer.from(html, 'utf8');
     res.writeHead(200, {
       'Content-Type': MIME_TYPES['.html'],
@@ -458,6 +467,15 @@ function resolveAssetPath(relativePath) {
     if (fs.existsSync(distPath)) return distPath;
   }
   return path.resolve(ROOT_DIR, relativePath);
+}
+
+// Số phiên bản (?v=) của JS/CSS tự lấy theo nội dung file đang có, không phải sửa tay: file đổi là địa chỉ đổi,
+// nên trình duyệt được phép giữ bản cũ thật lâu mà vẫn luôn nhận bản mới ngay sau khi cập nhật.
+const fileTag = stat => `${Math.floor(stat.mtimeMs).toString(36)}-${stat.size.toString(36)}`;
+function withAssetVersions(html) {
+  return html.replace(/\/((?:js\/terminal\.js|css\/terminal\.css))\?v=[\w-]+/g, (match, rel) => {
+    try { return `/${rel}?v=${fileTag(fs.statSync(resolveAssetPath(rel)))}`; } catch { return match; }
+  });
 }
 
 // Allow-list để KHÔNG bao giờ phục vụ file nhạy cảm qua HTTP. Trước đây static server
@@ -513,12 +531,19 @@ function sendStatic(req, res, url) {
     }
 
     const contentType = MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
-    res.writeHead(200, {
-      'Content-Type': contentType,
-      'Content-Length': stat.size,
-      'Cache-Control': 'no-store',
+    // Có ?v= thì giữ một năm; không có thì trình duyệt hỏi lại, chưa đổi trả 304 (không tải lại nội dung).
+    const etag = `W/"${fileTag(stat)}"`;
+    const headers = {
+      'Cache-Control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ETag: etag,
       ...SECURITY_HEADERS,
-    });
+    };
+    if (String(req.headers['if-none-match'] || '').split(',').map(t => t.trim()).includes(etag)) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': stat.size, ...headers });
 
     if (req.method === 'HEAD') {
       res.end();

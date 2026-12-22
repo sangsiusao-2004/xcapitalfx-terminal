@@ -250,8 +250,21 @@ function roundTo(value, digits = 2) {
   return Math.round(Number(value) * factor) / factor;
 }
 
+// Nhớ tạm 10 giây: nhiều khách cùng xem một mã/khung thì chỉ hỏi nguồn một lần.
+const STRUCTURE_TTL_MS = 10000;
+const structureCache = new Map();
+function getMarketStructure(symbol, interval) {
+  const key = `${normalizeSymbol(symbol)}:${normalizeInterval(interval)}`;
+  const hit = structureCache.get(key);
+  if (hit && Date.now() - hit.at < STRUCTURE_TTL_MS) return hit.promise;
+  const promise = loadMarketStructure(symbol, interval);
+  if (STRUCTURE_SYMBOLS[normalizeSymbol(symbol)]) structureCache.set(key, { at: Date.now(), promise });
+  promise.catch(() => structureCache.delete(key));
+  return promise;
+}
+
 // Trạng thái thị trường: xu hướng, biến động, khối lượng và điểm "đáng chú ý" (chỉ để tham khảo).
-async function getMarketStructure(symbol, interval) {
+async function loadMarketStructure(symbol, interval) {
   const cleanSymbol = normalizeSymbol(symbol);
   const cleanInterval = normalizeInterval(interval);
   const target = STRUCTURE_SYMBOLS[cleanSymbol];

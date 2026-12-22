@@ -74,6 +74,13 @@ test('gộp lịch: ngày có Myfxbook dùng Myfxbook (có số thực tế), ng
 });
 
 test('lưu số thực tế: hôm sau Myfxbook không còn tin hôm trước nhưng lịch vẫn giữ số thực tế đã thấy', async () => {
+  // kho chỉ giữ 10 ngày: cố định "hôm nay" để test không tự hỏng theo thời gian
+  const realNow = Date.now;
+  Date.now = () => Date.UTC(2026, 11, 11, 15);
+  try { await archiveKeepsActual(); } finally { Date.now = realNow; }
+});
+
+async function archiveKeepsActual() {
   mockFetch();
   mfxXml = mfxItem('United States Initial Jobless Claims', rssDate(10, 13, 30), 'high', '181.0K', '191.0K', '230.0K');
   let cal = await freshFeed().getCalendar();
@@ -86,7 +93,7 @@ test('lưu số thực tế: hôm sau Myfxbook không còn tin hôm trước nh�
   assert.strictEqual(claims.actual, '230.0K');
   assert(cal.withActual >= 1);
   assert(/Myfxbook/.test(cal.source) && /Forex Factory/.test(cal.source));
-});
+}
 
 test('khử trùng lịch: lệch 1 phút và trùng hệt thì gộp; khác kỳ hoặc khác tiền tệ thì giữ', () => {
   const f = freshFeed();

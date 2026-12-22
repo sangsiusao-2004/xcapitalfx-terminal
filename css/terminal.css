@@ -362,7 +362,7 @@ a { color: inherit; }
 .kbd { font-family: var(--mono); font-size: 10px; border: 1px solid var(--line); border-bottom-width: 2px; padding: 1px 6px; border-radius: 5px; color: var(--label); }
 
 /* ---------- Modal ---------- */
-.modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .72); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 18px; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .72); display: none; align-items: center; justify-content: center; padding: 18px; }
 .modal-backdrop.open { display: flex; animation: fade .2s ease; }
 .modal { width: 100%; max-width: 580px; background: #0b0b0b; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 70px rgba(0, 0, 0, .7); padding: 22px; max-height: 92vh; overflow-y: auto; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
@@ -437,9 +437,9 @@ a { color: inherit; }
   .hub-fab { bottom: 84px; right: 14px; }
   .hub-fab .hub-label { display: none; }
   .m-nav {
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-template-columns: repeat(5, 1fr);
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
-    background: rgba(16, 16, 16, .96); backdrop-filter: blur(10px);
+    background: #101010;
     border-top: 1px solid var(--line-soft); padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
   }
   .m-nav button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; border-radius: 12px; font-size: 10px; font-weight: 600; color: var(--muted); }
@@ -741,3 +741,42 @@ body { font-size: var(--fs-base); line-height: 1.55; letter-spacing: 0; font-fea
 @media (min-width: 961px) {
   .signal-panel .sig-actions { position: sticky; bottom: -20px; margin: 12px -20px -20px; padding: 12px 20px 16px; background: #0a0a0a; border-top: 1px solid var(--line-soft); }
 }
+
+/* ---------- nâng cấp: điều hướng, trạng thái, độ mượt ---------- */
+svg.ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav { gap: 2px; }
+.nav-btn { position: relative; background: transparent; color: var(--label); font-size: 13.5px; font-weight: 500; padding: 11px 14px; transition: background-color .12s, color .12s; }
+.nav-btn:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+.nav-btn.active { background: rgba(37, 99, 235, .16); color: #fff; font-weight: 600; border-color: transparent; box-shadow: none; }
+.nav-btn.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: #3b82f6; }
+.nav-btn.active svg.ico { color: #60a5fa; }
+.btn-exit { background: transparent; border-color: var(--line); color: var(--label); }
+.btn-exit:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
+.m-nav button svg.ico { width: 21px; height: 21px; }
+.m-nav button.active { background: transparent; color: #60a5fa; }
+.brand-mark { box-shadow: none; }
+
+.quote-price, .rt-price { border-radius: 6px; font-variant-numeric: tabular-nums; }
+.quote-updated { font-variant-numeric: tabular-nums; }
+.net-banner { padding: 7px 16px; font-size: 13px; font-weight: 600; text-align: center; color: #fde68a; background: #3b2a06; flex-shrink: 0; }
+.net-banner[hidden] { display: none; }
+
+.sk { display: flex; flex-direction: column; gap: 10px; width: 100%; animation: skPulse 1.2s ease-in-out infinite alternate; }
+.sk i { height: 12px; border-radius: 6px; background: #1f2937; }
+.sk i:first-child { width: 45%; height: 16px; }
+.sk i:last-child:not(:first-child) { width: 70%; }
+@keyframes skPulse { from { opacity: .45; } to { opacity: 1; } }
+
+button, a, select, input { touch-action: manipulation; }
+:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+/* tin ngoài màn hình không phải vẽ cho tới khi cuộn tới */
+.news-card { content-visibility: auto; contain-intrinsic-size: auto 150px; }
+@media (prefers-reduced-motion: reduce) { .sk, .dot { animation: none; } .view.active { animation: none; } }
+
+.sig-empty { display: none; margin: 0; font-size: 14px; line-height: 1.65; color: var(--label); }
+.signal-panel.empty .sig-empty { display: block; }
+.signal-panel.empty .quality, .signal-panel.empty .grid-2, .signal-panel.empty .levels, .signal-panel.no-plan .levels, .signal-panel.no-plan .grid-2 { display: none; }
+.hub-link { margin-top: auto; margin-bottom: 10px; }
+.hub-link .kbd { margin-left: auto; }
+/* nền tối khớp biểu đồ, không chớp trắng lúc tải */
+.chart-box, .chart-loading { background: #0a0a0a; color: var(--muted); }

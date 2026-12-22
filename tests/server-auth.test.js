@@ -118,7 +118,7 @@ test('API đọc công khai (market) bị giới hạn tần suất theo IP, kh�
   // chỉ cần đo lúc nào limitPublic() tự chặn bằng 429, không quan tâm lỗi 400 phía sau nó.
   let limited = false;
   for (let i = 0; i < 125 && !limited; i++) {
-    const res = await request('/api/market/ticker24h');
+    const res = await request('/api/market/klines');
     if (res.status === 429) limited = true;
   }
   assert(limited, 'phải có lúc bị 429 sau nhiều lần gọi liên tiếp');

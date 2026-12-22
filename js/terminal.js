@@ -5,7 +5,8 @@
 import { checkAuth, logout } from './auth.js';
 import { getJson, postJson } from './request/apiClient.js';
 import { CONFIG } from './config.js';
-import { fetchWatchPrices, buildTicker } from './watchlist.js';
+import { buildTicker } from './watchlist.js';
+import { startQuotes } from './quotes.js';
 
 checkAuth();
 
@@ -46,7 +47,6 @@ const LEGACY_HISTORY_KEY = 'tx_signal_history';
 const COOLDOWN_KEY = `xc_cooldown_until:${getUser().email}`;
 const WELCOME_KEY = 'xc_welcome_hidden';
 const HISTORY_LIMIT = 50;
-const PRICE_REFRESH_MS = 2000;
 const STRUCTURE_REFRESH_MS = 60000;
 const PENDING_EXPIRE_MS = 24 * 60 * 60 * 1000;
 const TELEGRAM_URL = 'https://t.me/VipLEVIATHANFX';
@@ -140,8 +140,11 @@ function toast(message, isError = false) {
   toast.timer = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
+// Khung chờ có hình dạng gần giống nội dung sắp hiện.
+const skeleton = lines => `<div class="sk" role="status" aria-label="Đang tải">${'<i></i>'.repeat(lines)}</div>`;
+
 function bindText(key, value) {
-  $$(`[data-bind-text="${key}"]`).forEach(el => { el.textContent = value; });
+  $$(`[data-bind-text="${key}"]`).forEach(el => { if (el.textContent !== value) el.textContent = value; });
 }
 
 // ---------- điều hướng ----------
@@ -202,7 +205,7 @@ function onControlChange(key, value) {
     state.news = null;
     bindText('price', '--');
     bindText('updated', 'Đang kết nối...');
-    refreshPrice();
+    showPrice();
   }
   if (key === 'symbol' || key === 'tf') {
     state.structure = null;
@@ -223,17 +226,33 @@ function onControlChange(key, value) {
 // ---------- biểu đồ TradingView ----------
 function chartConfigKey() { return `${prefs.symbol}|${prefs.tf}|${prefs.source}|${prefs.mode}`; }
 
-function mountChart(slot) {
+// Thư viện biểu đồ nằm ở máy chủ TradingView: tải song song để trang hiện ngay, không phải chờ nó.
+let tvLibrary = null;
+function loadTradingView() {
+  if (window.TradingView) return Promise.resolve();
+  tvLibrary ??= new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = 'https://s3.tradingview.com/tv.js';
+    el.onload = resolve;
+    el.onerror = () => { tvLibrary = null; el.remove(); reject(new Error('tv.js')); };
+    document.head.append(el);
+  });
+  return tvLibrary;
+}
+
+async function mountChart(slot) {
   const key = chartConfigKey();
   if (state.charts[slot] === key) return;
   const containerId = slot === 'main' ? 'tv-chart-main' : 'tv-chart-rt';
   const loading = $(slot === 'main' ? '#tv-loading-main' : '#tv-loading-rt');
   const container = document.getElementById(containerId);
   if (!container) return;
-  if (typeof window.TradingView === 'undefined') {
+  try { await loadTradingView(); } catch {
     if (loading) { loading.textContent = 'Không tải được thư viện TradingView. Kiểm tra kết nối mạng rồi tải lại trang.'; loading.classList.remove('hidden'); }
     return;
   }
+  // trong lúc chờ, người dùng có thể đã đổi mã/khung (lượt gọi sau sẽ lo) hoặc lượt khác đã vẽ xong
+  if (key !== chartConfigKey() || state.charts[slot] === key) return;
   state.charts[slot] = key;
   container.innerHTML = '';
   loading?.classList.remove('hidden');
@@ -241,7 +260,7 @@ function mountChart(slot) {
 
   const symbol = SYMBOLS[prefs.symbol].tv[prefs.source];
   const full = slot === 'rt' || prefs.mode === 'hybrid';
-  const dark = prefs.mode === 'hybrid';
+  const dark = true; // cùng tông với trang, bớt chói
   const options = {
     container_id: containerId,
     width: '100%',
@@ -286,29 +305,60 @@ function mountChart(slot) {
 }
 
 // ---------- giá realtime ----------
-async function refreshPrice() {
-  const sym = prefs.symbol;
-  try {
-    const t = await getJson(`/api/market/ticker24h?symbol=${encodeURIComponent(sym)}`);
-    if (sym !== prefs.symbol) return;
-    state.ticker = t;
-    state.prevPrice = state.price;
-    state.price = Number(t.price);
-    const priceText = fmtSym(state.price);
-    bindText('price', priceText);
+// Máy chủ đẩy giá mọi mã qua một kết nối (js/quotes.js). Đổi mã là có giá ngay, không phải hỏi lại.
+const quotes = {};
+const watchPrices = quotes; // dải giá, trạng thái lệnh và phần đầu trang dùng chung một bản ghi
+const calmMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let feedState = { state: 'connecting', at: null, stale: [] };
+
+function flashPrice(el, up) {
+  if (calmMotion.matches || !el.offsetParent) return;
+  el.animate([{ backgroundColor: up ? 'rgba(45,212,191,.28)' : 'rgba(251,113,133,.28)' }, { backgroundColor: 'transparent' }], { duration: 380, easing: 'ease-out' });
+}
+
+function onQuotes(list) {
+  for (const q of list) quotes[q.symbol] = { ...q, price: Number(q.price), change: Number(q.change) };
+  buildTicker(CONFIG.WATCH_SYMBOLS, watchPrices);
+  for (const q of list) if (SYMBOLS[q.symbol]) trackHistory(q.symbol, Number(q.price));
+  if (list.some(q => q.symbol === prefs.symbol)) showPrice();
+}
+
+function showPrice() {
+  const t = quotes[prefs.symbol];
+  if (!t) return;
+  state.ticker = t;
+  state.prevPrice = state.price;
+  state.price = t.price;
+  const moved = state.prevPrice !== null && state.price !== state.prevPrice;
+  bindText('price', fmtSym(state.price));
+  if (moved) {
+    const up = state.price > state.prevPrice;
     $$('[data-bind-text="price"]').forEach(el => {
-      el.classList.remove('up', 'down');
-      if (state.prevPrice !== null && state.price !== state.prevPrice) el.classList.add(state.price > state.prevPrice ? 'up' : 'down');
+      el.classList.toggle('up', up);
+      el.classList.toggle('down', !up);
+      flashPrice(el, up);
     });
-    bindText('updated', `${t.sourceSymbol} · ${STATUS_TEXT[t.status] || t.status} · nhận ${timeVN(t.receivedAt)}`);
-    $('#stream-dot')?.classList.toggle('off', t.status !== 'live');
-    renderTickerSide();
-    trackHistory(sym, state.price);
-    updateResultCard();
-  } catch (err) {
-    bindText('updated', 'Mất kết nối dữ liệu · thử lại...');
-    $('#stream-dot')?.classList.add('off');
   }
+  renderTickerSide();
+  renderFeedState();
+  updateResultCard();
+}
+
+// Luôn nói rõ giá đang mới hay cũ, không để số cũ trông như đang chạy.
+function renderFeedState() {
+  const t = quotes[prefs.symbol];
+  const stale = feedState.stale.includes(prefs.symbol);
+  const ok = !stale && (feedState.state === 'live' || feedState.state === 'polling');
+  if (t) {
+    bindText('updated', ok
+      ? `${t.sourceSymbol} · ${STATUS_TEXT[t.status] || t.status} · ${timeVN(feedState.at)}`
+      : `${t.sourceSymbol} · giá lúc ${timeVN(t.receivedAt)}`);
+  }
+  $('#stream-dot')?.classList.toggle('off', !ok || t?.status !== 'live');
+  const banner = $('#net-banner');
+  const message = feedState.state === 'offline' ? 'Mất kết nối. Đang tự nối lại, giá đang hiện là giá cũ.'
+    : stale ? `Nguồn giá ${prefs.symbol} đang chậm, giá đang hiện là giá cũ.` : '';
+  if (banner && banner.textContent !== message) { banner.textContent = message; banner.hidden = !message; }
 }
 
 function renderTickerSide() {
@@ -347,34 +397,41 @@ async function loadStructure(force = false) {
   renderSignalCard();
 }
 
+// Máy chủ trả nhãn tiếng Anh (dùng cho logic); giao diện chỉ hiện tiếng Việt.
+const VI_LABEL = {
+  Uptrend: 'Tăng', Downtrend: 'Giảm', Sideway: 'Đi ngang', Low: 'Thấp', Normal: 'Bình thường', High: 'Cao',
+  'Volume thấp': 'Thấp', 'Volume trung bình': 'Trung bình', 'Volume cao': 'Cao',
+  'High opportunity': 'Cơ hội cao', 'Moderate opportunity': 'Cơ hội vừa', 'Low opportunity': 'Cơ hội thấp',
+};
+const vi = label => VI_LABEL[label] || label;
 const trendClass = t => (t === 'Uptrend' ? 'up' : t === 'Downtrend' ? 'down' : 'flat');
 
 function renderStructure() {
   const s = state.structure;
   if (!s) return;
   const trendEl = $('#st-trend');
-  trendEl.textContent = s.trend;
+  trendEl.textContent = vi(s.trend);
   trendEl.className = `struct-val ${trendClass(s.trend)}`;
   $('#st-trend-sub').textContent = `${s.trendAtr >= 0 ? '+' : ''}${s.trendAtr} ATR so với EMA50 · ADX ${s.adx}`;
-  $('#st-vol').textContent = s.volatility;
+  $('#st-vol').textContent = vi(s.volatility);
   $('#st-vol-sub').textContent = s.volRatio !== null ? `${s.volRatio} lần mức kỳ vọng` : 'Không đủ dữ liệu';
-  $('#st-volume').textContent = s.volumeLabel;
+  $('#st-volume').textContent = vi(s.volumeLabel);
   $('#st-volume-sub').textContent = s.volumeRatio !== null ? `${s.volumeRatio} lần trung bình (nến đang chạy)` : 'Nguồn không có volume';
   $('#st-opp').textContent = `${s.opportunity}/100`;
   $('#st-opp-bar').style.width = `${s.opportunity}%`;
-  $('#struct-label').textContent = s.opportunityLabel;
+  $('#struct-label').textContent = vi(s.opportunityLabel);
   $('#st-notes').innerHTML = s.notes.map(n => `<li>${esc(n)}</li>`).join('');
   $('#st-source').textContent = `Nguồn: TradingView scanner (${s.source}). Volume của CFD là tick volume, không phải khối lượng giao dịch thật. Cập nhật: ${dateTimeVN(s.updatedAt)} (UTC+7).`;
 
   // thẻ bên cửa sổ realtime
   const rt = $('#rt-trend');
-  rt.textContent = s.trend;
+  rt.textContent = vi(s.trend);
   rt.className = `struct-val ${trendClass(s.trend)}`;
   $('#rt-opp-bar').style.width = `${s.opportunity}%`;
   $('#rt-opp').textContent = `${s.opportunity}/100`;
   $('#rt-adx').textContent = Number.isFinite(s.adx) ? s.adx : '--';
   $('#rt-rsi').textContent = Number.isFinite(s.rsi) ? s.rsi : '--';
-  $('#rt-vol').textContent = s.volatility;
+  $('#rt-vol').textContent = vi(s.volatility);
 }
 
 async function loadTimeframeStrip() {
@@ -388,7 +445,7 @@ async function loadTimeframeStrip() {
   strip.innerHTML = results.map((r, i) => {
     if (r.status !== 'fulfilled') return `<div class="card tf-cell"><div class="k">${TF_LABEL[tfs[i]]}</div><div class="tf-trend" style="color:var(--muted)">--</div></div>`;
     const s = r.value;
-    return `<div class="card tf-cell"><div class="k">${TF_LABEL[tfs[i]]} · ${s.opportunity}/100</div><div class="tf-trend ${trendClass(s.trend)}">${esc(s.trend)}</div><div class="struct-sub">RSI ${s.rsi} · ADX ${s.adx}</div></div>`;
+    return `<div class="card tf-cell"><div class="k">${TF_LABEL[tfs[i]]} · ${s.opportunity}/100</div><div class="tf-trend ${trendClass(s.trend)}">${esc(vi(s.trend))}</div><div class="struct-sub">RSI ${s.rsi} · ADX ${s.adx}</div></div>`;
   }).join('');
 }
 
@@ -596,6 +653,9 @@ function renderSignalCard() {
   const action = $('#sig-action');
   $('#sig-meta').textContent = `${prefs.symbol} · ${TF_LABEL[s?.timeframe] || TF_LABEL[prefs.tf]}`;
   $('#sig-opp').textContent = st ? `${st.opportunity}` : '--';
+  // chưa phân tích hoặc đứng ngoài thì không bày các ô giá trống
+  $('#signal-card').classList.toggle('empty', !s);
+  $('#signal-card').classList.toggle('no-plan', s?.direction === 'WAIT');
 
   if (!s) {
     $('#sig-badge').textContent = `Chưa phân tích - ${prefs.tf}`;
@@ -607,7 +667,7 @@ function renderSignalCard() {
     ['#sig-rr', '#sig-entry', '#sig-sl', '#sig-tp', '#sig-tp2', '#sig-tp3'].forEach(id => { $(id).textContent = '--'; });
     ['#sig-order', '#sig-sl-sub', '#sig-tp-sub'].forEach(id => { $(id).innerHTML = '&nbsp;'; });
     $('#sig-regime').textContent = st
-      ? `Cấu trúc thị trường (chưa phải phân tích lệnh): ${st.trend} · Volatility ${st.volatility} · ${st.opportunityLabel}.`
+      ? `Xu hướng ${vi(st.trend).toLowerCase()}, biến động ${vi(st.volatility).toLowerCase()}, ${vi(st.opportunityLabel).toLowerCase()}. Đây là bối cảnh chung, chưa phải lệnh.`
       : 'Sẵn sàng phân tích theo giá thị trường';
     return;
   }
@@ -1095,7 +1155,7 @@ async function loadPro(force = false) {
   const sym = PRO_SYMBOLS.includes(prefs.symbol) ? prefs.symbol : 'XAUUSD';
   const key = `${sym}:${prefs.tf}`;
   if (state.pro && state.pro.key === key && !force) { renderPro(); return; }
-  if (!state.pro || state.pro.key !== key) box.innerHTML = '<div class="hint">Đang đọc thị trường bằng các chỉ báo...</div>';
+  if (!state.pro || state.pro.key !== key) box.innerHTML = skeleton(4);
   try {
     const data = await getJson(`/api/analysis/pro?symbol=${encodeURIComponent(sym)}&tf=${encodeURIComponent(prefs.tf)}`);
     if (`${sym}:${prefs.tf}` !== key) return;
@@ -1194,7 +1254,7 @@ async function loadTrend() {
 async function loadNews(force = false) {
   const sym = prefs.symbol;
   if (state.news && state.news.symbol === sym && !force) { renderNews(); return; }
-  $('#news-grid').innerHTML = '<div class="card news-card"><div class="news-title">Đang tải tin tức...</div></div>';
+  $('#news-grid').innerHTML = `<div class="card news-card">${skeleton(3)}</div>`.repeat(6);
   try {
     const data = await getJson(`/api/feed/news?symbol=${encodeURIComponent(sym)}`);
     if (sym !== prefs.symbol) return;
@@ -1285,6 +1345,7 @@ function openQuotaModal(message) {
 }
 
 function openHub() {
+  closeSheets();
   $('#hub-user').textContent = `${user.name}${user.email ? ` · ${user.email}` : ''}`;
   $('#hub-quota').textContent = quotaText();
   const s = latestSignal();
@@ -1404,17 +1465,10 @@ function bindEvents() {
   });
 
   window.addEventListener('popstate', () => setView(viewFromPath(), { push: false }));
-  window.addEventListener('pageshow', event => { if (event.persisted) { refreshPrice(); loadUsage(); } });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPrice(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) loadUsage(); });
 }
 
-// ---------- thanh chạy giá (giữ từ bản trước) ----------
-const watchPrices = {};
-const TICKER_REFRESH_MS = 3000;
-async function refreshTicker() {
-  await fetchWatchPrices(CONFIG.WATCH_SYMBOLS, watchPrices);
-  buildTicker(CONFIG.WATCH_SYMBOLS, watchPrices);
-}
+// ---------- đồng hồ ----------
 function updateTickerClock() {
   const el = document.getElementById('tb-clock');
   if (el) el.textContent = timeVN();
@@ -1433,13 +1487,15 @@ function init() {
   setView(viewFromPath(), { push: false });
   if (location.pathname !== VIEW_PATH[state.view]) history.replaceState({ view: state.view }, '', VIEW_PATH[state.view]);
 
-  refreshPrice();
+  buildTicker(CONFIG.WATCH_SYMBOLS, watchPrices);
+  startQuotes({
+    symbols: [...new Set([...CONFIG.WATCH_SYMBOLS.map(w => w.sym), ...Object.keys(SYMBOLS)])],
+    onQuotes,
+    onState: next => { feedState = next; renderFeedState(); },
+  });
   loadStructure();
   loadUsage();
-  refreshTicker();
   updateTickerClock();
-  setInterval(() => { if (!document.hidden) refreshTicker(); }, TICKER_REFRESH_MS);
-  setInterval(() => { if (!document.hidden) refreshPrice(); }, PRICE_REFRESH_MS);
   setInterval(() => { if (!document.hidden) loadStructure(); }, STRUCTURE_REFRESH_MS);
   // Xu hướng và phân tích chuyên sâu: làm mới mỗi phút khi đang xem Bản tín hiệu.
   setInterval(() => { if (!document.hidden && state.view === 'signals') { loadTrend(); loadPro(true); } }, 60000);

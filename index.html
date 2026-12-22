@@ -6,7 +6,7 @@
 <title>XCapital AI Signal</title>
 <meta name="description" content="XCapital AI là terminal hỗ trợ theo dõi thị trường, xem biểu đồ TradingView, phân tích đa khung thời gian và lập kế hoạch giao dịch tham khảo bằng AI.">
 <link rel="canonical" href="https://xcapitalfx.net/home/chartrealtime">
-<link rel="icon" type="image/png" href="/assets/favicon.png?v=2">
+<link rel="icon" type="image/png" href="/assets/logo-128.png?v=1">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://xcapitalfx.net/home/chartrealtime">
 <meta property="og:site_name" content="XCapital AI">
@@ -23,11 +23,13 @@
 <meta name="twitter:image" content="https://xcapitalfx.net/assets/favicon.svg.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Inter:wght@400;500;600;700;800&family=Caveat:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@500;600;700;800&family=Caveat:wght@700&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@500;600;700;800&family=Caveat:wght@700&display=swap"></noscript>
 <link rel="stylesheet" href="/css/terminal.css?v=20">
-<script src="https://s3.tradingview.com/tv.js"></script>
+<link rel="preload" as="script" href="https://s3.tradingview.com/tv.js">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3.5-4 3 2.5L20 7"/></symbol><symbol id="i-signals" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3z"/></symbol><symbol id="i-structure" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-10"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></symbol><symbol id="i-news" viewBox="0 0 24 24"><path d="M5 5h11v14H7a2 2 0 0 1-2-2V5zM16 9h3v8a2 2 0 0 1-2 2M8 9h5M8 12.5h5M8 16h3"/></symbol><symbol id="i-assistant" viewBox="0 0 24 24"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4v-4H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></symbol><symbol id="i-realtime" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 20.5h6"/></symbol><symbol id="i-hub" viewBox="0 0 24 24"><path d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol></svg>
 
 <div class="app">
 
@@ -35,23 +37,24 @@
   <aside class="sidebar">
     <div>
       <div class="brand">
-        <div class="brand-mark"><img src="/assets/favicon.png?v=2" alt="X Capital"></div>
+        <div class="brand-mark"><img src="/assets/logo-128.png?v=1" alt="X Capital"></div>
         <div>
           <div class="brand-name">X Capital AI</div>
           <div class="brand-sub">Trade Intelligence V2.5</div>
         </div>
       </div>
       <nav class="nav" id="nav">
-        <button class="nav-btn" data-view="chart" type="button"><span class="ico">📊</span><span>Bản biểu đồ</span></button>
-        <button class="nav-btn" data-view="signals" type="button"><span class="ico">⚡</span><span>Bản tín hiệu</span></button>
-        <button class="nav-btn" data-view="structure" type="button"><span class="ico">🏛️</span><span>Cấu trúc thị trường</span></button>
-        <button class="nav-btn" data-view="calendar" type="button"><span class="ico">📅</span><span>Lịch kinh tế</span></button>
-        <button class="nav-btn" data-view="news" type="button"><span class="ico">📡</span><span>Radar tin tức</span></button>
-        <button class="nav-btn" data-view="assistant" type="button"><span class="ico">🤖</span><span>Trợ lý phân tích</span></button>
-        <button class="nav-btn" data-view="realtime" type="button"><span class="ico">🪟</span><span>Cửa sổ realtime</span></button>
+        <button class="nav-btn" data-view="chart" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span>Bản biểu đồ</span></button>
+        <button class="nav-btn" data-view="signals" type="button"><svg class="ico" aria-hidden="true"><use href="#i-signals"/></svg><span>Bản tín hiệu</span></button>
+        <button class="nav-btn" data-view="structure" type="button"><svg class="ico" aria-hidden="true"><use href="#i-structure"/></svg><span>Cấu trúc thị trường</span></button>
+        <button class="nav-btn" data-view="calendar" type="button"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg><span>Lịch kinh tế</span></button>
+        <button class="nav-btn" data-view="news" type="button"><svg class="ico" aria-hidden="true"><use href="#i-news"/></svg><span>Radar tin tức</span></button>
+        <button class="nav-btn" data-view="assistant" type="button"><svg class="ico" aria-hidden="true"><use href="#i-assistant"/></svg><span>Trợ lý phân tích</span></button>
+        <button class="nav-btn" data-view="realtime" type="button"><svg class="ico" aria-hidden="true"><use href="#i-realtime"/></svg><span>Cửa sổ realtime</span></button>
       </nav>
     </div>
 
+    <button class="nav-btn hub-link" data-action="open-hub" type="button"><svg class="ico" aria-hidden="true"><use href="#i-hub"/></svg><span>X Capital Hub</span><span class="kbd">H</span></button>
     <div class="status-card">
       <div class="status-top">
         <span class="k">Trạng thái</span>
@@ -71,6 +74,8 @@
       <div class="tb-strip"><div class="tb-scroll" id="ticker-strip"></div></div>
       <div class="tb-clock" id="tb-clock">--:--:--</div>
     </div>
+
+    <div class="net-banner" id="net-banner" role="status" aria-live="polite" hidden></div>
 
     <!-- header desktop -->
     <header class="topbar">
@@ -123,7 +128,7 @@
     <!-- header mobile -->
     <div class="m-header">
       <div class="m-brand">
-        <div class="brand-mark"><img src="/assets/favicon.png?v=2" alt="X Capital"></div>
+        <div class="brand-mark"><img src="/assets/logo-128.png?v=1" alt="X Capital"></div>
         <div>
           <div class="brand-name">X Capital AI</div>
           <div class="brand-sub">Trade Intel v2.5</div>
@@ -189,6 +194,7 @@
                   <div class="quality-grade" id="sig-grade">--</div>
                 </div>
               </div>
+              <p class="sig-empty">Bấm <b>Quét phân tích</b> để xem điểm vào, dừng lỗ và ba mức chốt lời cho <span data-bind-text="symtf">XAUUSD</span>.</p>
               <div class="grid-2">
                 <div class="card metric"><div class="k">R:R</div><div class="metric-val" id="sig-rr">--</div></div>
                 <div class="card metric"><div class="k">Cơ hội (cấu trúc)</div><div class="metric-val" id="sig-opp">--</div></div>
@@ -200,7 +206,7 @@
                 <div class="level tp"><div class="k">TP2</div><div class="level-val" id="sig-tp2">--</div></div>
                 <div class="level tp"><div class="k">TP3</div><div class="level-val" id="sig-tp3">--</div></div>
               </div>
-              <div class="card regime"><div class="k">Regime</div><div class="regime-text" id="sig-regime">Sẵn sàng phân tích theo giá thị trường</div></div>
+              <div class="card regime"><div class="k">Bối cảnh</div><div class="regime-text" id="sig-regime">Sẵn sàng phân tích theo giá thị trường</div></div>
             </div>
             <div class="sig-actions">
               <button class="scan-btn" data-action="scan" type="button">Quét phân tích XAUUSD</button>
@@ -246,9 +252,9 @@
             <button class="btn ghost" data-action="refresh-pro" type="button">Làm mới</button>
           </div>
         </div>
-        <div class="panel agent-card" id="pro-card"><div class="hint">Đang đọc thị trường bằng các chỉ báo...</div></div>
+        <div class="panel agent-card" id="pro-card"><div class="sk" role="status" aria-label="Đang tải"><i></i><i></i><i></i><i></i></div></div>
 
-        <div class="panel trend-bar section-gap" id="trend-bar"><div class="hint">Đang đọc xu hướng...</div></div>
+        <div class="panel trend-bar section-gap" id="trend-bar"><div class="sk" role="status" aria-label="Đang tải"><i></i></div></div>
 
         <div class="page-head section-gap">
           <div><div class="eyebrow">Nhật ký</div><div class="page-title" style="font-size:17px">Lịch sử tín hiệu</div></div>
@@ -275,9 +281,9 @@
           </div>
         </div>
         <div class="struct-grid">
-          <div class="card struct-card"><div class="k">Trend</div><div class="struct-val" id="st-trend">--</div><div class="struct-sub" id="st-trend-sub">--</div></div>
-          <div class="card struct-card"><div class="k">Volatility</div><div class="struct-val" id="st-vol">--</div><div class="struct-sub" id="st-vol-sub">--</div></div>
-          <div class="card struct-card"><div class="k">Volume</div><div class="struct-val" id="st-volume">--</div><div class="struct-sub" id="st-volume-sub">--</div></div>
+          <div class="card struct-card"><div class="k">Xu hướng</div><div class="struct-val" id="st-trend">--</div><div class="struct-sub" id="st-trend-sub">--</div></div>
+          <div class="card struct-card"><div class="k">Biến động</div><div class="struct-val" id="st-vol">--</div><div class="struct-sub" id="st-vol-sub">--</div></div>
+          <div class="card struct-card"><div class="k">Khối lượng</div><div class="struct-val" id="st-volume">--</div><div class="struct-sub" id="st-volume-sub">--</div></div>
           <div class="card struct-card"><div class="k">Market opportunity</div><div class="struct-val" id="st-opp">--</div><div class="struct-sub">Độ đáng chú ý · tham khảo</div><div class="meter"><i id="st-opp-bar" style="width:0%"></i></div></div>
         </div>
         <div class="tf-strip" id="tf-strip"></div>
@@ -388,10 +394,10 @@
               <div class="struct-val" id="rt-trend">--</div>
               <div class="meter"><i id="rt-opp-bar" style="width:0%"></i></div>
               <div style="margin-top:10px">
-                <div class="rt-row"><span>Opportunity</span><b id="rt-opp">--</b></div>
+                <div class="rt-row"><span>Mức cơ hội</span><b id="rt-opp">--</b></div>
                 <div class="rt-row"><span>ADX</span><b id="rt-adx">--</b></div>
                 <div class="rt-row"><span>RSI</span><b id="rt-rsi">--</b></div>
-                <div class="rt-row"><span>Volatility</span><b id="rt-vol">--</b></div>
+                <div class="rt-row"><span>Biến động</span><b id="rt-vol">--</b></div>
               </div>
               <div class="hint" style="margin-top:10px">Xu hướng tự động theo dữ liệu kỹ thuật. Không phải lời khuyên đầu tư.</div>
             </div>
@@ -403,29 +409,28 @@
   </main>
 </div>
 
-<!-- nút Hub -->
-<button class="hub-fab" data-action="open-hub" type="button">⚡ <span class="hub-label">Mở X Capital Hub</span></button>
-
 <!-- thanh điều hướng mobile -->
 <nav class="m-nav" aria-label="Điều hướng chính">
-  <button data-view="chart" type="button"><span class="ico">📊</span><span>Biểu đồ</span></button>
-  <button data-view="calendar" type="button"><span class="ico">📅</span><span>Lịch</span></button>
-  <button data-view="assistant" type="button"><span class="ico">🤖</span><span>Trợ lý</span></button>
-  <button data-action="open-more" type="button"><span class="ico">☰</span><span>Thêm</span></button>
+  <button data-view="chart" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span>Biểu đồ</span></button>
+  <button data-view="signals" type="button"><svg class="ico" aria-hidden="true"><use href="#i-signals"/></svg><span>Tín hiệu</span></button>
+  <button data-view="calendar" type="button"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg><span>Lịch</span></button>
+  <button data-view="assistant" type="button"><svg class="ico" aria-hidden="true"><use href="#i-assistant"/></svg><span>Trợ lý</span></button>
+  <button data-action="open-more" type="button"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg><span>Thêm</span></button>
 </nav>
 <div class="drawer-backdrop" id="sheet-backdrop" data-action="close-sheets"></div>
 <div class="m-more" id="m-more">
   <div class="drawer-head"><span class="k">Tất cả mục</span><button class="x-btn" data-action="close-sheets" type="button">×</button></div>
   <nav class="nav">
-    <button class="nav-btn" data-view="chart" type="button"><span class="ico">📊</span><span>Bản biểu đồ</span></button>
-    <button class="nav-btn" data-view="signals" type="button"><span class="ico">⚡</span><span>Bản tín hiệu</span></button>
-    <button class="nav-btn" data-view="structure" type="button"><span class="ico">🏛️</span><span>Cấu trúc thị trường</span></button>
-    <button class="nav-btn" data-view="calendar" type="button"><span class="ico">📅</span><span>Lịch kinh tế</span></button>
-    <button class="nav-btn" data-view="news" type="button"><span class="ico">📡</span><span>Radar tin tức</span></button>
-    <button class="nav-btn" data-view="assistant" type="button"><span class="ico">🤖</span><span>Trợ lý phân tích</span></button>
-    <button class="nav-btn" data-view="realtime" type="button"><span class="ico">🪟</span><span>Cửa sổ realtime</span></button>
+    <button class="nav-btn" data-view="chart" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span>Bản biểu đồ</span></button>
+    <button class="nav-btn" data-view="signals" type="button"><svg class="ico" aria-hidden="true"><use href="#i-signals"/></svg><span>Bản tín hiệu</span></button>
+    <button class="nav-btn" data-view="structure" type="button"><svg class="ico" aria-hidden="true"><use href="#i-structure"/></svg><span>Cấu trúc thị trường</span></button>
+    <button class="nav-btn" data-view="calendar" type="button"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg><span>Lịch kinh tế</span></button>
+    <button class="nav-btn" data-view="news" type="button"><svg class="ico" aria-hidden="true"><use href="#i-news"/></svg><span>Radar tin tức</span></button>
+    <button class="nav-btn" data-view="assistant" type="button"><svg class="ico" aria-hidden="true"><use href="#i-assistant"/></svg><span>Trợ lý phân tích</span></button>
+    <button class="nav-btn" data-view="realtime" type="button"><svg class="ico" aria-hidden="true"><use href="#i-realtime"/></svg><span>Cửa sổ realtime</span></button>
   </nav>
   <div class="btn-row" style="margin-top:14px">
+    <button class="btn ghost" data-action="open-hub" type="button">X Capital Hub</button>
     <button class="btn ghost" data-action="settings-mobile" type="button">Nguồn &amp; chart mode</button>
     <button class="btn ghost" data-action="logout" type="button">Đăng xuất</button>
   </div>

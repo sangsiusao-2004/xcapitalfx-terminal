@@ -64,34 +64,33 @@ export async function fetchWatchPrices(watchSymbols, watchPrices) {
   }
 }
 
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+const tickerPrice = p => (p.price > 1000 ? p.price.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : p.price.toFixed(3));
+
+// Dựng dải một lần (nội dung lặp 2 lần để chạy vòng liền mạch), các lần sau chỉ sửa con số đã đổi
+// nên hiệu ứng chạy không bị khựng.
 export function buildTicker(watchSymbols, watchPrices) {
   const strip = document.getElementById('ticker-strip');
   if (!strip) return;
-  const items = watchSymbols.map(w => {
-    const p    = watchPrices[w.sym];
-    const cls  = p ? changeClass(p.change) : '';
-    const pStr = p
-      ? (p.price > 1000
-          ? p.price.toLocaleString('en-US', { maximumFractionDigits: 1 })
-          : p.price.toFixed(3))
-      : '--';
-    const chg = p ? formatChange(p.change) : '';
-    const basis = p?.changeBasis === 'prev_close' ? '% so với đóng cửa phiên trước' : '% trong 24 giờ';
-    return `<span class="ticker-item" title="${w.label}: ${basis}">
-      <span class="t-sym">${w.label}</span>
-      <span class="t-price">${pStr}</span>
-      <span class="t-chg ${cls}">${chg}</span>
-    </span>`;
-  }).join('');
-  strip.innerHTML = items + items;
-  // Tốc độ đều ~45px/giây trên mọi màn hình: thời gian = nửa chiều dài dải ÷ tốc độ. Chỉ đặt lại khi độ dài
-  // đổi đáng kể, để mỗi lần cập nhật giá (3 giây/lần) không làm dải giật về đầu.
+  if (!strip.childElementCount) {
+    const item = w => `<span class="ticker-item" data-sym="${w.sym}"><span class="t-sym">${w.label}</span><span class="t-price">--</span><span class="t-chg"></span></span>`;
+    const items = watchSymbols.map(item).join('');
+    strip.innerHTML = items + items;
+  }
+  strip.querySelectorAll('.ticker-item').forEach(el => {
+    const p = watchPrices[el.dataset.sym];
+    if (!p) return;
+    const [, price, chg] = el.children;
+    setText(price, tickerPrice(p));
+    setText(chg, formatChange(p.change));
+    chg.className = `t-chg ${changeClass(p.change)}`;
+    el.title = p.changeBasis === 'prev_close' ? '% so với đóng cửa phiên trước' : '% trong 24 giờ';
+  });
+  // Tốc độ đều ~45px/giây: chỉ tính lại khi mới có giá hoặc đổi bề rộng đáng kể.
   const half = strip.scrollWidth / 2;
-  if (half > 0) {
-    const seconds = Math.max(20, Math.round(half / 45));
-    if (Math.abs((Number(strip.dataset.tbSeconds) || 0) - seconds) > 2) {
-      strip.dataset.tbSeconds = String(seconds);
-      strip.style.setProperty('--tb-duration', `${seconds}s`);
-    }
+  const seconds = Math.max(20, Math.round(half / 45));
+  if (half > 0 && Math.abs((Number(strip.dataset.tbSeconds) || 0) - seconds) > 2) {
+    strip.dataset.tbSeconds = String(seconds);
+    strip.style.setProperty('--tb-duration', `${seconds}s`);
   }
 }
