@@ -225,7 +225,54 @@ async function recordUsage(email) {
   return buildStatus({ email: normalizedEmail, ...access, usage: next });
 }
 
+// ---- Thống kê lượt phân tích cho trang admin ----
+const CHART_DAYS = 14;
+const PAGE = 1000; // Supabase giới hạn số dòng mỗi lần trả, phải lấy từng trang
+
+const shiftDay = (key, days) => new Date(Date.parse(`${key}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+
+async function listUsageRows() {
+  if (!useSupabase()) return Object.values(readStore());
+  const rows = [];
+  for (;;) {
+    const page = await supabaseRequest('GET', USAGE_TABLE,
+      `?select=email,usage_date,count,last_used_at&order=usage_date.desc,email.asc&limit=${PAGE}&offset=${rows.length}`);
+    if (!page || !page.length) break;
+    rows.push(...page.map(r => ({ email: r.email, usageDate: r.usage_date, count: r.count, lastUsedAt: r.last_used_at })));
+  }
+  return rows;
+}
+
+// Ngày tính theo giờ Việt Nam, "7 ngày" và "30 ngày" gồm cả hôm nay.
+function summarizeUsage(rows, today = todayKey()) {
+  const days = Array.from({ length: CHART_DAYS }, (_, i) => shiftDay(today, i - CHART_DAYS + 1));
+  const weekFrom = shiftDay(today, -6);
+  const monthFrom = shiftDay(today, -29);
+  const users = {};
+  for (const row of rows) {
+    const email = normalizeEmail(row.email);
+    const count = Number(row.count) || 0;
+    if (!email || !count) continue;
+    const u = users[email] || (users[email] = { today: 0, week: 0, month: 0, total: 0, activeDays: 0, lastUsedAt: null, daily: days.map(() => 0) });
+    const day = String(row.usageDate).slice(0, 10);
+    u.total += count;
+    if (day === today) u.today += count;
+    if (day >= weekFrom) u.week += count;
+    if (day >= monthFrom) { u.month += count; u.activeDays += 1; }
+    const slot = days.indexOf(day);
+    if (slot >= 0) u.daily[slot] += count;
+    if (row.lastUsedAt && (!u.lastUsedAt || new Date(row.lastUsedAt) > new Date(u.lastUsedAt))) u.lastUsedAt = row.lastUsedAt;
+  }
+  return { today, days, users };
+}
+
+async function getUsageOverview() {
+  return summarizeUsage(await listUsageRows());
+}
+
 module.exports = {
+  getUsageOverview,
+  _summarizeUsage: summarizeUsage,
   getUsageStatus,
   assertCanAnalyze,
   recordUsage,

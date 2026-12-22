@@ -245,6 +245,13 @@ async function routeApi(req, res, url) {
     return;
   }
 
+  // Lượt phân tích của từng khách. Tách khỏi danh sách tài khoản để phần này lỗi thì danh sách vẫn hiện.
+  if (req.method === 'GET' && url.pathname === '/api/auth/admin/usage') {
+    await assertAdmin(req, 'admin-usage');
+    sendSuccess(res, await signalQuotaService.getUsageOverview());
+    return;
+  }
+
   // Nâng/hạ gói, gia hạn cho khách. Chỉ nhận trường gói/hạn — không nhận role/hash.
   if (req.method === 'POST' && url.pathname === '/api/auth/admin/set-plan') {
     await assertAdmin(req, 'admin-plan');

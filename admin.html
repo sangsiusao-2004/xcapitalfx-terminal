@@ -53,14 +53,14 @@ button.small { min-height: 32px; padding: 0 10px; font-size: 10px; }
 #login-view .card { width: min(420px, 100%); padding: 26px; display: grid; gap: 16px; }
 
 /* Dashboard */
-#app-view { max-width: 1100px; margin: 0 auto; padding: 18px; display: grid; gap: 16px; }
+#app-view { max-width: 1280px; margin: 0 auto; padding: 18px; display: grid; gap: 16px; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 20px; }
 .topbar .who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
 .stat { padding: 14px 16px; }
 .stat b { display: block; font: 700 26px var(--head); color: var(--accent2); }
 .stat span { color: var(--muted); font: 10px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; }
-.two { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
+.two { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
 .pad { padding: 18px; display: grid; gap: 12px; }
 h2 { font: 700 15px var(--head); letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent); }
 .tablewrap { overflow-x: auto; }
@@ -77,6 +77,19 @@ td .sub { color: var(--muted); font: 11px var(--mono); }
 tr.is-locked td { opacity: .6; }
 .locknote { margin-top: 10px; color: var(--red); font: 12px/1.5 var(--mono); }
 .expired { color: var(--red); }
+.listbar { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 10px; }
+.uses b { font: 700 20px/1.1 var(--head); color: var(--accent2); }
+.uses.none b { color: var(--muted); }
+.uses .sub, .last .sub { white-space: nowrap; }
+.idle { color: var(--yellow); }
+.usage { border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
+.usage-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.usage-nums b { display: block; font: 700 20px var(--head); color: var(--accent2); }
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 64px; border-bottom: 1px solid var(--border); }
+.bars > div { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.bars i { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--accent); }
+.bars > div:hover i { background: var(--accent2); }
+.bars-axis { display: flex; justify-content: space-between; }
 .secret {
   display: none; border: 1px dashed var(--gold); border-radius: 8px; background: rgba(245,197,66,.06);
   padding: 12px; gap: 8px;
@@ -87,7 +100,16 @@ tr.is-locked td { opacity: .6; }
 .modal { width: min(440px, 100%); padding: 22px; display: grid; gap: 14px; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
-@media (max-width: 860px) { .two { grid-template-columns: 1fr; } .row { grid-template-columns: 1fr; } }
+@media (max-width: 1000px) { .two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .row { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .listbar { grid-template-columns: 1fr; }
+  #users-table thead { display: none; }
+  #users-table tr { display: grid; grid-template-columns: 1fr 1fr; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  #users-table td { border: 0; padding: 5px 4px; overflow-wrap: anywhere; }
+  #users-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font: 10px var(--mono); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 3px; }
+  #users-table td.wide { grid-column: 1 / -1; }
+}
 .agents { margin-top: 16px; }
 .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 .kv > div { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
@@ -152,14 +174,24 @@ tr.is-locked td { opacity: .6; }
 
     <section class="card pad">
       <h2>Danh sách tài khoản</h2>
-      <input id="search" type="search" placeholder="Tìm theo tên hoặc email…" aria-label="Tìm tài khoản">
+      <div class="listbar">
+        <input id="search" type="search" placeholder="Tìm theo tên hoặc email…" aria-label="Tìm tài khoản">
+        <select id="sort" aria-label="Sắp xếp danh sách">
+          <option value="new">Tài khoản mới nhất</option>
+          <option value="week">Dùng nhiều nhất (7 ngày)</option>
+          <option value="today">Dùng nhiều nhất hôm nay</option>
+          <option value="total">Tổng lượt nhiều nhất</option>
+          <option value="idle">Lâu chưa dùng nhất</option>
+        </select>
+      </div>
       <div class="tablewrap">
-        <table>
-          <thead><tr><th>Khách hàng</th><th>Gói</th><th>Hết hạn</th><th></th></tr></thead>
+        <table id="users-table">
+          <thead><tr><th>Khách hàng</th><th>Gói</th><th>Hết hạn</th><th>Lượt phân tích</th><th>Dùng gần nhất</th><th></th></tr></thead>
           <tbody id="users-body"></tbody>
         </table>
       </div>
       <div class="msg" id="list-msg" role="alert"></div>
+      <div class="msg" id="usage-msg" role="status"></div>
     </section>
   </div>
   <section class="card pad agents" id="agents-panel">
@@ -187,6 +219,7 @@ tr.is-locked td { opacity: .6; }
   <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="edit-title">
     <h2 id="edit-title">Quản lý tài khoản</h2>
     <div class="hint" id="edit-who"></div>
+    <div class="usage" id="edit-usage"></div>
     <div class="row">
       <div class="field"><label for="e-plan">Gói</label>
         <select id="e-plan"><option>Free</option><option>Pro</option><option>Premium</option><option>VIP</option></select></div>
@@ -227,7 +260,7 @@ tr.is-locked td { opacity: .6; }
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var state = { me: null, users: [], editing: null };
+  var state = { me: null, users: [], usage: null, editing: null };
 
   // ---- API ---------------------------------------------------------------
   async function api(path, opts) {
@@ -267,7 +300,7 @@ tr.is-locked td { opacity: .6; }
     } catch (e) { return ''; }
     if (me && me.role === 'admin' && (!state.me || me.email === state.me.email)) return '';
     $('edit-modal').classList.add('hidden'); $('pw-modal').classList.add('hidden');
-    state = { me: null, users: [], editing: null };
+    state = { me: null, users: [], usage: null, editing: null };
     showLogin(); setMsg($('login-msg'), SESSION_LOST_MSG);
     return SESSION_LOST_MSG;
   }
@@ -401,7 +434,7 @@ tr.is-locked td { opacity: .6; }
 
   $('logout-btn').addEventListener('click', async function () {
     await api('/api/auth/logout', { method: 'POST' }).catch(function () {});
-    state = { me: null, users: [], editing: null };
+    state = { me: null, users: [], usage: null, editing: null };
     hideSecret($('secret-box'), $('secret-pw')); showLogin();
   });
 
@@ -410,6 +443,50 @@ tr.is-locked td { opacity: .6; }
     try { state.users = await api('/api/auth/admin/users'); setMsg($('list-msg'), ''); }
     catch (err) { setMsg($('list-msg'), err.message); if (err.status === 401 || err.status === 403) showLogin(); return; }
     renderStats(); renderUsers();
+    await loadUsage();
+  }
+
+  // ---- Lượt phân tích ------------------------------------------------------
+  var NO_USE = { today: 0, week: 0, month: 0, total: 0, activeDays: 0, lastUsedAt: null, daily: [] };
+  function usageOf(u) { return (state.usage && state.usage.users[String(u.email).toLowerCase()]) || NO_USE; }
+  async function loadUsage() {
+    var note = '';
+    try { state.usage = await api('/api/auth/admin/usage'); }
+    catch (err) {
+      if (!state.me) return;
+      note = 'Chưa tải được lượt phân tích' + (state.usage ? ', đang hiện số của lần tải trước' : '') + ': ' + err.message;
+    }
+    setMsg($('usage-msg'), note);
+    renderStats(); renderUsers();
+    if (state.editing) renderUsage(state.editing);
+  }
+  // Số tự tăng khi khách phân tích, không cần tải lại trang.
+  setInterval(function () { if (state.me && !document.hidden) loadUsage(); }, 60000);
+
+  function ago(iso) {
+    var min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+    if (min < 1) return 'vừa xong';
+    if (min < 60) return min + ' phút trước';
+    if (min < 1440) return Math.floor(min / 60) + ' giờ trước';
+    return Math.floor(min / 1440) + ' ngày trước';
+  }
+  function dayMonth(key) { return key.slice(8, 10) + '/' + key.slice(5, 7); }
+  function renderUsage(u) {
+    var box = $('edit-usage'); box.textContent = '';
+    if (!state.usage) { box.appendChild(el('div', { class: 'hint', text: 'Chưa tải được lượt phân tích.' })); return; }
+    var use = usageOf(u), days = state.usage.days, max = Math.max.apply(null, use.daily.concat(1));
+    box.appendChild(el('div', { class: 'usage-nums' }, [['Hôm nay', use.today], ['7 ngày', use.week], ['30 ngày', use.month], ['Tổng', use.total]]
+      .map(function (s) { return el('div', {}, [el('b', { text: String(s[1]) }), el('span', { class: 'hint', text: s[0] })]); })));
+    if (!use.total) { box.appendChild(el('div', { class: 'hint', text: 'Khách chưa phân tích lần nào.' })); return; }
+    box.appendChild(el('label', { text: 'Lượt mỗi ngày, 14 ngày gần nhất' }));
+    var bars = el('div', { class: 'bars', role: 'img', 'aria-label': days.map(function (d, i) { return dayMonth(d) + ': ' + use.daily[i]; }).join(', ') });
+    use.daily.forEach(function (n, i) {
+      var bar = el('i'); bar.style.height = n ? Math.max(4, n / max * 100) + '%' : '0';
+      bars.appendChild(el('div', { title: dayMonth(days[i]) + ': ' + n + ' lượt' }, [bar]));
+    });
+    box.appendChild(bars);
+    box.appendChild(el('div', { class: 'bars-axis hint' }, [el('span', { text: dayMonth(days[0]) }), el('span', { text: 'cao nhất ' + Math.max.apply(null, use.daily) + ' lượt/ngày' }), el('span', { text: 'hôm nay' })]));
+    box.appendChild(el('div', { class: 'hint', text: 'Có dùng ' + use.activeDays + ' trong 30 ngày gần nhất' + (use.lastUsedAt ? ' · lần cuối ' + new Date(use.lastUsedAt).toLocaleString('vi-VN') : '') }));
   }
 
   function renderStats() {
@@ -420,30 +497,50 @@ tr.is-locked td { opacity: .6; }
       if (u.locked) lockedCount++;
     });
     var box = $('stats'); box.textContent = '';
-    [['Tổng tài khoản', users.length], ['VIP', c.VIP], ['Premium', c.Premium], ['Pro', c.Pro], ['Free', c.Free], ['Sắp hết hạn (7 ngày)', expSoon], ['Đã khoá', lockedCount]]
+    var cards = [];
+    if (state.usage) {
+      var customers = users.filter(function (u) { return u.role !== 'admin'; });
+      var sum = function (k) { return customers.reduce(function (n, u) { return n + usageOf(u)[k]; }, 0); };
+      cards = [['Lượt phân tích hôm nay', sum('today')], ['Lượt trong 7 ngày', sum('week')],
+        ['Khách dùng hôm nay', customers.filter(function (u) { return usageOf(u).today; }).length],
+        ['Khách không dùng 7 ngày', customers.filter(function (u) { return !u.locked && !usageOf(u).week; }).length]];
+    }
+    cards.concat([['Tổng tài khoản', users.length], ['VIP', c.VIP], ['Premium', c.Premium], ['Pro', c.Pro], ['Free', c.Free], ['Sắp hết hạn (7 ngày)', expSoon], ['Đã khoá', lockedCount]])
       .forEach(function (s) { box.appendChild(el('div', { class: 'card stat' }, [el('b', { text: String(s[1]) }), el('span', { text: s[0] })])); });
   }
 
   function renderUsers() {
     var q = $('search').value.trim().toLowerCase(), body = $('users-body'); body.textContent = '';
     var rows = state.users.filter(function (u) { return !q || (u.name + ' ' + u.email).toLowerCase().indexOf(q) >= 0; });
-    if (!rows.length) { body.appendChild(el('tr', {}, [el('td', { colspan: '4', class: 'hint', text: 'Chưa có tài khoản nào.' })])); return; }
+    var by = $('sort').value;
+    if (by === 'idle') rows.sort(function (a, b) { return new Date(usageOf(a).lastUsedAt || 0) - new Date(usageOf(b).lastUsedAt || 0); });
+    else if (by !== 'new') rows.sort(function (a, b) { return usageOf(b)[by] - usageOf(a)[by] || usageOf(b).total - usageOf(a).total; });
+    if (!rows.length) { body.appendChild(el('tr', {}, [el('td', { colspan: '6', class: 'hint', text: 'Chưa có tài khoản nào.' })])); return; }
     rows.forEach(function (u) {
       var expired = isExpired(u.planExpiresAt), plan = expired ? 'Free' : u.plan;
-      var planCell = el('td', {}, [el('span', { class: 'badge ' + plan, text: plan })]);
+      var use = usageOf(u), known = Boolean(state.usage);
+      var idle = known && u.role !== 'admin' && !use.week;
+      var planCell = el('td', { 'data-label': 'Gói' }, [el('span', { class: 'badge ' + plan, text: plan })]);
       if (u.role === 'admin') planCell.appendChild(el('span', { class: 'badge admin', text: 'ADMIN' }));
       if (u.locked) planCell.appendChild(el('span', { class: 'badge locked', text: 'ĐÃ KHOÁ' }));
       var btn = el('button', { class: 'small', type: 'button', text: 'QUẢN LÝ' });
       btn.addEventListener('click', function () { openEdit(u); });
       body.appendChild(el('tr', u.locked ? { class: 'is-locked' } : {}, [
-        el('td', {}, [el('div', { text: u.name || '(chưa đặt tên)' }), el('div', { class: 'sub', text: u.email })]),
+        el('td', { class: 'wide' }, [el('div', { text: u.name || '(chưa đặt tên)' }), el('div', { class: 'sub', text: u.email })]),
         planCell,
-        el('td', { class: expired ? 'expired' : '', text: expired ? 'Đã hết hạn (' + fmtDate(u.planExpiresAt) + ')' : fmtDate(u.planExpiresAt) }),
-        el('td', {}, [btn])
+        el('td', { 'data-label': 'Hết hạn', class: expired ? 'expired' : '', text: expired ? 'Đã hết hạn (' + fmtDate(u.planExpiresAt) + ')' : fmtDate(u.planExpiresAt) }),
+        el('td', { 'data-label': 'Lượt phân tích', class: 'uses' + (use.total ? '' : ' none') }, [
+          el('b', { text: known ? String(use.total) : '…' }),
+          known ? el('div', { class: 'sub', text: 'hôm nay ' + use.today + ' · 7 ngày ' + use.week }) : null]),
+        el('td', { 'data-label': 'Dùng gần nhất', class: 'last' }, [
+          el('div', { class: idle ? 'idle' : '', text: !known ? '…' : use.lastUsedAt ? ago(use.lastUsedAt) : 'Chưa dùng' }),
+          use.lastUsedAt ? el('div', { class: 'sub', text: vndTime(use.lastUsedAt) }) : null]),
+        el('td', { class: 'wide' }, [btn])
       ]));
     });
   }
   $('search').addEventListener('input', renderUsers);
+  $('sort').addEventListener('change', renderUsers);
 
   // ---- Mật khẩu tạm hiển thị một lần ------------------------------------
   function showSecret(box, pwEl, pw) { pwEl.textContent = pw; box.classList.add('show'); }
@@ -484,7 +581,7 @@ tr.is-locked td { opacity: .6; }
     $('e-plan').value = isExpired(u.planExpiresAt) ? 'Free' : u.plan;
     $('e-days').value = 30;
     setMsg($('edit-msg'), ''); hideSecret($('edit-secret'), $('edit-secret-pw'));
-    renderLockState(u);
+    renderLockState(u); renderUsage(u);
     $('edit-modal').classList.remove('hidden');
   }
   function closeEdit() { $('edit-modal').classList.add('hidden'); hideSecret($('edit-secret'), $('edit-secret-pw')); state.editing = null; }
