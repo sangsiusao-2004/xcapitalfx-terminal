@@ -47,7 +47,7 @@ function catalog() {
   const list = [...by.values()].map(({ units, ...b }) => ({
     ...b, groups: [...units.values()].map(u => ({ ...u, servers: u.servers.sort(byName) })).sort((a, c) => c.servers.length - a.servers.length || a.name.localeCompare(c.name)),
   }));
-  index = { list, total: all.length, popular: BRANDS.map(b => list.find(x => x.broker === b.name)).filter(Boolean) };
+  index = list;
   return index;
 }
 
@@ -59,8 +59,8 @@ const view = ({ broker, popular, groups }) => ({ broker, popular, count: count({
 function search(q, extra = [], limit = 40) {
   refresh();
   const words = String(q || '').toLowerCase().split(/[\s\-_.]+/).map(squash).filter(Boolean);
-  const { list, total, popular } = catalog();
-  if (!words.length) return { total, brokers: popular.map(view) };
+  const list = catalog();
+  if (!words.length) return { brokers: [] };
   const joined = words.join('');
   const hit = s => { const t = squash(s); return t.includes(joined) || words.every(w => t.includes(w)); };
   const seen = new Set();
@@ -85,7 +85,7 @@ function search(q, extra = [], limit = 40) {
   }
   const rank = b => (exact.has(b.key) && b.popular ? 0 : b.key === joined ? 1 : b.popular ? 2 : b.key.startsWith(joined) ? 3 : 4);
   out.sort((a, b) => rank(a) - rank(b) || a.broker.localeCompare(b.broker));
-  return { total, found: out.length, brokers: out.slice(0, limit).map(view) };
+  return { found: out.length, brokers: out.slice(0, limit).map(view) };
 }
 
 module.exports = { search, refresh };
