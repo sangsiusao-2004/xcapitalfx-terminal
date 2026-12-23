@@ -420,6 +420,10 @@ async function routeApi(req, res, url) {
     const email = await requireSession(req);
     rateLimit(`ai-signal:ip:${clientIp(req)}`, 60, 10 * MIN);
     const body = await readRequestBody(req);
+    // Tab còn mở của tài khoản A nhưng trình duyệt đã đăng nhập B: không chạy, kẻo trừ lượt của B và ghi lệnh vào A.
+    if (body.userEmail && String(body.userEmail).trim().toLowerCase() !== String(email).toLowerCase()) {
+      throw new HttpError(409, 'Trình duyệt đã đổi sang tài khoản khác. Đang tải lại trang.');
+    }
     await signalQuotaService.assertCanAnalyze(email);
     const signal = await signalEngine.analyzeSignal({ ...body, userEmail: email });
     // thiếu dữ liệu nến nên không ra được lệnh: không tính lượt của khách

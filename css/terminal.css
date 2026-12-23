@@ -814,3 +814,7 @@ button, a, select, input { touch-action: manipulation; }
 .cal-down { margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; color: #fde68a; background: #3b2a06; }
 .cal-tv { margin-bottom: 14px; padding: 8px; min-height: 536px; overflow: hidden; }
 .cal-tv[hidden], .cal-down[hidden] { display: none; }
+
+/* đang phân tích: làm mờ lệnh cũ để không nhầm với lệnh sắp ra */
+#signal-card .signal-stack { transition: opacity .2s; }
+#signal-card.is-busy .signal-stack { opacity: .35; }

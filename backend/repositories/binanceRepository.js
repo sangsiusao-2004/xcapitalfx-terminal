@@ -23,7 +23,15 @@ async function getTickers24h(symbols) {
   }));
 }
 
+// Giá vàng XAUUSDT (hợp đồng), cùng nguồn với nến của biểu đồ lệnh. Chờ ngắn: chậm thì thôi, đừng giữ chân giá OANDA.
+async function getGoldPrice() {
+  const res = await fetch('https://fapi.binance.com/fapi/v1/ticker/price?symbol=XAUUSDT', { signal: AbortSignal.timeout(1500) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return Number((await res.json()).price);
+}
+
 module.exports = {
+  getGoldPrice,
   getKlines,
   getTicker24h,
   getTickers24h,

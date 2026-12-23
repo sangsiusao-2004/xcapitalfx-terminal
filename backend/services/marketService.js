@@ -201,6 +201,82 @@ function withContract(ticker, symbol, updateMode, now = new Date()) {
   };
 }
 
+// Nguồn OANDA chỉ đổi số khoảng 30 giây một lần. Mỗi lần có số mới thì lấy đó làm mốc; giữa hai mốc,
+// giá đi theo mức tăng giảm thật của vàng trên Binance. Bản ghi có `conversion` để biết đây là giá quy đổi.
+const BRIDGE_GAP_MS = 12000;      // ngừng hỏi lâu hơn thế thì không biết OANDA đổi số lúc nào, chờ mốc sau
+const BRIDGE_ECHO_MS = 15000;
+const BRIDGE_MAX_MS = 120000;     // OANDA đứng quá lâu (nghỉ giữa phiên, ngày lễ): không tự chạy giá nữa
+function createGoldBridge() {
+  let raw = null, rawAt = 0, seenAt = 0, basis = null, older = null;
+  // fresh = false: nguồn đang lỗi, `quote` là bản lấy được lần trước
+  return (quote, live, now = Date.now(), fresh = true) => {
+    const ok = Number.isFinite(live) && live > 0;
+    // các máy chủ của nguồn không đồng bộ: vừa có số mới lại trả số cũ một hai lần, bỏ qua
+    const echo = quote.price === older && now - rawAt < BRIDGE_ECHO_MS;
+    if (quote.price !== raw && !echo) {
+      older = raw;
+      const watched = raw !== null && now - seenAt <= BRIDGE_GAP_MS;
+      raw = quote.price;
+      rawAt = now;
+      basis = watched && ok ? raw - live : null;
+    }
+    if (fresh) seenAt = now;
+    if (basis === null || !ok || quote.status !== 'live' || now - rawAt > BRIDGE_MAX_MS) return quote;
+    const price = roundTo(live + basis, 2);
+    const prevClose = raw / (1 + quote.change / 100);
+    return {
+      ...quote,
+      price,
+      high: Math.max(quote.high, price),
+      low: Math.min(quote.low, price),
+      change: (price / prevClose - 1) * 100,
+      conversion: { source: 'Binance XAUUSDT', basis: roundTo(basis, 2), anchorPrice: raw, anchorAt: new Date(rawAt).toISOString() },
+    };
+  };
+}
+const bridgeGold = createGoldBridge();
+
+// TradingView chặn nơi hỏi quá dày, mà số cũng chỉ đổi thưa: hỏi cả ba mã một lần mỗi 5 giây; lỗi thì nghỉ 30 giây.
+const TV_POLL_MS = 5000;
+const TV_RETRY_MS = 30000;
+const tvFeed = { at: 0, rows: new Map(), failedAt: 0, pending: null };
+async function refreshTv(now) {
+  if (now - tvFeed.at < TV_POLL_MS) return false;
+  if (now - tvFeed.failedAt < TV_RETRY_MS) throw new Error('đang chờ hỏi lại');
+  tvFeed.pending ??= tradingViewRepository.getQuotes(Object.values(TV_SYMBOLS)).then(raw => {
+    for (const quote of raw.data) {
+      const symbol = Object.keys(TV_SYMBOLS).find(s => TV_SYMBOLS[s] === quote.s);
+      if (symbol) tvFeed.rows.set(symbol, withContract(formatTradingViewTicker(quote, symbol), symbol, quote.d[7]));
+    }
+    tvFeed.at = Date.now();
+    tvFeed.failedAt = 0;
+  }).catch(err => { tvFeed.failedAt = Date.now(); throw err; }).finally(() => { tvFeed.pending = null; });
+  await tvFeed.pending;
+  return true;
+}
+
+async function fetchTvQuotes(symbols) {
+  const [feed, gold] = await Promise.allSettled([
+    refreshTv(Date.now()),
+    symbols.includes('XAUUSD') ? binanceRepository.getGoldPrice() : NaN,
+  ]);
+  const down = feed.status === 'rejected';
+  const now = Date.now();
+  const out = [];
+  for (const symbol of symbols) {
+    const row = tvFeed.rows.get(symbol);
+    if (!row) continue;
+    const quote = symbol === 'XAUUSD' ? bridgeGold(row, gold.value, now, !down) : row;
+    if (quote.conversion) out.push({ ...quote, receivedAt: new Date(now).toISOString() });
+    else if (!down) out.push(quote); // nguồn lỗi và không quy đổi được thì không đưa số cũ ra như số mới
+  }
+  if (!out.length) {
+    console.warn('[giá] TradingView lỗi:', feed.reason?.message || 'không có dữ liệu');
+    throw new Error('Nguồn giá đang bận, vui lòng thử lại sau ít phút.');
+  }
+  return out;
+}
+
 async function fetchQuotes(symbols) {
   const now = Date.now();
   const need = [...new Set(symbols)].filter(s => !(quoteCache.get(s)?.until > now));
@@ -213,13 +289,10 @@ async function fetchQuotes(symbols) {
     raw.map(formatTicker).forEach(t => put(t.symbol, withContract(t, t.symbol)));
   }
   if (tvSymbols.length) {
-    const raw = await tradingViewRepository.getQuotes(tvSymbols.map(symbol => TV_SYMBOLS[symbol]));
-    raw.data.forEach(quote => {
-      const symbol = tvSymbols.find(item => TV_SYMBOLS[item] === quote.s);
-      put(symbol, withContract(formatTradingViewTicker(quote, symbol), symbol, quote.d[7]));
-    });
+    (await fetchTvQuotes(tvSymbols)).forEach(quote => put(quote.symbol, quote));
   }
-  return symbols.map(s => quoteCache.get(s)?.value).filter(Boolean);
+  // mã vừa lấy hụt thì bỏ ra, không trả bản cũ trong bộ nhớ
+  return symbols.map(s => quoteCache.get(s)).filter(hit => hit?.until > now).map(hit => hit.value);
 }
 
 async function getTicker24h(symbol) {
@@ -349,6 +422,7 @@ async function loadMarketStructure(symbol, interval) {
 }
 
 module.exports = {
+  createGoldBridge,
   getKlines,
   getTicker24h,
   getTickers24h,

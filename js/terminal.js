@@ -43,9 +43,9 @@ const VIEW_TITLE = {
   chart: 'Bản biểu đồ', signals: 'Bản tín hiệu', structure: 'Cấu trúc thị trường', calendar: 'Lịch kinh tế',
   news: 'Radar tin tức', assistant: 'Trợ lý phân tích', realtime: 'Cửa sổ realtime',
 };
-const PREFS_KEY = 'xc_prefs_v1';
+const PREFS_KEY = `xc_prefs_v1:${getUser().email}`; // mỗi tài khoản một bộ cài đặt, một lịch sử lệnh
+const SHARED_PREFS_KEY = 'xc_prefs_v1'; // bản cũ dùng chung cho mọi tài khoản trên trình duyệt
 const HISTORY_KEY = `xc_signal_history_v2:${getUser().email}`;
-const LEGACY_HISTORY_KEY = 'tx_signal_history';
 const COOLDOWN_KEY = `xc_cooldown_until:${getUser().email}`;
 const WELCOME_KEY = 'xc_welcome_hidden';
 const HISTORY_LIMIT = 50;
@@ -88,7 +88,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 function loadPrefs() {
   const defaults = { symbol: 'XAUUSD', tf: '1h', source: 'auto', mode: 'plan', balance: 1000, risk: 1, ladder: false };
   try {
-    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || sharedPrefs() || '{}');
     const merged = { ...defaults, ...saved };
     // Mặc định cũ 'tv' làm biểu đồ (TVC) lệch với giá (OANDA): chuyển một lần sang nguồn khớp.
     if (!saved.v && saved.source === 'tv') merged.source = 'auto';
@@ -103,6 +103,12 @@ function loadPrefs() {
   } catch {
     return defaults;
   }
+}
+// Cài đặt dùng chung kiểu cũ (có cả vốn và % rủi ro) chỉ chuyển sang khi chắc chắn là của người này:
+// trình duyệt mới có lịch sử của đúng một tài khoản. Không chắc thì bắt đầu bằng mặc định.
+function sharedPrefs() {
+  const owners = Object.keys(localStorage).filter(k => k.startsWith('xc_signal_history_v2:'));
+  return owners.length === 1 && owners[0] === HISTORY_KEY ? localStorage.getItem(SHARED_PREFS_KEY) : null;
 }
 function savePrefs() { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); }
 
@@ -377,10 +383,12 @@ function planFromSignal(s) {
 function syncPlanChart() {
   if (!planChart || !usePlanChart()) return;
   const s = latestSignal();
-  const plan = planFromSignal(s);
+  const busy = state.scanning === prefs.symbol; // đang phân tích thì cất lệnh cũ, khỏi nhầm với lệnh sắp ra
+  const plan = busy ? null : planFromSignal(s);
   planChart.setPlan(plan);
   const el = $('#pc-plan');
-  const text = !s ? 'Chưa có lệnh. Quét phân tích để vẽ Entry, SL, TP.'
+  const text = busy ? `Đang phân tích ${prefs.symbol}...`
+    : !s ? 'Chưa có lệnh. Quét phân tích để vẽ Entry, SL, TP.'
     : !plan ? 'Lần phân tích gần nhất: đứng ngoài, không có lệnh để vẽ.'
       : `${s.orderType || s.direction} · ${plan.dead && s.status === 'pending' ? 'Hết hiệu lực' : (STATUS[s.status] || ['--'])[0]}${s.timeframe !== prefs.tf ? ` · lệnh khung ${TF_LABEL[s.timeframe] || s.timeframe}` : ''}`;
   if (el.textContent !== text) el.textContent = text;
@@ -435,7 +443,7 @@ function renderFeedState() {
   const ok = !stale && (feedState.state === 'live' || feedState.state === 'polling');
   if (t) {
     bindText('updated', ok
-      ? `${t.sourceSymbol} · ${STATUS_TEXT[t.status] || t.status} · ${timeVN(feedState.at)}`
+      ? `${t.conversion ? 'OANDA + Binance' : t.sourceSymbol} · ${STATUS_TEXT[t.status] || t.status} · ${timeVN(feedState.at)}`
       : `${t.sourceSymbol} · giá lúc ${timeVN(t.receivedAt)}`);
   }
   $('#stream-dot')?.classList.toggle('off', !ok || t?.status !== 'live');
@@ -536,15 +544,8 @@ async function loadTimeframeStrip() {
 // ---------- tín hiệu ----------
 function loadHistory() {
   try {
-    let items = JSON.parse(localStorage.getItem(HISTORY_KEY) || 'null');
-    if (!Array.isArray(items)) {
-      // Lịch sử bản cũ không gắn tài khoản: chuyển một lần cho người đăng nhập đầu tiên rồi xoá.
-      const legacy = JSON.parse(localStorage.getItem(LEGACY_HISTORY_KEY) || '[]');
-      localStorage.removeItem(LEGACY_HISTORY_KEY);
-      items = Array.isArray(legacy) ? legacy.map(normalizeSignal) : [];
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
-    }
-    return items.filter(i => i && i.id);
+    const items = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(items) ? items.filter(i => i && i.id) : [];
   } catch {
     return [];
   }
@@ -1008,6 +1009,7 @@ function fmtDuration(sec) {
 }
 
 function updateScanButtons() {
+  $('#signal-card').classList.toggle('is-busy', state.scanning === prefs.symbol);
   const left = cooldownLeft();
   const supported = SYMBOLS[prefs.symbol].analyzable;
   $$('[data-action="scan"]').forEach(btn => {
@@ -1051,8 +1053,12 @@ async function runScan() {
 
   readRiskInputs();
   closeResultCard();
-  state.scanning = true;
+  state.scanning = sym;
   updateScanButtons();
+  // Bấm phân tích ở đâu cũng về biểu đồ lệnh để thấy lệnh được vẽ ra.
+  if (prefs.mode !== 'plan') onControlChange('mode', 'plan');
+  setView('chart');
+  syncPlanChart();
   let step = 0;
   setPipe(step, 'run');
   const ticker = setInterval(() => { if (step < 3) { step += 1; setPipe(step, 'run'); } }, PIPE_STEP_MS);
@@ -1072,6 +1078,7 @@ async function runScan() {
     delete signal.usage;
     state.history = [signal, ...state.history];
     saveHistory();
+    state.scanning = false;
     if (result.usage) {
       state.usage = result.usage;
       if (result.usage.cooldownSec) setCooldown(result.usage.cooldownSec);
@@ -1091,12 +1098,14 @@ async function runScan() {
   } finally {
     state.scanning = false;
     updateScanButtons();
+    syncPlanChart(); // lỗi thì vẽ lại lệnh trước đó
     loadUsage();
   }
 }
 
 function handleApiError(err) {
   const message = String(err?.message || err || 'Lỗi không xác định');
+  if (/đổi sang tài khoản khác/.test(message)) { window.location.reload(); return; }
   const plain = message.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   // Cookie phiên hết hạn hoặc bị server từ chối: quay lại trang đăng nhập thay vì
   // để người dùng kẹt trên trang đã mất quyền truy cập.
@@ -1107,6 +1116,16 @@ function handleApiError(err) {
   const wait = plain.match(/cho them (\d+) giay/);
   if (wait) { setCooldown(Number(wait[1])); toast(message); return; }
   toast(message === 'Failed to fetch' ? 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.' : message, true);
+}
+
+// Tài khoản khác vừa đăng nhập ở tab khác: tải lại để tab này không hiện tiếp màn hình của người trước.
+async function checkAccount() {
+  try {
+    const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+    if (res.status === 401) { logout(); return; }
+    const me = (await res.json()).data;
+    if (me?.email && me.email !== user.email) window.location.reload();
+  } catch { /* mất mạng: lần sau kiểm tra lại */ }
 }
 
 function setCooldown(seconds) {
@@ -1627,6 +1646,9 @@ function init() {
     updateResultCard();
     if (state.cooldownUntil && cooldownLeft() >= 0) updateScanButtons();
   }, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAccount(); });
+  window.addEventListener('focus', checkAccount);
+  window.addEventListener('pageshow', e => { if (e.persisted) checkAccount(); });
   maybeShowWelcome();
 }
 

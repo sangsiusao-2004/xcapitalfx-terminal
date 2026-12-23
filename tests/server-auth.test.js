@@ -56,6 +56,14 @@ let passed = 0;
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
+test('tab cũ của tài khoản khác bấm phân tích: bị chặn 409, không trừ lượt của người đang đăng nhập', async () => {
+  const created = await authService.createUser({ name: 'Khach Tab', email: 'khach-tab@vidu.com', plan: 'VIP' });
+  await authService.changePassword({ email: 'khach-tab@vidu.com', currentPassword: created.tempPassword, newPassword: 'mat-khau-khach-tab-1' });
+  const { cookie } = await loginCookie('khach-tab@vidu.com', 'mat-khau-khach-tab-1');
+  const res = await request('/api/ai/signal', { method: 'POST', headers: { Cookie: cookie }, body: { symbol: 'XAUUSD', timeframe: '1h', userEmail: 'nguoi-khac@vidu.com' } });
+  assert.strictEqual(res.status, 409);
+});
+
 test('POST /api/ai/signal không cookie, tự xưng email bất kỳ: phải bị từ chối 401, không chạy phân tích', async () => {
   const res = await request('/api/ai/signal', {
     method: 'POST',
