@@ -1646,6 +1646,7 @@ function init() {
     price: v => fmt(v, 2),
     go: view => setView(view),
     findSignal: id => state.history.find(item => item.tradeSignalId === id),
+    latestSignal: () => state.history.find(item => ['BUY', 'SELL'].includes(item.direction) && String(item.symbol).startsWith('XAU')),
     onData: () => renderSignalCard(),
   });
   updateTickerClock();

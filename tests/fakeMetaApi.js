@@ -19,7 +19,7 @@ function createFake({ token = 'token-gia-lap' } = {}) {
   };
   S.fill = (id, orderId) => { // lệnh chờ khớp
     const a = S.accounts.get(id); const i = a.orders.findIndex(o => o.id === orderId); const [o] = a.orders.splice(i, 1);
-    a.positions.push({ id: o.id, type: o.type.includes('BUY') ? 'POSITION_TYPE_BUY' : 'POSITION_TYPE_SELL', symbol: o.symbol, volume: o.volume, openPrice: o.openPrice, currentPrice: o.openPrice, stopLoss: o.stopLoss, takeProfit: o.takeProfit, profit: 0, swap: 0, clientId: o.clientId });
+    a.positions.push({ id: o.id, type: o.type.includes('BUY') ? 'POSITION_TYPE_BUY' : 'POSITION_TYPE_SELL', symbol: o.symbol, volume: o.volume, openPrice: o.openPrice, currentPrice: o.openPrice, stopLoss: o.stopLoss, takeProfit: o.takeProfit, profit: 0, swap: 0, clientId: o.clientId, time: new Date().toISOString() });
     a.history.push({ ...o, state: 'ORDER_STATE_FILLED', positionId: o.id });
     a.deals.push({ id: newId(), positionId: o.id, orderId: o.id, entryType: 'DEAL_ENTRY_IN', price: o.openPrice, volume: o.volume, profit: 0, swap: 0, commission: 0, clientId: o.clientId, time: new Date().toISOString() });
   };
@@ -50,6 +50,11 @@ function createFake({ token = 'token-gia-lap' } = {}) {
       if (!a.positions.some(p => p.id === b.positionId)) return { numericCode: 10036, stringCode: 'TRADE_RETCODE_POSITION_CLOSED', message: 'Position closed' };
       S.close(a._id, b.positionId, 'DEAL_REASON_EXPERT'); return done({ positionId: b.positionId });
     }
+    if (b.actionType === 'POSITION_PARTIAL') {
+      const p = a.positions.find(x => x.id === b.positionId); const rest = Math.round((p.volume - b.volume) * 100) / 100;
+      const copy = { ...p, volume: rest }; p.volume = b.volume; S.close(a._id, p.id, 'DEAL_REASON_EXPERT'); a.positions.push(copy); return done({ positionId: b.positionId });
+    }
+    if (b.actionType === 'ORDER_MODIFY') { const o = a.orders.find(x => x.id === b.orderId); Object.assign(o, { openPrice: b.openPrice, stopLoss: b.stopLoss, takeProfit: b.takeProfit }); return done({ orderId: b.orderId }); }
     if (b.actionType === 'POSITION_MODIFY') { const p = a.positions.find(x => x.id === b.positionId); Object.assign(p, { stopLoss: b.stopLoss, takeProfit: b.takeProfit }); return done({ positionId: b.positionId }); }
     return { numericCode: 10013, stringCode: 'TRADE_RETCODE_INVALID', message: 'Invalid request' };
   }
@@ -104,7 +109,7 @@ function createFake({ token = 'token-gia-lap' } = {}) {
         if (buy ? p >= x.takeProfit : p <= x.takeProfit) S.close(a._id, x.id, 'DEAL_REASON_TP'); else if (buy ? p <= x.stopLoss : p >= x.stopLoss) S.close(a._id, x.id, 'DEAL_REASON_SL'); } }
     for (const x of a.positions) { x.currentPrice = x.type.endsWith('BUY') ? S.price.bid : S.price.ask; x.profit = Math.round((x.type.endsWith('BUY') ? x.currentPrice - x.openPrice : x.openPrice - x.currentPrice) * 100 * x.volume * 100) / 100; }
     const floating = a.positions.reduce((s, x) => s + x.profit, 0);
-    if (sub === '/account-information') return send(200, { platform: 'mt5', broker: 'GTC Global Trade Capital', currency: 'USD', server: a.server, balance: a.balance, equity: a.balance + floating, leverage: 100, margin: a.positions.length ? 107.6 : 0, freeMargin: a.balance + floating - (a.positions.length ? 107.6 : 0), marginLevel: a.positions.length ? (a.balance + floating) / 1.076 : 0, tradeAllowed: true, investorMode: a.investor, name: 'Khach Thu', login: Number(a.login), type: a.type });
+    if (sub === '/account-information') return send(200, { platform: 'mt5', broker: 'GTC Global Trade Capital', currency: 'USD', server: a.server, balance: a.balance, equity: a.balance + floating, leverage: 100, margin: a.positions.length ? 107.6 : 0, freeMargin: a.balance + floating - (a.positions.length ? 107.6 : 0), marginMode: 'ACCOUNT_MARGIN_MODE_RETAIL_HEDGING', marginLevel: a.positions.length ? (a.balance + floating) / 1.076 : 0, tradeAllowed: true, investorMode: a.investor, name: 'Khach Thu', login: Number(a.login), type: a.type });
     if (sub === '/positions') return send(200, a.positions);
     if (sub === '/orders') return send(200, a.orders);
     if (sub === '/symbols') return send(200, S.symbols);

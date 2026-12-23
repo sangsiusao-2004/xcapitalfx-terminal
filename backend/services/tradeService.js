@@ -235,7 +235,10 @@ function evaluate(email, input, { price, marketStatus, now }) {
   const buy = sig.direction === 'BUY';
   if (Number.isFinite(price) && (buy ? price <= sig.stopLoss : price >= sig.stopLoss)) throw bad('Giá đã chạm mức dừng lỗ: tín hiệu không còn hiệu lực.');
 
-  const tp = resolveTp(sig, input.tpChoice, input.customTp);
+  const chosen = u.connections.find(c => c.id === input.connectionId && !c.revoked);
+  // TP khách gõ là giá của sàn: quy về giá web để kiểm tra, lúc gửi sẽ ra lại đúng mức đã gõ
+  const shift = input.tpIsBroker && chosen?.type === 'cloud' && chosen.info.bid > 0 && Number.isFinite(price) ? (chosen.info.bid + chosen.info.ask) / 2 - price : 0;
+  const tp = resolveTp(sig, input.tpChoice, input.customTp) - (input.tpChoice === 'custom' ? shift : 0);
   if (buy ? tp <= sig.entry : tp >= sig.entry) throw bad(`Lệnh ${buy ? 'MUA' : 'BÁN'}: TP phải ${buy ? 'cao' : 'thấp'} hơn giá vào ${sig.entry}.`);
   // lệnh vào ngay: TP còn phải nằm đúng phía so với giá hiện tại
   if (!sig.pending && Number.isFinite(price) && (buy ? tp <= price : tp >= price)) throw bad('Giá đã đi qua mức TP này. Hãy chọn TP xa hơn hoặc phân tích lại.');
@@ -244,7 +247,7 @@ function evaluate(email, input, { price, marketStatus, now }) {
   if (rr < cfg.minRr) throw bad(`TP quá gần: R:R 1:${rr}, tối thiểu 1:${cfg.minRr}.`);
   if (rr > 20) throw bad('TP quá xa (R:R trên 1:20). Hãy kiểm tra lại mức giá.');
 
-  const conn = u.connections.find(c => c.id === input.connectionId && !c.revoked);
+  const conn = chosen;
   if (!conn) throw bad('Hãy chọn một kết nối MT5.');
   if (now < conn.activeAt) throw bad(`Kết nối mới đang trong thời gian chờ bảo vệ, dùng được từ ${new Date(conn.activeAt).toISOString()}.`);
   const info = conn.info;
@@ -254,7 +257,8 @@ function evaluate(email, input, { price, marketStatus, now }) {
   if (info.demo !== true) throw bad('Bản này chỉ cho đặt lệnh trên tài khoản DEMO.');
   if (info.autoTrading !== true) throw bad(isCloud ? (info.blockedWhy || 'Tài khoản này đang không được phép đặt lệnh.') : 'MT5 đang tắt AutoTrading nên EA không đặt được lệnh.');
 
-  const risk = Number(input.riskPercent);
+  const byLot = input.lot !== undefined && input.lot !== null && input.lot !== '';
+  let risk = byLot ? cfg.maxRiskPercent : Number(input.riskPercent);
   if (!Number.isFinite(risk) || risk < 0.1 || risk > cfg.maxRiskPercent) throw bad(`Rủi ro mỗi lệnh phải từ 0.1% đến ${cfg.maxRiskPercent}%.`);
   const { equity, valuePerPrice, minLot, lotStep, maxLot } = info;
   if (![equity, valuePerPrice, minLot, lotStep].every(v => Number.isFinite(v) && v > 0)) throw bad('Chưa nhận đủ thông số tài khoản. Đợi vài giây rồi thử lại.');
@@ -267,6 +271,14 @@ function evaluate(email, input, { price, marketStatus, now }) {
   const lossPerLot = lossDistance * valuePerPrice;
   let lot = Math.floor((equity * risk / 100) / lossPerLot / lotStep + 1e-9) * lotStep;
   lot = Math.min(Math.round(lot * 100) / 100, maxLot || Infinity);
+  const lotLimit = lot; // lot lớn nhất trong mức rủi ro (khi khách tự chọn khối lượng)
+  if (byLot) {
+    const want = Number(input.lot); const steps = want / lotStep;
+    if (!Number.isFinite(want) || want < minLot - 1e-9 || Math.abs(steps - Math.round(steps)) > 1e-6) throw bad(`Khối lượng phải từ ${minLot} lot, theo bước ${lotStep}.`);
+    if (lotLimit >= minLot && want > lotLimit + 1e-9) throw bad(`Khối lượng tối đa cho lệnh này là ${lotLimit} lot (rủi ro ${cfg.maxRiskPercent}% vốn).`);
+    if (lotLimit >= minLot) lot = Math.round(want * 100) / 100;
+    risk = Math.round(10000 * lot * lossPerLot / equity) / 100;
+  }
   if (lot < minLot) {
     const atMin = Math.round(lossPerLot * minLot * 100) / 100;
     throw bad(`Vốn và mức rủi ro này nhỏ hơn lot tối thiểu ${minLot}. Ở lot ${minLot}, chạm SL sẽ mất khoảng ${atMin} ${info.currency || ''} (${Math.round(1000 * atMin / equity) / 10}% vốn).`);
@@ -280,7 +292,7 @@ function evaluate(email, input, { price, marketStatus, now }) {
     throw bad(`Đã đủ ${cfg.maxOrdersPerDay} lệnh hôm nay.`);
   }
   return {
-    sig, conn, tp, lot, risk, broker,
+    sig, conn, tp: Math.round(tp * 100) / 100, lot, risk: byLot ? risk : Math.round(10000 * lot * lossPerLot / equity) / 100, broker,
     rr: broker ? Math.round(100 * gainDistance / lossDistance) / 100 : rr,
     lossAtSl: Math.round(lossPerLot * lot * 100) / 100,
     gainAtTp: Math.round(gainDistance * valuePerPrice * lot * 100) / 100,
@@ -288,7 +300,7 @@ function evaluate(email, input, { price, marketStatus, now }) {
   };
 }
 
-const previewOut = e => ({ direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server, broker: e.broker });
+const previewOut = e => ({ direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server, broker: e.broker, symbol: e.conn.info.symbol, bid: e.conn.info.bid, ask: e.conn.info.ask, minLot: e.conn.info.minLot, lotStep: e.conn.info.lotStep });
 
 function preview(email, input, ctx) { return previewOut(evaluate(email, input, { now: Date.now(), ...ctx })); }
 
@@ -297,8 +309,10 @@ const CONSENT_VERSION = 'v1';
 function createOrder(email, token, input, ctx) {
   const now = ctx.now || Date.now();
   requireUnlocked(email, token, now);
-  if (input.accept !== true) throw bad('Bạn cần đánh dấu đồng ý trước khi đặt lệnh.');
+  const u = userOf(email);
+  if (input.accept !== true && u.consent?.version !== CONSENT_VERSION) throw bad('Bạn cần đọc và đồng ý điều kiện đặt lệnh trước.');
   const e = evaluate(email, input, { ...ctx, now });
+  if (u.consent?.version !== CONSENT_VERSION) { u.consent = { version: CONSENT_VERSION, at: new Date(now).toISOString() }; audit(email, 'consent', { version: CONSENT_VERSION }); }
   const order = {
     id: randomId(8), email, signalId: input.signalId, connectionId: e.conn.id,
     symbol: e.sig.symbol, timeframe: e.sig.timeframe, direction: e.sig.direction, pending: e.sig.pending,
@@ -386,15 +400,16 @@ function status(email, token, now = Date.now()) {
   const u = userOf(email);
   return {
     pinSet: Boolean(u.pin),
+    consented: u.consent?.version === CONSENT_VERSION,
     unlockedUntil: unlockedUntil(email, token, now),
     stopped: u.stopped,
     limits: limits(),
     connections: u.connections.filter(c => !c.revoked).map(c => ({
       id: c.id, type: c.type || 'ea', ...c.info, lastSeen: c.lastSeen, activeAt: c.activeAt,
       online: c.type === 'cloud' ? c.cloud.phase === 'ready' : now - c.lastSeen <= ONLINE_MS,
-      ...(c.type === 'cloud' ? { phase: c.cloud.phase, message: c.cloud.message, trouble: Boolean(c.cloud.troubleSince), requestedServer: c.cloud.server } : {}),
+      ...(c.type === 'cloud' ? { phase: c.cloud.phase, message: c.cloud.message, trouble: Boolean(c.cloud.troubleSince), requestedServer: c.cloud.server, digits: c.cloud.spec?.digits ?? 2, external: c.external || [] } : {}),
     })),
-    orders: store.load().orders.filter(o => o.email === email).slice(-50).reverse().map(({ email: _, ...o }) => o),
+    orders: store.load().orders.filter(o => o.email === email).slice(-200).reverse().map(({ email: _, ...o }) => o),
   };
 }
 

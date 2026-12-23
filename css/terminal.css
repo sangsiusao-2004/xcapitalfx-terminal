@@ -819,116 +819,150 @@ button, a, select, input { touch-action: manipulation; }
 #signal-card .signal-stack { transition: opacity .2s; }
 #signal-card.is-busy .signal-stack { opacity: .35; }
 
-/* ---------- đặt lệnh MT5 ---------- */
+/* ---------- đặt lệnh MT5: bố cục theo MetaTrader 5 trên điện thoại ---------- */
 .trade-btn { margin-top: 8px; width: 100%; min-width: 120px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--teal); background: var(--teal); color: #022c26; font-weight: 800; font-family: var(--sans); font-size: 13px; cursor: pointer; }
 .trade-btn:disabled { background: transparent; border-color: var(--line); color: var(--muted); cursor: not-allowed; }
 .trade-why { font-size: 11px; color: var(--muted); margin-top: 4px; max-width: 160px; }
-.modal.tm { max-width: 520px; max-height: 90vh; overflow-y: auto; }
-#trade-modal-body { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; font-size: 13px; }
-.tm-row { display: flex; flex-direction: column; gap: 6px; }
-.tm-tps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
-.tm-tps .input { grid-column: 1 / -1; }
-.tm-tp { display: flex; align-items: center; gap: 6px; }
-.tm-preview { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; line-height: 1.7; }
-.tm-preview .tp { color: var(--teal); }
-.tm-loss { color: #fca5a5; }
-.tm-accept { display: flex; gap: 8px; align-items: flex-start; line-height: 1.5; }
-.tm-error { color: #fca5a5; }
-.mt-h2 { font-size: 17px; }
-.mt-main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
-.mt-box { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-.mt-box p { margin: 0; line-height: 1.6; }
-#mt-security:empty { display: none; }
-.mt-title { font-size: 19px; font-weight: 700; line-height: 1.35; }
-.mt-field { display: flex; flex-direction: column; gap: 6px; }
-.mt-field label { font-size: 13px; font-weight: 600; color: var(--label); }
-.mt-field .input { width: 100%; min-height: 46px; font-size: 16px; }
-.mt-servers { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.mt-servers:empty { display: none; }
-.mt-servers button { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; text-align: left; font-size: 14px; font-weight: 600; color: var(--text); border-bottom: 1px solid var(--line-soft); }
-.mt-servers button:last-child { border-bottom: 0; }
-.mt-servers button:hover { background: rgba(255, 255, 255, .05); }
-.mt-servers button span { color: var(--muted); font-weight: 400; font-size: 12px; text-align: right; }
-.mt-go { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 12px; border: 0; background: #2563eb; color: #fff; font-size: 15px; font-weight: 700; text-decoration: none; cursor: pointer; }
-.mt-go:hover { background: #1d4ed8; }
-.mt-go:disabled { opacity: .5; cursor: default; }
-.mt-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.mt-wait { display: flex; align-items: center; gap: 12px; color: var(--label); }
+.tm-error { color: #fca5a5; font-size: 13.5px; line-height: 1.5; }
+.tm-error:empty { display: none; }
+.m5-buy { color: #3b9dff; } .m5-sell { color: #ff5a5f; }
+.m5, .m5-sheet, .m5-dialog { --row: #1d222b; --sec: #14181f; font-variant-numeric: tabular-nums; }
+.m5 { max-width: 640px; margin: 0 auto; background: #0b0d11; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.m5.off .m5-app { display: none; }
+#mt-login-view[hidden] { display: none; }
+.m5 h3, .m5-sheet h3, .m5-dialog h3 { margin: 0; font-size: 17px; font-weight: 700; }
+.m5-pad { padding: 18px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
+.m5-att { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.m5-empty { padding: 44px 20px; text-align: center; color: var(--muted); line-height: 1.7; }
+.m5-link { color: #3b9dff; font-size: 14px; padding: 8px; text-align: center; }
+.m5-main { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 50px; padding: 0 18px; border: 0; border-radius: 25px; background: #2f80ff; color: #fff; font-size: 16px; font-weight: 700; text-decoration: none; cursor: pointer; }
+.m5-main.buy { background: #1976d2; } .m5-main.sell { background: #d93636; } .m5-main.close { background: #b45f06; }
+.m5-main:disabled { background: #232a35; color: #7b8798; cursor: not-allowed; }
+.mt-warn { margin: 12px 16px; padding: 12px 14px; border-radius: 10px; background: #3b2a06; color: #fde68a; line-height: 1.55; font-size: 14px; }
+.mt-warn.err { background: #3a0f16; color: #fecdd3; }
+.mt-wait { display: flex; align-items: center; gap: 12px; color: var(--label); line-height: 1.5; }
 .mt-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: #60a5fa; animation: mtSpin .8s linear infinite; flex: none; }
 @keyframes mtSpin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .mt-spin { animation-duration: 4s; } }
-.mt-warn { padding: 12px 14px; border-radius: 12px; background: #3b2a06; color: #fde68a; line-height: 1.55; }
-.mt-warn.err { background: #3a0f16; color: #fecdd3; }
-.mt-acc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mt-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; flex: none; }
+.mt-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex: none; }
 .mt-dot.on { background: var(--teal); }
-.mt-ea { margin-top: 24px; padding: 16px 20px; }
-.mt-ea summary { cursor: pointer; font-weight: 600; color: var(--label); }
-.mt-ea[open] summary { margin-bottom: 10px; }
-.mt-ol { margin: 10px 0 14px; padding-left: 20px; line-height: 1.7; font-size: 13.5px; color: var(--label); }
-.mt-acc { margin-top: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-.tm-pins { display: grid; gap: 12px; }
-.tm-pins .input, #tm-pin { font-size: 22px; letter-spacing: 8px; text-align: center; min-height: 50px; }
-.tm-text { line-height: 1.6; }
-#mt-pair code { font-size: 15px; font-weight: 700; user-select: all; word-break: break-all; }
-@media (max-width: 900px) { .mt-main { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 520px) { .mt-box { padding: 16px; } .mt-go { width: 100%; } }
-.mt-stop { border-color: var(--rose); color: var(--rose); font-weight: 800; }
-.mt-stopped { color: var(--rose); }
-.mt-chart-box { padding: 8px; }
-#mt-chart { display: block; width: 100%; height: 340px; }
-.btn.mt-stop { background: transparent; }
-.mt-go.mt-danger { background: #be123c; } .mt-go.mt-danger:hover { background: #9f1239; }
 
-/* ---------- bố cục quen thuộc của MT5 ---------- */
-.mt-box.m5-login { padding: 0; gap: 0; overflow: hidden; }
-.m5-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; background: #15181e; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 700; }
-.m5-form { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-.m5-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 6px 14px; }
-.m5-row > label { font-size: 14px; color: var(--label); }
-.m5-row .input { width: 100%; min-height: 46px; font-size: 16px; border-radius: 6px; }
-.m5-row .mt-servers, .m5-row .hint { grid-column: 2; }
-.m5-row .mt-servers { border-radius: 6px; max-height: 264px; overflow-y: auto; }
-.m5-pass { position: relative; }
-.m5-pass .input { padding-right: 64px; }
-.m5-pass button { position: absolute; right: 2px; top: 2px; bottom: 2px; padding: 0 14px; font-size: 13px; font-weight: 600; color: #60a5fa; }
-.m5-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
-.m5-foot .mt-go { border-radius: 6px; min-width: 160px; }
-.m5-link { color: #60a5fa; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; text-align: left; padding: 6px 0; }
-.m5-note { padding: 14px 20px; border-top: 1px solid var(--line-soft); font-size: 13px; line-height: 1.6; color: var(--muted); }
-.m5-acc { padding: 18px 20px; display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.m5-acc .mt-title { margin-bottom: 2px; }
-.m5-total { text-align: right; margin-left: auto; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.m5-total small { font-size: 13px; color: var(--muted); font-weight: 500; }
-.m5-sum { padding: 0 20px 16px; display: flex; flex-direction: column; gap: 7px; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+/* đăng nhập: chọn sàn → số tài khoản, mật khẩu */
+.m5-bar { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 18px; font-size: 17px; font-weight: 600; border-bottom: 1px solid var(--row); }
+.m5-back { font-size: 30px; line-height: 1; width: 40px; height: 44px; margin-left: -12px; color: var(--text); }
+.m5-search { display: flex; align-items: center; gap: 12px; margin: 14px 18px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+.m5-search input { flex: 1; min-width: 0; min-height: 48px; background: transparent; border: 0; color: var(--text); font-size: 17px; }
+.m5-search input:focus-visible, .m5-form input:focus-visible { outline: none; }
+.m5-search:focus-within { border-color: #3b9dff; }
+.m5-brokers { min-height: 230px; padding: 6px 18px 18px; }
+.m5-broker { padding: 14px 0; border-bottom: 1px solid var(--row); display: flex; flex-direction: column; align-items: flex-start; }
+.m5-broker b { font-size: 16px; }
+.m5-broker button { color: #3b9dff; font-size: 15px; padding: 9px 0; width: 100%; text-align: left; }
+.m5 .m5-h { padding: 20px 18px 14px; text-align: center; border-bottom: 1px solid var(--row); }
+.m5-form { padding: 0 18px; }
+.m5-form label, .m5-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; border-bottom: 1px solid var(--row); font-size: 16px; }
+.m5-form label > span, .m5-pick > span { flex: none; width: 118px; text-align: left; color: var(--muted); }
+.m5-form label:focus-within { border-color: #3b9dff; }
+.m5-form input { flex: 1; min-width: 0; min-height: 52px; background: transparent; border: 0; color: var(--text); font-size: 16px; text-align: right; }
+.m5-form label button { color: #3b9dff; font-size: 14px; padding: 12px 0 12px 4px; }
+.m5-pick b { flex: 1; min-width: 0; text-align: right; font-weight: 500; overflow-wrap: anywhere; } .m5-pick i { font-style: normal; color: var(--muted); }
+
+/* đầu trang và tab */
+.m5-head { display: flex; align-items: center; gap: 10px; padding: 10px 8px 10px 18px; }
+.m5-head > div { flex: 1; min-width: 0; }
+.m5-head small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m5-head b { font-size: 20px; }
+.m5-time { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px; font-size: 12px; color: var(--muted); }
+.m5-plus { width: 46px; height: 46px; font-size: 30px; font-weight: 300; line-height: 1; color: var(--text); }
+.m5-tabs { display: flex; background: var(--sec); border-block: 1px solid var(--row); }
+.m5-tabs button { flex: 1; min-height: 46px; padding: 0 4px; font-size: 14px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; }
+.m5-tabs button[aria-selected="true"] { color: #3b9dff; border-color: #3b9dff; }
+.m5-pane { display: none; } .m5-pane.on { display: block; }
+
+/* tab Giao dịch, Lịch sử */
+.m5-sum { padding: 14px 18px; display: flex; flex-direction: column; gap: 7px; font-size: 15px; }
 .m5-sum div { display: flex; align-items: baseline; gap: 8px; }
-.m5-sum div::before { content: ''; order: 1; flex: 1; border-bottom: 1px dotted #475569; }
-.m5-sum b { order: 2; }
-.m5-buy { color: #3b9dff; } .m5-sell { color: #ff5a5f; }
-.m5-panel { margin-top: 14px; overflow: hidden; }
-.m5-tabs { display: flex; background: #15181e; border-bottom: 1px solid var(--line); }
-.m5-tabs button { flex: 1; max-width: 180px; min-height: 48px; font-size: 14px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; }
-.m5-tabs button[aria-selected="true"] { color: #fff; border-color: #3b82f6; }
-.m5-sec { padding: 9px 20px; background: #101318; color: var(--muted); font-size: 13px; font-weight: 600; }
-.m5-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 14px; padding: 12px 20px; border-bottom: 1px solid var(--line-soft); font-variant-numeric: tabular-nums; }
-.m5-item .sym { font-size: 15px; font-weight: 700; }
-.m5-item .pl { font-size: 17px; font-weight: 700; text-align: right; }
-.m5-item .sub { font-size: 13px; color: var(--muted); }
-.m5-item .r { text-align: right; }
-.m5-item .wide { grid-column: 1 / -1; }
-.m5-item .btn { padding: 8px 16px; }
-.m5-empty { padding: 34px 20px; text-align: center; color: var(--muted); }
-.m5-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 20px; }
-@media (max-width: 520px) {
-  .m5-row { grid-template-columns: minmax(0, 1fr); }
-  .m5-row .mt-servers, .m5-row .hint { grid-column: 1; }
-  .m5-form, .m5-acc { padding: 16px; } .m5-sum { padding: 0 16px 16px; } .m5-item, .m5-sec, .m5-note, .m5-bar { padding-left: 16px; padding-right: 16px; }
-  .m5-tabs button { max-width: none; }
+.m5-sum div::before { content: ''; order: 1; flex: 1; border-bottom: 1px dotted #3f4a5a; }
+.m5-sum span { font-weight: 600; } .m5-sum b { order: 2; }
+.m5-sec { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 0 6px 0 18px; background: var(--sec); color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.m5-sec button { min-width: 48px; min-height: 40px; font-size: 18px; letter-spacing: 1px; color: var(--label); }
+.m5-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; width: 100%; min-height: 60px; padding: 9px 18px; text-align: left; border-bottom: 1px solid var(--row); border-left: 3px solid transparent; color: var(--text); }
+.m5-item:hover { background: rgba(255, 255, 255, .03); }
+.m5-item.tp { border-left-color: #22c55e; } .m5-item.sl { border-left-color: #ef4444; }
+.m5-item .a { grid-column: 1; font-size: 15.5px; } .m5-item i { font-style: normal; font-weight: 600; }
+.m5-item .b { grid-column: 1; grid-row: 2; font-size: 14px; color: var(--muted); }
+.m5-item strong { grid-column: 2; grid-row: 1 / 3; font-size: 17px; }
+.m5-item .t { grid-column: 2; grid-row: 1; font-size: 12px; color: var(--muted); }
+.m5-item .t + .b + strong { grid-row: 2; font-size: 15px; justify-self: end; }
+.m5-state { color: var(--label); font-weight: 500; font-size: 14.5px !important; }
+.m5-seg { display: flex; margin: 14px 18px 0; padding: 3px; border-radius: 9px; background: var(--sec); }
+.m5-seg button { flex: 1; min-height: 36px; border-radius: 7px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.m5-seg button[aria-pressed="true"] { background: #2b3442; color: #fff; }
+.m5-periods { display: flex; gap: 6px; padding: 12px 18px; overflow-x: auto; }
+.m5-periods button, .m5-tools button, .m5-chips button { flex: none; min-height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--label); }
+.m5-periods button[aria-pressed="true"], .m5-tools button[aria-pressed="true"], .m5-chips button[aria-pressed="true"] { border-color: #3b9dff; color: #3b9dff; background: rgba(59, 157, 255, .1); }
+.m5-tools { display: flex; align-items: center; gap: 6px; padding: 10px 14px; overflow-x: auto; } .m5-tools b { margin-right: 6px; }
+.m5-chart { position: relative; height: min(56vh, 460px); min-height: 320px; } #mt-chart { position: absolute; inset: 0; }
+#mt-chart-empty { position: absolute; inset: 0; display: grid; place-items: center; } #mt-chart-empty[hidden] { display: none; }
+
+/* tab Tài khoản */
+.m5-card { position: relative; margin: 16px 18px; padding: 20px 16px; border-radius: 14px; background: #151a22; text-align: center; }
+.m5-card .chip { position: absolute; right: 12px; top: 12px; color: #4ade80; border-color: rgba(74, 222, 128, .35); }
+.m5-card h3 { padding: 0 60px; overflow-wrap: anywhere; } .m5-card p { margin: 4px 0 0; color: #3b9dff; } .m5-card p.dim { color: var(--muted); font-size: 14px; }
+.m5-card strong { display: block; margin-top: 12px; font-size: 24px; } .m5-card small { font-size: 13px; color: var(--muted); font-weight: 500; }
+.m5-list { border-top: 10px solid var(--sec); }
+.m5-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 18px; border-bottom: 1px solid var(--row); font-size: 15px; text-align: left; color: var(--text); }
+.m5-row > b { margin-left: auto; font-weight: 500; color: var(--muted); text-align: right; overflow-wrap: anywhere; } .m5-row > i { font-style: normal; color: var(--muted); font-size: 20px; }
+.m5-row small { display: block; color: var(--muted); font-size: 12px; } .m5-row .m5-link { margin-left: auto; }
+.m5-row.danger span { color: #ff5a5f; }
+
+/* cửa sổ lệnh */
+.modal-backdrop.m5-back-drop { padding: 18px; }
+.m5-sheet { width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto; background: #0f1217; border: 1px solid var(--line); border-radius: 18px; }
+.m5-sheet-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; min-height: 58px; padding: 4px 18px; background: #0f1217; border-bottom: 1px solid var(--row); }
+#trade-modal-title { font-size: 16.5px; font-weight: 700; line-height: 1.35; } #trade-modal-title small { display: block; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+#trade-modal-body { padding: 16px 18px 20px; display: flex; flex-direction: column; gap: 15px; }
+.m5-kind { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); } .m5-kind b { font-size: 18px; } .m5-kind span { font-size: 12.5px; color: var(--muted); text-align: right; }
+.m5-vol { display: grid; grid-template-columns: 1fr 1fr 1.3fr 1fr 1fr; align-items: center; border-bottom: 1px solid var(--line); }
+.m5-vol button { min-height: 46px; font-size: 14.5px; color: #3b9dff; }
+.m5-vol input, .m5-step input { width: 100%; min-width: 0; min-height: 46px; background: transparent; border: 0; color: var(--text); font-size: 17px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.m5-quote { display: grid; grid-template-columns: 1fr 1fr; text-align: center; font-size: 19px; font-weight: 600; } .m5-quote b { font-size: 30px; font-weight: 700; }
+.m5-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.m5-step > span { font-size: 12.5px; color: var(--muted); } .m5-step > div { display: flex; align-items: center; min-height: 46px; border-bottom: 2px solid #64748b; }
+.m5-step.sl > div { border-color: #f59e0b; } .m5-step.tp > div { border-color: #22c55e; }
+.m5-step button { flex: none; width: 40px; height: 46px; font-size: 22px; color: #3b9dff; } .m5-step .ro { justify-content: center; font-size: 17px; }
+.m5-step em { display: block; min-height: 18px; margin-top: 5px; font-size: 12.5px; font-style: normal; text-align: center; color: var(--muted); } .m5-step em.m5-buy { color: #3b9dff; } .m5-step em.m5-sell { color: #ff5a5f; }
+.m5-step input[aria-invalid] { color: #ff5a5f; }
+.m5-chips { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); } .m5-chips span { min-width: 58px; } .m5-chips em { margin-left: auto; font-style: normal; color: var(--label); }
+.m5-line { display: flex; justify-content: space-between; padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 15px; } .m5-line span { color: var(--muted); }
+.m5-det-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .m5-det-head b { font-size: 17px; font-weight: 600; } .m5-det-head span { display: block; font-size: 13px; margin-top: 3px; } .m5-det-head strong { font-size: 25px; }
+.m5-det { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 22px; font-size: 13.5px; } .m5-det div { display: flex; justify-content: space-between; gap: 8px; } .m5-det span { color: var(--muted); } .m5-det b { font-weight: 500; text-align: right; }
+.m5-menu { margin: 0 -18px; border-top: 1px solid var(--row); } .m5-menu:empty { display: none; }
+.m5-menu button { display: block; width: 100%; min-height: 50px; padding: 0 18px; text-align: left; font-size: 16px; border-bottom: 1px solid var(--row); color: var(--text); } .m5-menu button:hover { background: rgba(255, 255, 255, .04); }
+.m5-result { padding: 26px 8px; text-align: center; } .m5-result h3 { font-size: 21px; margin-bottom: 10px; } .m5-result.ok h3 { color: #4ade80; } .m5-result.bad h3 { color: #ff5a5f; } .m5-result p { margin: 0; line-height: 1.7; color: var(--label); }
+#trade-dialog { z-index: 70; }
+.m5-dialog { width: 100%; max-width: 360px; padding: 22px; border-radius: 22px; background: #1a2029; display: flex; flex-direction: column; gap: 14px; } .m5-dialog p { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--label); }
+.m5-pin { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); } .m5-pin .input { width: 100%; max-width: none; min-height: 50px; font-size: 22px; letter-spacing: 8px; text-align: center; }
+.m5-dialog-foot { display: flex; justify-content: flex-end; gap: 6px; } .m5-dialog-foot button { min-height: 44px; padding: 0 14px; font-size: 15px; font-weight: 700; color: #3b9dff; } .m5-dialog-foot .danger { color: #ff5a5f; } .m5-dialog-foot button:disabled { opacity: .5; }
+
+/* EA */
+.mt-ea { max-width: 640px; margin: 16px auto 0; padding: 14px 18px; } .mt-ea[hidden] { display: none; }
+.mt-ea summary { cursor: pointer; font-weight: 600; color: var(--label); } .mt-ea[open] summary { margin-bottom: 10px; }
+.mt-ol { margin: 10px 0 14px; padding-left: 20px; line-height: 1.7; font-size: 13.5px; color: var(--label); }
+#mt-pair code { font-size: 15px; font-weight: 700; user-select: all; word-break: break-all; }
+
+@media (max-width: 767px) {
+  .m5 { margin: -4px -4px 0; border-radius: 10px; }
+  .modal-backdrop#trade-modal { padding: 0; align-items: flex-end; }
+  .m5-sheet { max-width: none; max-height: 94dvh; border-radius: 18px 18px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .m5-det { grid-template-columns: 1fr; }
 }
-.m5-row .mt-servers button { flex-direction: column; gap: 2px; padding: 10px 14px; } .m5-row .mt-servers button span { text-align: left; }
-/* điện thoại: tài khoản → lệnh → bảo vệ, giống thứ tự trong ứng dụng MT5 */
-@media (max-width: 900px) {
-  [data-view-panel="mt5"].active { display: flex; flex-direction: column; }
-  .mt-main { display: contents; }
-  #mt-security { order: 2; margin-top: 14px; } #mt-ea { order: 3; }
+/* màn rộng: biểu đồ luôn hiện bên trái, như bản máy tính bảng của MT5 */
+@media (min-width: 1180px) {
+  .m5:not(.off) { max-width: 1240px; }
+  .m5:not(.off) .m5-app { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(360px, 1fr); grid-template-rows: auto auto 1fr; min-height: 560px; }
+  .m5-pane[data-m5="chart"] { display: flex; flex-direction: column; grid-column: 1; grid-row: 1 / 4; border-right: 1px solid var(--row); } .m5-chart { flex: 1; height: auto; }
+  .m5-head, .m5-tabs, .m5-pane:not([data-m5="chart"]) { grid-column: 2; } .m5-pane:not([data-m5="chart"]) { max-height: 640px; overflow-y: auto; }
+  .m5-tabs [data-tab="chart"] { display: none; }
 }
+.m5-tools, .m5-periods { scrollbar-width: none; } .m5-tools::-webkit-scrollbar, .m5-periods::-webkit-scrollbar { display: none; }

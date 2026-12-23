@@ -269,21 +269,24 @@ async function becomeReady(email, conn) {
 }
 
 // ---------------------------------------------------------------- đọc tài khoản và giá của sàn
-async function readInfo(conn, known) {
+async function readInfo(conn, known, withPrice = true) {
   const a = acct(conn);
   const { spec } = conn.cloud;
-  const [info, q] = await Promise.all([known || api.accountInformation(a), api.price(a, spec.symbol)]);
+  const [info, fresh] = await Promise.all([known || api.accountInformation(a), withPrice ? api.price(a, spec.symbol) : null]);
+  const q = fresh || {};
   const perTick = Number(q.lossTickValue) || 0;
   const blockedWhy = info.investorMode === true ? 'Bạn đã đăng nhập bằng mật khẩu chỉ xem (investor). Hãy ngắt kết nối và nối lại bằng mật khẩu giao dịch.'
     : info.tradeAllowed === false ? 'Sàn đang không cho tài khoản này đặt lệnh.' : '';
   conn.info = {
     account: trade.clean(info.login, 20), server: trade.clean(info.server), broker: trade.clean(info.broker), name: trade.clean(info.name),
     currency: trade.clean(info.currency, 8), symbol: spec.symbol, demo: info.type === 'ACCOUNT_TRADE_MODE_DEMO', autoTrading: !blockedWhy, blockedWhy,
-    balance: Number(info.balance) || 0, equity: Number(info.equity) || 0, bid: Number(q.bid) || null, ask: Number(q.ask) || null, quoteAt: Date.parse(q.time) || 0,
+    balance: Number(info.balance) || 0, equity: Number(info.equity) || 0, hedging: info.marginMode !== 'ACCOUNT_MARGIN_MODE_RETAIL_NETTING' && info.marginMode !== 'ACCOUNT_MARGIN_MODE_EXCHANGE',
+    ...(fresh ? { bid: Number(q.bid) || null, ask: Number(q.ask) || null, quoteAt: Date.parse(q.time) || 0, valuePerPrice: perTick > 0 ? perTick / spec.tick : null } : { bid: conn.info.bid, ask: conn.info.ask, quoteAt: conn.info.quoteAt, valuePerPrice: conn.info.valuePerPrice }),
     margin: Number(info.margin) || 0, freeMargin: Number(info.freeMargin) || 0, marginLevel: Number(info.marginLevel) || 0, leverage: Number(info.leverage) || 0,
-    valuePerPrice: perTick > 0 ? perTick / spec.tick : null, minLot: spec.minLot, lotStep: spec.lotStep, maxLot: Math.min(spec.maxLot || Infinity, rules.cloudLimits().maxLot),
+    minLot: spec.minLot, lotStep: spec.lotStep, maxLot: Math.min(spec.maxLot || Infinity, rules.cloudLimits().maxLot),
   };
   conn.lastSeen = Date.now();
+  if (fresh) conn.priceAt = Date.now();
 }
 
 // Trước khi xem trước hoặc đặt lệnh: lấy số liệu mới từ sàn (dùng lại nếu vừa đọc xong).
@@ -291,7 +294,7 @@ async function refresh(email, connectionId, maxAgeMs = 5000) {
   const conn = trade.userOf(email).connections.find(c => c.id === connectionId && !c.revoked);
   if (conn?.type !== 'cloud' || conn.cloud.phase !== 'ready') return;
   watching.set(email, Date.now());
-  if (Date.now() - conn.lastSeen <= maxAgeMs) return;
+  if (Date.now() - (conn.priceAt || 0) <= maxAgeMs) return;
   try { await readInfo(conn); } catch (err) { console.error('[cloud] chưa đọc được tài khoản:', err.code || err.message); }
 }
 
@@ -339,26 +342,75 @@ async function cancelPending(email, conn, order) {
   return true;
 }
 
-// Khách bấm Huỷ (lệnh chờ) hoặc Đóng (lệnh đang chạy).
-async function closeOrder(email, token, orderId) {
+function openOrder(email, token, orderId) {
   trade.requireUnlocked(email, token, Date.now());
   const order = store.load().orders.find(o => o.id === orderId && o.email === email && o.cloud);
   if (!order) throw bad('Không tìm thấy lệnh.', 404);
   const conn = cloudOf(email, order.connectionId);
-  if (conn.cloud.phase !== 'ready') throw bad('Tài khoản MT5 chưa sẵn sàng. Bạn có thể đóng lệnh ngay trong ứng dụng MT5.');
+  if (conn.cloud.phase !== 'ready') throw bad('Tài khoản MT5 chưa sẵn sàng. Bạn có thể quản lý lệnh ngay trong ứng dụng MT5.');
+  if (conn.info.blockedWhy) throw bad(conn.info.blockedWhy);
+  return { order, conn };
+}
+
+// Khách xoá lệnh chờ, hoặc đóng hết / đóng một phần lệnh đang chạy.
+async function closeOrder(email, token, orderId, volume) {
+  const { order, conn } = openOrder(email, token, orderId);
   await withLock(conn.id, async () => {
     if (order.status === 'placed') {
       order.cancelNote = 'Bạn đã huỷ';
       if (!(await cancelPending(email, conn, order))) throw bad('Sàn chưa huỷ được lệnh. Có thể lệnh vừa khớp, đợi vài giây để cập nhật.');
     } else if (order.status === 'filled') {
-      const r = await api.trade(acct(conn), { actionType: 'POSITION_CLOSE_ID', positionId: order.ticket });
-      trade.audit(email, 'order_close', { orderId: order.id, code: r.code });
+      const part = rules.closeVolume(volume, order.lot, conn.cloud.spec);
+      const r = await api.trade(acct(conn), part ? { actionType: 'POSITION_PARTIAL', positionId: order.ticket, volume: part } : { actionType: 'POSITION_CLOSE_ID', positionId: order.ticket });
+      trade.audit(email, part ? 'order_close_part' : 'order_close', { orderId: order.id, code: r.code, ...(part ? { volume: part } : {}) });
       if (r.result === 'failed') throw bad(rules.tradeErrorText(r).replace('nhận lệnh', 'nhận yêu cầu đóng lệnh'));
-      order.message = 'Đã gửi yêu cầu đóng, đang chờ sàn xác nhận.';
+      // đóng một phần đã được sàn nhận thì vị thế còn lại chạy bình thường, không treo câu chờ
+      order.message = part && r.result === 'ok' ? '' : 'Đã gửi yêu cầu đóng, đang chờ sàn xác nhận.';
       store.save();
     } else throw bad('Lệnh này không còn mở.');
+    await syncOrders(email, conn).catch(() => {}); // hiện kết quả ngay; chưa đọc được thì vòng lặp nền đọc tiếp
   });
   soon(conn.id);
+}
+
+// Sửa SL/TP của lệnh đang chạy, hoặc giá vào/SL/TP của lệnh chờ.
+async function modifyOrder(email, token, input) {
+  const { order, conn } = openOrder(email, token, input.orderId);
+  await refresh(email, conn.id, 2000);
+  await withLock(conn.id, async () => {
+    if (!['placed', 'filled'].includes(order.status)) throw bad('Lệnh này không còn mở.');
+    const next = rules.checkModify(order, input, { info: conn.info, spec: conn.cloud.spec, maxRiskPercent: trade.limits().maxRiskPercent });
+    // luôn gửi cả SL và TP: thiếu một mức có thể bị sàn hiểu là xoá mức đó
+    const r = await api.trade(acct(conn), order.status === 'placed'
+      ? { actionType: 'ORDER_MODIFY', orderId: order.ticket, openPrice: next.price, stopLoss: next.stopLoss, takeProfit: next.takeProfit }
+      : { actionType: 'POSITION_MODIFY', positionId: order.ticket, stopLoss: next.stopLoss, takeProfit: next.takeProfit });
+    trade.audit(email, 'order_modify', { orderId: order.id, code: r.code });
+    if (r.result === 'failed') throw bad(rules.tradeErrorText(r).replace('nhận lệnh', 'nhận thay đổi'));
+    if (r.result === 'unsure') { store.save(); throw bad('Chưa rõ sàn đã nhận thay đổi chưa. Web đang đọc lại lệnh, xem lại sau vài giây.'); }
+    Object.assign(order, { brokerEntry: next.price, brokerSl: next.stopLoss, brokerTp: next.takeProfit, message: '' });
+    order.lossAtSl = Math.round(Math.max(0, (next.price - next.stopLoss) * (order.direction === 'BUY' ? 1 : -1)) * conn.info.valuePerPrice * order.lot * 100) / 100;
+    store.save();
+  }).finally(() => soon(conn.id));
+}
+
+// Thao tác hàng loạt như menu "···" của MT5. Lệnh nào lỗi thì để nguyên và báo lại số lượng.
+async function bulk(email, token, kind) {
+  trade.requireUnlocked(email, token, Date.now());
+  const pick = { positions: o => o.status === 'filled', profit: o => o.status === 'filled' && o.profit > 0, loss: o => o.status === 'filled' && o.profit < 0, orders: o => o.status === 'placed' }[kind];
+  if (!pick) throw bad('Thao tác không hợp lệ.');
+  const conn = cloudOf(email);
+  const list = liveOrders(conn).filter(pick);
+  let failed = 0;
+  for (const o of list) { try { await closeOrder(email, token, o.id); } catch { failed += 1; } }
+  return { done: list.length - failed, failed };
+}
+
+// Đọc lại ngay tài khoản, vị thế và lệnh (khi khách đang mở cửa sổ đóng/sửa lệnh).
+async function syncNow(email) {
+  const conn = allCloud().find(x => x.email === email && x.conn.cloud.phase === 'ready')?.conn;
+  if (!conn || Date.now() - (conn.priceAt || 0) < 4000) return;
+  watching.set(email, Date.now());
+  await withLock(conn.id, async () => { await readInfo(conn); await syncOrders(email, conn); }).catch(err => console.error('[cloud] chưa đọc lại được:', err.code || err.message));
 }
 
 // Dừng khẩn cấp: huỷ ngay các lệnh chờ trên sàn, cái nào chưa được thì vòng lặp nền thử tiếp.
@@ -401,9 +453,13 @@ const matches = (o, x) => (o.ticket && [idOf(x.id), idOf(x.positionId)].includes
 
 async function syncOrders(email, conn) {
   const live = liveOrders(conn).filter(o => o.status !== 'sent' || Date.now() - (o.sentAt || 0) > MIN);
-  if (!live.length) return;
+  const watched = isWatched(email);
+  if (!live.length && !watched) return;
   const a = acct(conn);
-  const [open, pendings] = await Promise.all([api.positions(a), live.some(o => o.status !== 'filled') ? api.orders(a) : []]);
+  const [open, pendings] = await Promise.all([api.positions(a), watched || live.some(o => o.status !== 'filled') ? api.orders(a) : []]);
+  // lệnh khách mở ngoài web: chỉ hiện để tổng số khớp với tài khoản, web không can thiệp
+  const mine = ordersOf(conn);
+  conn.external = [...open.map(x => outside(x, false)), ...pendings.map(x => outside(x, true))].filter(x => !mine.some(o => matches(o, x.raw))).slice(0, 50).map(({ raw, ...x }) => x);
   for (const o of live) {
     const pos = open.find(x => matches(o, x));
     const pend = pos ? null : pendings.find(x => matches(o, x));
@@ -419,6 +475,12 @@ async function syncOrders(email, conn) {
   store.save();
 }
 
+const outside = (x, pending) => ({
+  raw: x, pending, ticket: idOf(x.id), symbol: trade.clean(x.symbol, 20), type: String(x.type || '').replace(/^(POSITION|ORDER)_TYPE_/, '').toLowerCase().replace(/_/g, ' '),
+  lot: Number(x.currentVolume ?? x.volume) || 0, open: Number(x.openPrice) || null, current: Number(x.currentPrice) || null, stopLoss: Number(x.stopLoss) || null, takeProfit: Number(x.takeProfit) || null,
+  profit: pending ? null : Math.round(((Number(x.profit) || 0) + (Number(x.swap) || 0)) * 100) / 100, time: x.time || '',
+});
+
 async function onPosition(email, conn, o, pos) {
   const first = o.status !== 'filled';
   if (first) { trade.setStatus(o, 'filled'); trade.audit(email, 'order_filled', { orderId: o.id }); }
@@ -427,6 +489,8 @@ async function onPosition(email, conn, o, pos) {
   o.brokerEntry = Number(pos.openPrice) || o.brokerEntry;
   o.lot = Number(pos.volume) || o.lot;
   o.currentPrice = Number(pos.currentPrice) || null;
+  o.swap = Number(pos.swap) || 0;
+  o.openedAt = pos.time || o.openedAt || new Date().toISOString();
   o.profit = Math.round(((Number(pos.profit) || 0) + (Number(pos.swap) || 0)) * 100) / 100;
   // khớp xong mà sàn bỏ mất SL/TP thì gắn lại đúng một lần
   if (!o.protected) {
@@ -462,6 +526,10 @@ async function onGone(email, conn, o) {
     const entry = deals.find(d => d.entryType === 'DEAL_ENTRY_IN');
     if (entry?.price > 0) o.brokerEntry = Number(entry.price);
     o.profit = Math.round(100 * deals.reduce((s, d) => s + (Number(d.profit) || 0) + (Number(d.swap) || 0) + (Number(d.commission) || 0), 0)) / 100;
+    const sum = k => Math.round(100 * deals.reduce((s, d) => s + (Number(d[k]) || 0), 0)) / 100;
+    o.swap = sum('swap'); o.commission = sum('commission');
+    o.lot = Math.round(vol * 100) / 100 || o.lot; // gồm cả các lần đóng một phần
+    o.openedAt = o.openedAt || entry?.time;
     o.closedAt = new Date(Date.parse(last.time) || Date.now()).toISOString();
     trade.setStatus(o, last.reason === 'DEAL_REASON_TP' ? 'closed_tp' : last.reason === 'DEAL_REASON_SL' ? 'closed_sl' : 'closed');
     delete o.cancelWanted;
@@ -496,7 +564,7 @@ async function syncReady(email, conn) {
     return;
   }
   try {
-    if (watched) await readInfo(conn);
+    if (watched) await readInfo(conn, null, false); // giá chỉ đọc khi cần (đặt, sửa, đóng) để đỡ tốn hạn mức
     await syncOrders(email, conn);
     if (conn.cloud.troubleSince) { conn.cloud.troubleSince = 0; conn.cloud.message = ''; }
     store.save();
@@ -592,17 +660,20 @@ function start() {
 }
 
 const CANDLE_MS = 30 * SEC;
-async function candles(email, connectionId) {
+const FRAMES = new Set(['1m', '5m', '15m', '1h', '4h', '1d']);
+async function candles(email, connectionId, frame = '5m') {
   const conn = cloudOf(email, connectionId);
+  const tf = FRAMES.has(frame) ? frame : '5m';
+  if (conn.candlesTf !== tf) { conn.candles = []; conn.candlesAt = 0; conn.candlesTf = tf; }
   if (conn.cloud.phase === 'ready' && Date.now() - (conn.candlesAt || 0) > CANDLE_MS) {
     conn.candlesAt = Date.now();
     try {
-      const rows = await api.candles(acct(conn), conn.cloud.spec.symbol, '5m', 150);
+      const rows = await api.candles(acct(conn), conn.cloud.spec.symbol, tf, 300);
       const list = rows.map(r => [Date.parse(r.time) / 1000, +r.open, +r.high, +r.low, +r.close]).filter(r => r.every(Number.isFinite)).sort((x, y) => x[0] - y[0]);
-      if (list.length) conn.candles = list;
+      if (list.length && conn.candlesTf === tf) conn.candles = list;
     } catch (err) { console.error('[cloud] chưa đọc được nến:', err.code || err.message); }
   }
-  return { candles: conn.candles, symbol: conn.info.symbol || '', bid: conn.info.bid };
+  return { candles: conn.candles, symbol: conn.info.symbol || '', digits: conn.cloud.spec?.digits ?? 2 };
 }
 
 // Phần thêm vào trạng thái trả cho giao diện.
@@ -616,4 +687,4 @@ function statusExtra(email) {
   };
 }
 
-module.exports = { connect, relogin, link, disconnect, refresh, dispatch, closeOrder, flushCancels, searchServers, watch, tick, step, start, candles, statusExtra };
+module.exports = { connect, relogin, link, disconnect, refresh, dispatch, closeOrder, modifyOrder, bulk, syncNow, flushCancels, searchServers, watch, tick, step, start, candles, statusExtra };

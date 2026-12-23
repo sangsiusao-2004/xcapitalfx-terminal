@@ -77,7 +77,7 @@ async function handleTrade(req, res, url, { requireSession, readBody }) {
       return sendSuccess(res, { ...trade.status(email, token), cloud: cloud.statusExtra(email) });
     case 'GET candles': {
       const id = url.searchParams.get('connectionId');
-      return sendSuccess(res, isCloud(email, id) ? await cloud.candles(email, id) : trade.candles(email, id));
+      return sendSuccess(res, isCloud(email, id) ? await cloud.candles(email, id, url.searchParams.get('tf')) : trade.candles(email, id));
     }
     case 'GET cloud/servers':
       rateLimit(`cloud-search:${email}`, 60, 5 * MIN);
@@ -119,8 +119,15 @@ async function handleTrade(req, res, url, { requireSession, readBody }) {
       return sendSuccess(res, order);
     }
     case 'POST orders/close':
-      await cloud.closeOrder(email, token, body.orderId);
+      await cloud.closeOrder(email, token, body.orderId, body.volume);
       return sendSuccess(res, {});
+    case 'POST orders/modify':
+      await cloud.modifyOrder(email, token, body);
+      return sendSuccess(res, {});
+    case 'POST orders/bulk': return sendSuccess(res, await cloud.bulk(email, token, body.kind));
+    case 'POST sync':
+      await cloud.syncNow(email);
+      return sendSuccess(res, { ...trade.status(email, token), cloud: cloud.statusExtra(email) });
     case 'POST stop':
       trade.stopAll(email);
       return sendSuccess(res, { notCancelled: await cloud.flushCancels(email) });

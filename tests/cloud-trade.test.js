@@ -222,6 +222,62 @@ test('lệnh vào ngay: khớp, một tín hiệu chỉ một lệnh, đóng t�
   assert(Number.isFinite(o.profit));
 });
 
+test('chọn khối lượng theo lot và gõ TP theo giá sàn', async () => {
+  fake.price = { bid: 3716.9, ask: 3717.1 };
+  const signalId = T.recordSignal(A, market());
+  const input = { signalId, connectionId: conn.id, tpChoice: '1', lot: 0.05, accept: true };
+  await C.refresh(A, conn.id, 0);
+  assert.strictEqual(T.preview(A, input, web).lot, 0.05);
+  assert.throws(() => T.preview(A, { ...input, lot: 0.055 }, web), /theo bước/);
+  assert.throws(() => T.preview(A, { ...input, lot: 0.9 }, web), /tối đa cho lệnh này/);
+  assert.strictEqual(T.preview(A, { ...input, tpChoice: 'custom', customTp: 3726.37, tpIsBroker: true }, web).broker.takeProfit, 3726.37);
+  fake.price = { bid: 3714.9, ask: 3715.1 };
+});
+
+test('sửa lệnh: ràng buộc như MT5, luôn giữ SL và TP, không vượt rủi ro', async () => {
+  const o = await place(market({ takeProfit1: 3724 }));
+  const mod = x => C.modifyOrder(A, token, { orderId: o.id, stopLoss: o.brokerSl, takeProfit: o.brokerTp, ...x });
+  await assert.rejects(C.modifyOrder(A, 'sai', { orderId: o.id }), /mã PIN/);
+  await assert.rejects(mod({}), /chưa thay đổi/);
+  await assert.rejects(mod({ stopLoss: 3716 }), /SL của lệnh buy phải thấp hơn/);
+  await assert.rejects(mod({ takeProfit: 3710 }), /TP của lệnh buy phải cao hơn/);
+  await assert.rejects(mod({ stopLoss: '' }), /hợp lệ/);
+  await assert.rejects(mod({ stopLoss: 3690 }), /vượt giới hạn/);
+  await mod({ stopLoss: 3712.5, takeProfit: 3730 });
+  assert.deepStrictEqual([remote().positions[0].stopLoss, remote().positions[0].takeProfit], [3712.5, 3730]);
+  await run();
+  assert.deepStrictEqual([o.brokerSl, o.brokerTp], [3712.5, 3730]);
+  const p = await place(sig());
+  await assert.rejects(C.modifyOrder(A, token, { orderId: p.id, price: 3710, stopLoss: 3726, takeProfit: 3700 }), /sell limit phải đặt cao hơn/);
+  await C.modifyOrder(A, token, { orderId: p.id, price: 3721, stopLoss: 3727, takeProfit: 3711 });
+  assert.strictEqual(remote().orders[0].openPrice, 3721);
+  await C.closeOrder(A, token, p.id);
+  // đóng một phần
+  await assert.rejects(C.closeOrder(A, token, o.id, 0.155), /theo bước/);
+  await C.closeOrder(A, token, o.id, 0.06);
+  assert.strictEqual(o.status, 'filled');
+  assert.strictEqual(o.lot, 0.1);
+  assert.strictEqual(o.message, '');
+  await C.closeOrder(A, token, o.id);
+  assert.strictEqual(o.status, 'closed');
+  assert.strictEqual(o.lot, 0.16);
+});
+
+test('đóng hàng loạt; lệnh mở ngoài web chỉ hiện, không đụng tới', async () => {
+  remote().positions.push({ id: '777', type: 'POSITION_TYPE_BUY', symbol: 'EURUSD', volume: 1, openPrice: 1.1, currentPrice: 1.1, profit: 5, swap: 0 });
+  const a1 = await place(market()); const a2 = await place(sig());
+  C.watch(A);
+  await run();
+  const ext = T.status(A, token).connections[0].external;
+  assert.deepStrictEqual(ext.map(x => [x.ticket, x.symbol, x.type]), [['777', 'EURUSD', 'buy']]);
+  await assert.rejects(C.bulk(A, token, 'la'), /không hợp lệ/);
+  assert.deepStrictEqual(await C.bulk(A, token, 'orders'), { done: 1, failed: 0 });
+  assert.deepStrictEqual(await C.bulk(A, token, 'positions'), { done: 1, failed: 0 });
+  assert.deepStrictEqual([a1.status, a2.status], ['closed', 'cancelled']);
+  assert.deepStrictEqual(remote().positions.map(x => x.id), ['777']);
+  remote().positions.length = 0;
+});
+
 test('mất mạng sau khi sàn đã nhận: không gửi lại, dò ra lệnh thật', async () => {
   fake.fail.trade = 'drop-after';
   const before = remote().positions.length;

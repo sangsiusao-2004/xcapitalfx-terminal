@@ -59,6 +59,38 @@ function plan({ direction, pending, entry, stopLoss, takeProfit }, { info, spec,
   return out;
 }
 
+// Sửa lệnh: cùng ràng buộc như MT5 (đúng phía so với giá, đủ khoảng cách sàn yêu cầu, phải có thay đổi),
+// thêm hai điều của web: luôn có SL và TP, và SL mới không được làm lỗ vượt mức rủi ro cho phép.
+function checkModify(order, input, { info, spec, maxRiskPercent }) {
+  const round = v => Number((Math.round(Number(v) / spec.tick) * spec.tick).toFixed(spec.digits));
+  const pending = order.status === 'placed';
+  const next = { price: pending ? round(input.price ?? order.brokerEntry) : order.brokerEntry, stopLoss: round(input.stopLoss), takeProfit: round(input.takeProfit) };
+  if (!Object.values(next).every(v => Number.isFinite(v) && v > 0)) throw bad('Giá vào, SL và TP phải là mức giá hợp lệ. Lệnh từ web luôn cần cả SL và TP.');
+  if (next.price === round(order.brokerEntry) && next.stopLoss === round(order.brokerSl) && next.takeProfit === round(order.brokerTp)) throw bad('Bạn chưa thay đổi gì.');
+  if (!(info.bid > 0 && info.ask > 0) || !info.quoteAt || Date.now() - info.quoteAt > QUOTE_STALE_MS) throw bad('Chưa có giá mới của sàn nên chưa sửa được lệnh.');
+  const buy = order.direction === 'BUY'; const side = buy ? 1 : -1;
+  const market = pending ? next.price : (buy ? info.bid : info.ask); // giá sẽ dùng để đóng lệnh
+  if (pending && (buy ? next.price >= info.ask : next.price <= info.bid)) throw bad(`Lệnh ${buy ? 'buy' : 'sell'} limit phải đặt ${buy ? 'thấp' : 'cao'} hơn giá hiện tại.`);
+  if ((market - next.stopLoss) * side <= 0) throw bad(`SL của lệnh ${buy ? 'buy' : 'sell'} phải ${buy ? 'thấp' : 'cao'} hơn ${pending ? 'giá vào' : 'giá hiện tại'}.`);
+  if ((next.takeProfit - market) * side <= 0) throw bad(`TP của lệnh ${buy ? 'buy' : 'sell'} phải ${buy ? 'cao' : 'thấp'} hơn ${pending ? 'giá vào' : 'giá hiện tại'}.`);
+  const gap = spec.stops * spec.point;
+  if (gap > 0 && [market - next.stopLoss, next.takeProfit - market, ...(pending ? [next.price - (buy ? info.ask : info.bid)] : [])].some(d => Math.abs(d) < gap)) throw bad(`Sàn yêu cầu các mức giá cách nhau ít nhất ${gap.toFixed(2)}.`);
+  const loss = Math.max(0, (next.price - next.stopLoss) * side) * info.valuePerPrice * order.lot;
+  if (loss > info.equity * maxRiskPercent / 100 * 1.01) throw bad(`SL này có thể làm mất ${loss.toFixed(2)} ${info.currency}, vượt giới hạn ${maxRiskPercent}% vốn mỗi lệnh.`);
+  return next;
+}
+
+// Khối lượng đóng: đúng bước của sàn, phần còn lại không nhỏ hơn mức tối thiểu. Trả null nếu đóng hết.
+function closeVolume(volume, lot, spec) {
+  if (volume === undefined || volume === null || volume === '') return null;
+  const v = Number(volume); const steps = v / spec.lotStep;
+  if (!Number.isFinite(v) || v < spec.minLot - 1e-9 || v > lot + 1e-9 || Math.abs(steps - Math.round(steps)) > 1e-6) throw bad(`Khối lượng đóng phải từ ${spec.minLot} đến ${lot}, theo bước ${spec.lotStep}.`);
+  const left = lot - v;
+  if (left < 1e-9) return null;
+  if (left < spec.minLot - 1e-9) throw bad(`Phần còn lại nhỏ hơn mức tối thiểu ${spec.minLot} của sàn. Hãy đóng hết hoặc đóng ít hơn.`);
+  return Math.round(v * 100) / 100;
+}
+
 const SETUP_ERRORS = {
   E_SRV_NOT_FOUND: 'Không tìm thấy máy chủ này. Hãy chép đúng tên máy chủ ghi trong MT5.',
   E_AUTH: 'Sai số tài khoản, mật khẩu hoặc máy chủ. Hãy nhập lại.',
@@ -95,4 +127,4 @@ const TRADE_ERRORS = {
 };
 const tradeErrorText = r => TRADE_ERRORS[r.code] || `Sàn không nhận lệnh${r.code ? ` (${r.code})` : ''}.`;
 
-module.exports = { cloudLimits, goldCandidates, specOf, plan, setupErrorText, tradeErrorText };
+module.exports = { cloudLimits, goldCandidates, specOf, plan, checkModify, closeVolume, setupErrorText, tradeErrorText };

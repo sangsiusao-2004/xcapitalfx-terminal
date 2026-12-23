@@ -11,7 +11,7 @@ const RIGHT_GAP = 10;
 const COLOR = { entry: '#60a5fa', sl: '#fb7185', tp: '#2dd4bf', dim: '#64748b', up: '#22ab94', down: '#f23645' };
 
 let library = null;
-function loadLibrary() {
+export function loadLibrary() {
   if (window.LightweightCharts) return Promise.resolve(window.LightweightCharts);
   library ??= new Promise((resolve, reject) => {
     const el = document.createElement('script');
