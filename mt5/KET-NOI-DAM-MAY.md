@@ -1,6 +1,6 @@
 # Kết nối MT5 qua đám mây (MetaApi)
 
-Khách làm ba bước: chọn máy chủ của sàn → đăng nhập MT5 trên trang của MetaApi → web tự nhận. Không cần cài gì.
+Khách nhập số tài khoản, mật khẩu, máy chủ như trong MT5 → tạo mã PIN → web tự nối. Không cần cài gì.
 **Chỉ nhận tài khoản demo.** Tài khoản thật bị ngắt và xoá khỏi MetaApi ngay khi phát hiện.
 
 ## Bật tính năng
@@ -10,7 +10,8 @@ Khách làm ba bước: chọn máy chủ của sàn → đăng nhập MT5 trên
 Không gửi token cho ai và không đưa lên GitHub: ai có token là điều khiển được mọi tài khoản đã nối.
 
 ## Mật khẩu của khách nằm ở đâu
-Khách nhập mật khẩu trên trang của MetaApi và MetaApi giữ nó để chạy MT5. X Capital không nhận, không lưu.
+Mật khẩu đi qua máy chủ X Capital để chuyển cho MetaApi. X Capital chỉ giữ trong bộ nhớ lúc chuyển, không ghi ra tệp hay nhật ký.
+MetaApi giữ mật khẩu để chạy MT5. Khách có thể chọn nhập thẳng trên trang của MetaApi, khi đó X Capital không nhận mật khẩu.
 Khách không muốn vậy thì dùng EA (xem README.md).
 
 ## Chi phí

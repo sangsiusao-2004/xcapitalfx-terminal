@@ -80,10 +80,12 @@ function createFake({ token = 'token-gia-lap' } = {}) {
     }
     if (p === '/users/current/accounts' && req.method === 'POST') {
       if (S.fail.create) return send(S.fail.create.status || 400, S.fail.create);
+      if (body.login && body.password === 'sai') return send(400, { error: 'ValidationError', message: 'We failed to authenticate', details: 'E_AUTH' });
       const tx = req.headers['transaction-id'];
       if (S.fail.accept202 > 0) { S.fail.accept202 -= 1; return send(202, { error: 'AcceptedError', metadata: { recommendedRetryTime: new Date().toISOString() } }); }
-      if (!S.byTx.has(tx)) { const id = crypto.randomUUID(); S.creates += 1; S.byTx.set(tx, id); S.accounts.set(id, { ...body, _id: id, state: 'DRAFT', region: 'vint-hill' }); }
-      return send(201, { id: S.byTx.get(tx), state: 'DRAFT' });
+      if (!S.byTx.has(tx)) { const id = crypto.randomUUID(); S.creates += 1; S.byTx.set(tx, id); const { password, ...rest } = body; S.accounts.set(id, { ...rest, _id: id, state: 'DRAFT', region: 'vint-hill' });
+        if (body.login) S.login(id, { login: body.login, type: body.login.startsWith('777') ? 'ACCOUNT_TRADE_MODE_REAL' : undefined }); }
+      return send(201, { id: S.byTx.get(tx), state: S.accounts.get(S.byTx.get(tx)).state });
     }
     const m = p.match(/^\/users\/current\/accounts\/([\w-]+)(\/.*)?$/);
     const a = m && S.accounts.get(m[1]);
@@ -95,10 +97,14 @@ function createFake({ token = 'token-gia-lap' } = {}) {
     if (sub === '/deploy') { if (S.fail.deploy) return send(400, S.fail.deploy); a.state = 'DEPLOYED'; return send(204); }
     if (sub === '/undeploy') { a.state = 'UNDEPLOYED'; return send(204); }
     if (a.state !== 'DEPLOYED' || a.broken) return send(404, { error: 'NotFoundError', message: 'not connected' });
-    if (S.follow) { const mid = S.follow() || 3715; S.price = { bid: mid - 0.1, ask: mid + 0.1 }; }
+    if (S.follow) { const mid = S.follow() || 3715; S.price = { bid: mid - 0.1, ask: mid + 0.1 };
+      // xem thử: lệnh chờ tự khớp, chạm SL/TP tự đóng
+      for (const o of [...a.orders]) if (o.type.includes('BUY') ? S.price.ask <= o.openPrice : S.price.bid >= o.openPrice) S.fill(a._id, o.id);
+      for (const x of [...a.positions]) { const buy = x.type.endsWith('BUY'); const p = buy ? S.price.bid : S.price.ask;
+        if (buy ? p >= x.takeProfit : p <= x.takeProfit) S.close(a._id, x.id, 'DEAL_REASON_TP'); else if (buy ? p <= x.stopLoss : p >= x.stopLoss) S.close(a._id, x.id, 'DEAL_REASON_SL'); } }
     for (const x of a.positions) { x.currentPrice = x.type.endsWith('BUY') ? S.price.bid : S.price.ask; x.profit = Math.round((x.type.endsWith('BUY') ? x.currentPrice - x.openPrice : x.openPrice - x.currentPrice) * 100 * x.volume * 100) / 100; }
     const floating = a.positions.reduce((s, x) => s + x.profit, 0);
-    if (sub === '/account-information') return send(200, { platform: 'mt5', broker: 'GTC Global Trade Capital', currency: 'USD', server: a.server, balance: a.balance, equity: a.balance + floating, tradeAllowed: true, investorMode: a.investor, name: 'Khach Thu', login: Number(a.login), type: a.type });
+    if (sub === '/account-information') return send(200, { platform: 'mt5', broker: 'GTC Global Trade Capital', currency: 'USD', server: a.server, balance: a.balance, equity: a.balance + floating, leverage: 100, margin: a.positions.length ? 107.6 : 0, freeMargin: a.balance + floating - (a.positions.length ? 107.6 : 0), marginLevel: a.positions.length ? (a.balance + floating) / 1.076 : 0, tradeAllowed: true, investorMode: a.investor, name: 'Khach Thu', login: Number(a.login), type: a.type });
     if (sub === '/positions') return send(200, a.positions);
     if (sub === '/orders') return send(200, a.orders);
     if (sub === '/symbols') return send(200, S.symbols);

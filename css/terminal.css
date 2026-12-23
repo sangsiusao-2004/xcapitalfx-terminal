@@ -839,11 +839,6 @@ button, a, select, input { touch-action: manipulation; }
 .mt-box { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .mt-box p { margin: 0; line-height: 1.6; }
 #mt-security:empty { display: none; }
-.mt-steps { display: flex; list-style: none; margin: 0; padding: 0; gap: 8px; }
-.mt-steps li { flex: 1; min-width: 0; padding-top: 10px; border-top: 3px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.4; }
-.mt-steps li b { display: block; font-size: 12px; font-weight: 600; }
-.mt-steps li.on { border-color: #3b82f6; color: var(--text); font-weight: 600; }
-.mt-steps li.done { border-color: var(--teal); color: var(--label); }
 .mt-title { font-size: 19px; font-weight: 700; line-height: 1.35; }
 .mt-field { display: flex; flex-direction: column; gap: 6px; }
 .mt-field label { font-size: 13px; font-weight: 600; color: var(--label); }
@@ -867,17 +862,6 @@ button, a, select, input { touch-action: manipulation; }
 .mt-acc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mt-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; flex: none; }
 .mt-dot.on { background: var(--teal); }
-.mt-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; }
-.mt-figs .k { margin-bottom: 4px; }
-.mt-figs b { font-size: 19px; font-variant-numeric: tabular-nums; }
-.mt-figs small { font-size: 12px; color: var(--muted); font-weight: 500; }
-.mt-live { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-.mt-order { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-.mt-order-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.mt-order-head .pl { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.mt-lv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-variant-numeric: tabular-nums; }
-.mt-lv .k { margin-bottom: 2px; }
-.mt-up { color: var(--teal); } .mt-down { color: var(--rose); }
 .mt-ea { margin-top: 24px; padding: 16px 20px; }
 .mt-ea summary { cursor: pointer; font-weight: 600; color: var(--label); }
 .mt-ea[open] summary { margin-bottom: 10px; }
@@ -888,10 +872,63 @@ button, a, select, input { touch-action: manipulation; }
 .tm-text { line-height: 1.6; }
 #mt-pair code { font-size: 15px; font-weight: 700; user-select: all; word-break: break-all; }
 @media (max-width: 900px) { .mt-main { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 520px) { .mt-box { padding: 16px; } .mt-go { width: 100%; } .mt-steps li { font-size: 12px; } }
+@media (max-width: 520px) { .mt-box { padding: 16px; } .mt-go { width: 100%; } }
 .mt-stop { border-color: var(--rose); color: var(--rose); font-weight: 800; }
 .mt-stopped { color: var(--rose); }
 .mt-chart-box { padding: 8px; }
 #mt-chart { display: block; width: 100%; height: 340px; }
 .btn.mt-stop { background: transparent; }
 .mt-go.mt-danger { background: #be123c; } .mt-go.mt-danger:hover { background: #9f1239; }
+
+/* ---------- bố cục quen thuộc của MT5 ---------- */
+.mt-box.m5-login { padding: 0; gap: 0; overflow: hidden; }
+.m5-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; background: #15181e; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 700; }
+.m5-form { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.m5-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 6px 14px; }
+.m5-row > label { font-size: 14px; color: var(--label); }
+.m5-row .input { width: 100%; min-height: 46px; font-size: 16px; border-radius: 6px; }
+.m5-row .mt-servers, .m5-row .hint { grid-column: 2; }
+.m5-row .mt-servers { border-radius: 6px; max-height: 264px; overflow-y: auto; }
+.m5-pass { position: relative; }
+.m5-pass .input { padding-right: 64px; }
+.m5-pass button { position: absolute; right: 2px; top: 2px; bottom: 2px; padding: 0 14px; font-size: 13px; font-weight: 600; color: #60a5fa; }
+.m5-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.m5-foot .mt-go { border-radius: 6px; min-width: 160px; }
+.m5-link { color: #60a5fa; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; text-align: left; padding: 6px 0; }
+.m5-note { padding: 14px 20px; border-top: 1px solid var(--line-soft); font-size: 13px; line-height: 1.6; color: var(--muted); }
+.m5-acc { padding: 18px 20px; display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.m5-acc .mt-title { margin-bottom: 2px; }
+.m5-total { text-align: right; margin-left: auto; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.m5-total small { font-size: 13px; color: var(--muted); font-weight: 500; }
+.m5-sum { padding: 0 20px 16px; display: flex; flex-direction: column; gap: 7px; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.m5-sum div { display: flex; align-items: baseline; gap: 8px; }
+.m5-sum div::before { content: ''; order: 1; flex: 1; border-bottom: 1px dotted #475569; }
+.m5-sum b { order: 2; }
+.m5-buy { color: #3b9dff; } .m5-sell { color: #ff5a5f; }
+.m5-panel { margin-top: 14px; overflow: hidden; }
+.m5-tabs { display: flex; background: #15181e; border-bottom: 1px solid var(--line); }
+.m5-tabs button { flex: 1; max-width: 180px; min-height: 48px; font-size: 14px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; }
+.m5-tabs button[aria-selected="true"] { color: #fff; border-color: #3b82f6; }
+.m5-sec { padding: 9px 20px; background: #101318; color: var(--muted); font-size: 13px; font-weight: 600; }
+.m5-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 14px; padding: 12px 20px; border-bottom: 1px solid var(--line-soft); font-variant-numeric: tabular-nums; }
+.m5-item .sym { font-size: 15px; font-weight: 700; }
+.m5-item .pl { font-size: 17px; font-weight: 700; text-align: right; }
+.m5-item .sub { font-size: 13px; color: var(--muted); }
+.m5-item .r { text-align: right; }
+.m5-item .wide { grid-column: 1 / -1; }
+.m5-item .btn { padding: 8px 16px; }
+.m5-empty { padding: 34px 20px; text-align: center; color: var(--muted); }
+.m5-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 20px; }
+@media (max-width: 520px) {
+  .m5-row { grid-template-columns: minmax(0, 1fr); }
+  .m5-row .mt-servers, .m5-row .hint { grid-column: 1; }
+  .m5-form, .m5-acc { padding: 16px; } .m5-sum { padding: 0 16px 16px; } .m5-item, .m5-sec, .m5-note, .m5-bar { padding-left: 16px; padding-right: 16px; }
+  .m5-tabs button { max-width: none; }
+}
+.m5-row .mt-servers button { flex-direction: column; gap: 2px; padding: 10px 14px; } .m5-row .mt-servers button span { text-align: left; }
+/* điện thoại: tài khoản → lệnh → bảo vệ, giống thứ tự trong ứng dụng MT5 */
+@media (max-width: 900px) {
+  [data-view-panel="mt5"].active { display: flex; flex-direction: column; }
+  .mt-main { display: contents; }
+  #mt-security { order: 2; margin-top: 14px; } #mt-ea { order: 3; }
+}

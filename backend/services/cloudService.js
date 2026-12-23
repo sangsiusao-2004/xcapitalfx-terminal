@@ -29,6 +29,8 @@ const liveOrders = conn => ordersOf(conn).filter(o => LIVE.has(o.status));
 
 const watching = new Map(); // email → lần xem gần nhất
 const links = new Map();    // connectionId → { url, until } (không ghi xuống đĩa)
+const creds = new Map();    // connectionId → { login, password }: CHỈ trong bộ nhớ, xoá ngay khi MetaApi nhận xong
+const wrongLogins = new Map(); // băm của lần đăng nhập sai, để không gửi lại đúng thông tin sai đó (có thể bị tính phí)
 const nextAt = new Map();   // connectionId → lúc xử lý tiếp
 const busy = new Set();
 const chains = new Map();   // connectionId → hàng đợi: đồng bộ, đặt, huỷ không chạy chồng nhau
@@ -52,6 +54,7 @@ function setPhase(email, conn, phase, message = '') {
   }
   conn.cloud.message = message;
   if (phase !== 'waiting_login') links.delete(conn.id);
+  if (phase !== 'creating') creds.delete(conn.id);
   store.save();
 }
 
@@ -86,6 +89,17 @@ function ensureCapacity(except) {
 }
 
 // ---------------------------------------------------------------- các bước kết nối
+const crypto = require('crypto');
+const loginKey = (server, c) => crypto.createHash('sha256').update([server.toLowerCase(), c.login, c.password].join('\n')).digest('hex');
+function readCreds({ login, password }, server) {
+  if (login === undefined && password === undefined) return null; // khách chọn đăng nhập trên trang của MetaApi
+  const c = { login: String(login ?? '').trim(), password: String(password ?? '') };
+  if (!/^\d{3,20}$/.test(c.login)) throw bad('Số tài khoản MT5 chỉ gồm chữ số.');
+  if (!c.password || c.password.length > 100) throw bad('Hãy nhập mật khẩu giao dịch MT5.');
+  if ((wrongLogins.get(loginKey(server, c)) || 0) > Date.now()) throw bad('Thông tin này vừa bị sàn từ chối. Hãy kiểm tra lại số tài khoản, mật khẩu và máy chủ.');
+  return c;
+}
+
 const serverCache = new Map();
 async function searchServers(q) {
   const query = trade.clean(q, 40).trim();
@@ -104,7 +118,9 @@ async function searchServers(q) {
 async function createRemote(email, conn) {
   const c = conn.cloud;
   const { region } = cfg();
-  const body = { name: `xc-${conn.id}`, server: c.server, platform: 'mt5', type: 'cloud-g2', magic: MAGIC, ...(c.broker ? { keywords: [c.broker] } : {}), ...(region ? { region } : {}) };
+  const login = creds.get(conn.id);
+  if (c.direct && !login) { setPhase(email, conn, 'failed', 'Máy chủ vừa khởi động lại. Hãy đăng nhập lại.'); return; }
+  const body = { name: `xc-${conn.id}`, server: c.server, platform: 'mt5', type: 'cloud-g2', magic: MAGIC, ...(login || {}), ...(c.broker ? { keywords: [c.broker] } : {}), ...(region ? { region } : {}) };
   let out;
   try { out = await api.createAccount(body, c.txId); } catch (err) {
     if (!err.definite || err.status === 429) { // chưa rõ: gọi lại cùng mã giao dịch thì không bị tạo trùng
@@ -113,6 +129,10 @@ async function createRemote(email, conn) {
       return;
     }
     const byBroker = err.details?.serversByBrokers || {};
+    if (login && ['E_AUTH', 'E_TRADING_ACCOUNT_DISABLED'].includes(err.code)) {
+      if (wrongLogins.size > 1000) wrongLogins.clear();
+      wrongLogins.set(loginKey(c.server, login), Date.now() + HOUR);
+    }
     c.suggestions = Object.values(byBroker).flat().map(s => trade.clean(s)).slice(0, 8);
     setPhase(email, conn, 'failed', rules.setupErrorText(err));
     return;
@@ -120,6 +140,7 @@ async function createRemote(email, conn) {
   if (out.pending) { nextAt.set(conn.id, out.retryAt); return; }
   if (conn.revoked) { c.accountId = out.id; await removeRemote(conn); return; }
   c.accountId = out.id;
+  if (login) { c.deployTried = false; setPhase(email, conn, 'connecting'); return; }
   setPhase(email, conn, 'waiting_login');
   await loginLink(conn).catch(err => console.error('[cloud] chưa lấy được trang đăng nhập:', err.code || err.message));
 }
@@ -134,16 +155,18 @@ async function loginLink(conn) {
 
 const newCloud = (server, broker) => ({ server, broker, txId: api.newTransactionId(), accountId: '', region: '', phase: 'creating', phaseAt: Date.now(), message: '', lastActive: Date.now(), troubleSince: 0, spec: null });
 
-async function connect(email, token, { server, broker }) {
+async function connect(email, token, { server, broker, login, password }) {
   if (!api.enabled()) throw bad('Máy chủ chưa bật kết nối đám mây.', 503);
   trade.requireUnlocked(email, token, Date.now());
   const name = String(server || '').trim();
   if (!/^[\p{L}\p{N} ._\-()&]{3,60}$/u.test(name)) throw bad('Tên máy chủ không hợp lệ. Hãy chép đúng tên ghi trong MT5, ví dụ ICMarketsSC-Demo.');
+  const secret = readCreds({ login, password }, name);
   const u = trade.userOf(email);
   if (u.connections.some(c => c.type === 'cloud' && !c.revoked)) throw bad('Bạn đã có một kết nối. Hãy ngắt kết nối đó trước khi nối tài khoản khác.', 409);
   ensureCapacity();
   const now = Date.now();
-  const conn = { id: trade.randomId(6), type: 'cloud', createdAt: now, activeAt: now, revoked: false, lastSeen: 0, info: { server: name, broker: trade.clean(broker) }, candles: [], cloud: newCloud(name, trade.clean(broker)) };
+  const conn = { id: trade.randomId(6), type: 'cloud', createdAt: now, activeAt: now, revoked: false, lastSeen: 0, info: { server: name, broker: trade.clean(broker), ...(secret ? { account: secret.login } : {}) }, candles: [], cloud: { ...newCloud(name, trade.clean(broker)), direct: Boolean(secret) } };
+  if (secret) creds.set(conn.id, secret);
   u.connections.push(conn);
   trade.audit(email, 'cloud_connect', { connectionId: conn.id, server: name });
   store.save();
@@ -257,6 +280,7 @@ async function readInfo(conn, known) {
     account: trade.clean(info.login, 20), server: trade.clean(info.server), broker: trade.clean(info.broker), name: trade.clean(info.name),
     currency: trade.clean(info.currency, 8), symbol: spec.symbol, demo: info.type === 'ACCOUNT_TRADE_MODE_DEMO', autoTrading: !blockedWhy, blockedWhy,
     balance: Number(info.balance) || 0, equity: Number(info.equity) || 0, bid: Number(q.bid) || null, ask: Number(q.ask) || null, quoteAt: Date.parse(q.time) || 0,
+    margin: Number(info.margin) || 0, freeMargin: Number(info.freeMargin) || 0, marginLevel: Number(info.marginLevel) || 0, leverage: Number(info.leverage) || 0,
     valuePerPrice: perTick > 0 ? perTick / spec.tick : null, minLot: spec.minLot, lotStep: spec.lotStep, maxLot: Math.min(spec.maxLot || Infinity, rules.cloudLimits().maxLot),
   };
   conn.lastSeen = Date.now();
@@ -363,7 +387,7 @@ async function disconnect(email, connectionId) {
       trade.setStatus(o, 'detached', o.status === 'filled' ? 'Đã ngắt kết nối. Lệnh vẫn chạy trên sàn với SL và TP đã đặt.' : 'Đã ngắt kết nối khi chưa huỷ được. Hãy kiểm tra lệnh chờ trong MT5.');
     }
     conn.revoked = true;
-    links.delete(conn.id); nextAt.delete(conn.id);
+    links.delete(conn.id); nextAt.delete(conn.id); creds.delete(conn.id);
     trade.audit(email, 'cloud_disconnect', { connectionId: conn.id });
     store.save();
     await removeRemote(conn);
@@ -402,6 +426,7 @@ async function onPosition(email, conn, o, pos) {
   o.ticket = idOf(pos.id);
   o.brokerEntry = Number(pos.openPrice) || o.brokerEntry;
   o.lot = Number(pos.volume) || o.lot;
+  o.currentPrice = Number(pos.currentPrice) || null;
   o.profit = Math.round(((Number(pos.profit) || 0) + (Number(pos.swap) || 0)) * 100) / 100;
   // khớp xong mà sàn bỏ mất SL/TP thì gắn lại đúng một lần
   if (!o.protected) {

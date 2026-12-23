@@ -100,6 +100,31 @@ test('nối tài khoản: cần PIN, tạo bản nháp, chờ khách đăng nh�
   assert(!fs.readFileSync(process.env.TRADE_STORE_FILE, 'utf8').includes('secure-login'), 'không ghi đường dẫn đăng nhập xuống đĩa');
 });
 
+test('đăng nhập ngay trong web: mật khẩu không ghi ra đĩa, sai thì báo và không gửi lại thông tin sai', async () => {
+  const B = 'truc-tiep@vi.du'; const tk = T.setPin(B, '482913').token;
+  const go = (login, password) => C.connect(B, tk, { server: 'GTCGlobalTrade-Demo', broker: 'GTC', login, password });
+  await assert.rejects(go('abc', 'x'), /chữ số/);
+  await assert.rejects(go('8800', ''), /mật khẩu/);
+  await go('8800', 'sai');
+  assert.strictEqual(connOf(B).cloud.phase, 'failed');
+  assert.match(connOf(B).cloud.message, /Sai số tài khoản/);
+  await C.disconnect(B, connOf(B).id);
+  const n = fake.calls.length;
+  await assert.rejects(go('8800', 'sai'), /vừa bị sàn từ chối/);
+  assert.strictEqual(fake.calls.length, n);
+  fake.fail.accept202 = 1;
+  await go('8800', 'Mk-Bi-Mat-88');
+  const c = connOf(B);
+  assert.strictEqual(c.cloud.phase, 'creating');
+  const leaked = () => (fs.readFileSync(process.env.TRADE_STORE_FILE, 'utf8') + JSON.stringify([T.status(B, tk), C.statusExtra(B)])).includes('Mk-Bi-Mat-88');
+  assert(!leaked());
+  await run(B, c); await run(B, c); await run(B, c);
+  assert.strictEqual(c.cloud.phase, 'ready');
+  assert.strictEqual(c.info.account, '8800');
+  assert(!leaked());
+  await C.disconnect(B, c.id);
+});
+
 test('đường dẫn đăng nhập lạ bị chặn', async () => {
   const B = 'link@vi.du';
   fake.badLink = 'https://trang-gia.example/login';
