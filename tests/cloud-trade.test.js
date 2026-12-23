@@ -9,6 +9,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xc-cloud-'));
 process.env.TRADE_STORE_FILE = path.join(tmp, 'trade.json');
 process.env.TRADE_SECRET = 'khoa-thu-nghiem-khong-dung-that-0123456789';
 process.env.METAAPI_TOKEN = 'token-gia-lap';
+process.env.MT5_SERVERS_URL = 'off'; // kiểm thử dùng bản lưu sẵn, không gọi mạng
 const at = p => require(path.join(__dirname, '..', 'backend', p));
 const T = at('services/tradeService.js');
 const C = at('services/cloudService.js');
@@ -72,7 +73,15 @@ test('nối tài khoản: cần PIN, tạo bản nháp, chờ khách đăng nh�
   await assert.rejects(C.connect(A, 'sai', { server: 'GTCGlobalTrade-Demo' }), /mã PIN/);
   token = T.setPin(A, '482913').token;
   await assert.rejects(C.connect(A, token, { server: 'http://x/<b>' }), /không hợp lệ/);
-  assert.deepStrictEqual((await C.searchServers('gtc')).map(s => s.server), ['GTCGlobalTrade-Demo', 'GTCGlobalTrade-Server']);
+  const all = async q => (await C.searchServers(q)).brokers.flatMap(b => b.servers);
+  assert((await C.searchServers('')).total > 2500 && (await all('')).length > 100, 'chưa gõ gì cũng có gợi ý');
+  const gtc = await all('gtc');
+  assert(gtc.includes('GTCFX-Live4') && gtc.includes('GTCGlobalSA-Server 2') && gtc.length >= 11);
+  assert((await all('ic markets')).includes('ICMarketsSC-Demo'), 'gõ có dấu cách vẫn ra');
+  assert((await all('exness')).length > 150, 'không cắt bớt máy chủ của một sàn');
+  assert.strictEqual((await all('exness real10'))[0], 'Exness-MT5Real10');
+  assert((await all('vidu')).includes('ViDuGoc-Demo'), 'gộp thêm máy chủ chỉ MetaApi có');
+  assert.strictEqual((await all('khong-co-san-nay')).length, 0);
   fake.fail.accept202 = 1;
   await C.connect(A, token, { server: 'GTCGlobalTrade-Demo', broker: 'GTC' });
   conn = connOf(A);

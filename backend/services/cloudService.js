@@ -5,6 +5,7 @@ const api = require('./metaApiClient');
 const rules = require('./cloudRules');
 const trade = require('./tradeService');
 const store = require('../repositories/tradeStore');
+const directory = require('./mt5Servers');
 const { HttpError } = require('../utils/jsonResponse');
 
 const SEC = 1000; const MIN = 60 * SEC; const HOUR = 60 * MIN;
@@ -103,12 +104,17 @@ function readCreds({ login, password }, server) {
 const serverCache = new Map();
 async function searchServers(q) {
   const query = trade.clean(q, 40).trim();
-  if (query.length < 2) return [];
+  if (query.length < 2) return directory.search('');
+  return directory.search(query, await metaSearch(query));
+}
+// MetaApi có tên công ty và vài máy chủ ngoài danh bạ; lỗi hoặc chưa có khoá thì danh bạ vẫn đủ dùng
+async function metaSearch(query) {
+  if (!api.enabled()) return [];
   const key = query.toLowerCase();
   const hit = serverCache.get(key);
   if (hit && hit.until > Date.now()) return hit.list;
   let found;
-  try { found = await api.searchServers(query); } catch (err) { throw bad(rules.setupErrorText(err), 503); }
+  try { found = await api.searchServers(query); } catch (err) { console.error('[cloud] tìm máy chủ:', err.code || err.message); return []; }
   const list = Object.entries(found || {}).flatMap(([broker, servers]) => (Array.isArray(servers) ? servers : []).map(server => ({ broker, server })));
   if (serverCache.size > 500) serverCache.clear();
   serverCache.set(key, { list, until: Date.now() + HOUR });

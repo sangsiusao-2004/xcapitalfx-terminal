@@ -464,7 +464,7 @@ function loginHtml() {
   if (!chosen) {
     return `<div class="m5-bar"><span>Chọn sàn của bạn</span></div>${error}
       <div class="m5-search"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="mt-server" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60" placeholder="Tìm sàn, ví dụ GTC" aria-label="Tìm sàn"></div>
-      <div class="m5-brokers" id="mt-servers">${sug.length ? brokersHtml(sug.map(s => ({ broker: 'Có phải máy chủ này?', server: s }))) : brokerHint}</div>`;
+      <div class="m5-brokers" id="mt-servers">${sug.length ? brokersHtml([{ broker: 'Có phải máy chủ này?', servers: sug }], true) : brokerHint}</div>`;
   }
   return `<div class="m5-bar"><button type="button" class="m5-back" data-trade="change-server" aria-label="Quay lại chọn sàn">‹</button><span>${esc(chosen.broker || chosen.server)}</span></div>${error}
     <h3 class="m5-h">Đăng nhập tài khoản đang có</h3>
@@ -476,11 +476,13 @@ function loginHtml() {
       <p class="m5-att">Chỉ nhận tài khoản demo. X Capital không lưu mật khẩu: web chuyển thẳng cho MetaApi, đơn vị giữ mật khẩu để chạy MT5 cho bạn.</p>
       <button class="m5-link" type="button" data-trade="connect-link">Nhập mật khẩu trên trang của MetaApi</button></div>`;
 }
-const brokerHint = '<div class="m5-empty">Gõ từ 2 ký tự để tìm sàn.<br>Tên máy chủ nằm cạnh số tài khoản trong ứng dụng MT5.</div>';
-function brokersHtml(list) {
-  const by = new Map();
-  list.forEach(s => by.set(s.broker, [...(by.get(s.broker) || []), s.server]));
-  return [...by].map(([broker, servers]) => `<div class="m5-broker"><b>${esc(broker)}</b>${servers.map(s => `<button type="button" data-trade="pick-server" data-server="${esc(s)}" data-broker="${esc(broker)}">${esc(s)}</button>`).join('')}</div>`).join('');
+const brokerHint = '<div class="m5-empty">Đang tải danh sách sàn...</div>';
+const pickBtn = (s, broker) => `<button type="button" data-trade="pick-server" data-server="${esc(s)}" data-broker="${esc(broker)}">${esc(s)}</button>`;
+// sàn có nhiều máy chủ thì gập lại, chạm tên sàn để mở, khỏi phải cuộn qua hàng trăm dòng
+function brokersHtml(list, open) {
+  return list.map(({ broker, servers }) => (servers.length > 4
+    ? `<details class="m5-broker"${open ? ' open' : ''}><summary><b>${esc(broker)}</b><span>${servers.length} máy chủ</span></summary>${servers.map(s => pickBtn(s, broker)).join('')}</details>`
+    : `<div class="m5-broker"><b>${esc(broker)}</b>${servers.map(s => pickBtn(s, broker)).join('')}</div>`)).join('');
 }
 const checkLoginForm = () => { const b = $('[data-trade="connect"]'); if (b) b.disabled = !(/^\d{3,20}$/.test($('#mt-login').value.trim()) && $('#mt-pass').value); };
 
@@ -584,6 +586,8 @@ function renderView() {
       const now = `${cloud?.id || ''}|${cloud?.phase || ''}|${cloud?.message || ''}`;
       setHtml($('#mt-login-view'), loginHtml(), now !== loginDrawn);
       loginDrawn = now;
+      const box = $('#mt-servers');
+      if (box?.querySelector('.m5-empty') && !box.dataset.asked) { box.dataset.asked = '1'; loadServers(); }
       checkLoginForm();
     }
   }
@@ -602,18 +606,24 @@ function renderView() {
   setHtml($('#mt-ea-list'), eaHtml());
 }
 
+async function loadServers() {
+  const value = () => $('#mt-server')?.value.trim() || '';
+  const q = value(); const box = $('#mt-servers');
+  if (!box) return;
+  let out;
+  try { out = await getJson(`/api/trade/cloud/servers?q=${encodeURIComponent(q.length < 2 ? '' : q)}`); } catch { out = { brokers: [], error: true }; }
+  if (value() !== q || !$('#mt-servers')) return;
+  if (q.length < 2) {
+    $('#mt-servers').innerHTML = out.error ? '<div class="m5-empty">Chưa tải được danh sách. Hãy gõ tên máy chủ.</div>' : `<p class="m5-att m5-count">${out.total.toLocaleString('vi-VN')} máy chủ MT5. Gõ tên sàn hoặc tên máy chủ để tìm.</p>${brokersHtml(out.brokers)}`;
+    return;
+  }
+  const has = out.brokers.some(b => b.servers.some(s => s.toLowerCase() === q.toLowerCase()));
+  const extra = out.found > out.brokers.length ? `<p class="m5-att m5-count">Còn ${out.found - out.brokers.length} sàn nữa. Gõ thêm chữ để thu hẹp.</p>` : '';
+  $('#mt-servers').innerHTML = `${brokersHtml(out.brokers, out.brokers.length <= 2)}${extra}${q.length > 2 && !has && (!out.brokers.length || q.includes('-')) ? `<div class="m5-broker"><b>${out.brokers.length ? 'Không thấy máy chủ của bạn?' : 'Không tìm thấy trong danh sách'}</b><span class="m5-att">Mở MT5, xem tên máy chủ cạnh số tài khoản rồi gõ đúng từng chữ.</span><button type="button" data-trade="pick-server" data-server="${esc(q)}" data-broker="">Dùng đúng tên “${esc(q)}”</button></div>` : ''}`;
+}
 function searchServers() {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(async () => {
-    const value = () => $('#mt-server')?.value.trim() || '';
-    const q = value(); const box = $('#mt-servers');
-    if (!box) return;
-    if (q.length < 2) { box.innerHTML = brokerHint; return; }
-    let servers = [];
-    try { servers = (await getJson(`/api/trade/cloud/servers?q=${encodeURIComponent(q)}`)).servers; } catch { /* vẫn dùng được tên gõ tay */ }
-    if (value() !== q) return;
-    box.innerHTML = `${brokersHtml(servers)}${q.length > 2 && !servers.some(s => s.server.toLowerCase() === q.toLowerCase()) ? `<div class="m5-broker"><b>Không thấy máy chủ của bạn?</b><button type="button" data-trade="pick-server" data-server="${esc(q)}" data-broker="">Dùng đúng tên “${esc(q)}”</button></div>` : ''}`;
-  }, 350);
+  searchTimer = setTimeout(loadServers, 300);
 }
 
 // ---------- thao tác ----------

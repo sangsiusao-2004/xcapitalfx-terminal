@@ -80,8 +80,8 @@ async function handleTrade(req, res, url, { requireSession, readBody }) {
       return sendSuccess(res, isCloud(email, id) ? await cloud.candles(email, id, url.searchParams.get('tf')) : trade.candles(email, id));
     }
     case 'GET cloud/servers':
-      rateLimit(`cloud-search:${email}`, 60, 5 * MIN);
-      return sendSuccess(res, { servers: await cloud.searchServers(url.searchParams.get('q')) });
+      rateLimit(`cloud-search:${email}`, 120, 5 * MIN);
+      return sendSuccess(res, await cloud.searchServers(url.searchParams.get('q')));
     case 'POST cloud/connect':
       rateLimit(`cloud-connect:${email}`, 8, 60 * MIN);
       return sendSuccess(res, await cloud.connect(email, token, body));

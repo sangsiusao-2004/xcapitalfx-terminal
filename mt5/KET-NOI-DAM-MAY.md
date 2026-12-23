@@ -30,3 +30,7 @@ Web không bao giờ tự gửi lại. Lệnh chuyển sang "Đang kiểm tra v�
 ## Thử trên máy không cần MetaApi
 `node tests/fakeMetaApi.js 39401` chạy bản giả lập; đặt `METAAPI_TOKEN=token-gia-lap` và ba biến
 `METAAPI_PROVISIONING_URL`, `METAAPI_CLIENT_URL`, `METAAPI_MARKET_URL` bằng `http://127.0.0.1:39401`.
+
+## Danh sách máy chủ của sàn
+Lấy từ danh sách công khai của MetaQuotes dùng cho MT5 bản web (hơn 2 800 máy chủ), làm mới mỗi ngày, có bản lưu sẵn trong `backend/utils/mt5Servers.json`.
+Khi có token, web gộp thêm kết quả tìm của MetaApi. Sàn nào không nằm trong hai nguồn này thì khách gõ đúng tên máy chủ ghi trong MT5.

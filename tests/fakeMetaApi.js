@@ -79,7 +79,7 @@ function createFake({ token = 'token-gia-lap' } = {}) {
     if (req.headers['auth-token'] !== token) return send(401, { error: 'UnauthorizedError', message: 'bad token' });
     if (S.fail.all) return send(S.fail.all, { error: 'X', message: 'lỗi giả lập' });
     if (p === '/known-mt-servers/5/search') {
-      const all = { 'GTC Global Trade Capital': ['GTCGlobalTrade-Demo', 'GTCGlobalTrade-Server'], 'Raw Trading Ltd': ['ICMarketsSC-Demo', 'ICMarketsSC-MT5'], 'Exness Technologies Ltd': ['Exness-MT5Trial7'] };
+      const all = { 'Vi Du Ltd': ['ViDuGoc-Demo', 'ICMarketsSC-Demo'] };
       const q = url.searchParams.get('query').toLowerCase();
       return send(200, Object.fromEntries(Object.entries(all).filter(([b, s]) => `${b} ${s}`.toLowerCase().includes(q))));
     }
