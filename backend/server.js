@@ -189,6 +189,8 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+    const leaving = await authService.getSessionUser(sessionService.getSession(req)).catch(() => null);
+    if (leaving) tradeService.lock(leaving.email); // đăng xuất thì khoá luôn quyền giao dịch
     sessionService.clearSessionCookie(req, res);
     sendSuccess(res, null, 'Đã đăng xuất');
     return;

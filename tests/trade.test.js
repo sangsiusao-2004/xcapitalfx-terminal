@@ -11,6 +11,7 @@ process.env.TRADE_STORE_FILE = path.join(tmp, 'trade.json');
 delete process.env.SESSION_SECRET;
 process.env.TRADE_SECRET = 'khoa-thu-nghiem-khong-dung-that-0123456789';
 process.env.PORT = '39224';
+process.env.TRADE_EA_ENABLED = 'true'; // cách nối EA đang ẩn, vẫn giữ kiểm thử cho lúc bật lại
 const at = p => require(path.join(__dirname, '..', 'backend', p));
 const T = at('services/tradeService.js');
 

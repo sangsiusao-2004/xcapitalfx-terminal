@@ -175,12 +175,13 @@ test('sai mật khẩu: dừng sau 5 phút, xoá bản trên đám mây, đăng 
   assert.strictEqual(c.cloud.phase, 'failed');
   assert.match(c.cloud.message, /mật khẩu/);
   assert.strictEqual(fake.accounts.size, 1);
-  await C.relogin(B, tk, { connectionId: c.id });
-  assert.strictEqual(c.cloud.phase, 'waiting_login');
-  fake.login(c.cloud.accountId, { login: '555' });
-  await run(B, c); await run(B, c);
-  assert.strictEqual(c.cloud.phase, 'ready');
   await C.disconnect(B, c.id);
+  await C.connect(B, tk, { server: 'GTCGlobalTrade-Demo' });
+  const c2 = connOf(B);
+  fake.login(c2.cloud.accountId, { login: '555' });
+  await run(B, c2); await run(B, c2);
+  assert.strictEqual(c2.cloud.phase, 'ready');
+  await C.disconnect(B, c2.id);
   assert.strictEqual(fake.accounts.size, 1);
 });
 
@@ -332,6 +333,11 @@ test('sàn bỏ mất SL thì gắn lại', async () => {
   fake.fail.noStops = false;
   await run();
   assert.strictEqual(remote().positions[0].stopLoss, o.brokerSl);
+  remote().positions[0].stopLoss = 0; // khách tự gỡ trong ứng dụng MT5
+  await run();
+  assert.match(o.message, /thiếu SL/);
+  remote().positions[0].stopLoss = o.brokerSl; await run();
+  assert.strictEqual(o.message, '');
   await C.closeOrder(A, token, o.id); await run();
 });
 
@@ -344,7 +350,7 @@ test('không đặt khi giá sàn đứng yên, lệch xa, chênh lệch rộng 
   fake.specPatch = {}; conn.cloud.spec.stops = 1000; await reject(/ít nhất/); conn.cloud.spec.stops = 0;
   await reject(/chạy quá xa|phân tích lại|R:R/, market({ entry: 3711.5, stopLoss: 3708, takeProfit1: 3722 }));
   conn.info.balance = 10000;
-  store.load().orders.push({ id: 'lo', email: A, connectionId: conn.id, status: 'closed_sl', profit: -2000, closedAt: new Date().toISOString(), createdAt: '2020-01-01' });
+  store.load().orders.push({ id: 'lo', email: A, cloud: true, connectionId: 'ket-noi-cu', status: 'closed_sl', profit: -2000, closedAt: new Date().toISOString(), createdAt: '2020-01-01' });
   await reject(/giới hạn 5% một ngày/);
   store.load().orders.pop();
 });
@@ -428,6 +434,47 @@ test('lâu không dùng thì ngủ; còn lệnh mở thì không ngủ; mở tra
   await C.disconnect(other, c.id);
 });
 
+test('ngắt rồi nối lại đúng tài khoản: nhận lại lệnh đang chạy, giới hạn ngày không bị xoá', async () => {
+  const B = 'noilai@vi.du';
+  const { tk, c } = await connectReady(B, { login: '654' });
+  const o = await place(market(), {}, B, tk, c);
+  await run(B, c);
+  const kept = remote(c);
+  await C.disconnect(B, c.id);
+  assert.strictEqual(o.status, 'detached');
+  await C.connect(B, tk, { server: 'GTCGlobalTrade-Demo' });
+  const c2 = connOf(B);
+  fake.login(c2.cloud.accountId, { login: '654' });
+  Object.assign(remote(c2), { positions: kept.positions, deals: kept.deals, history: kept.history });
+  await run(B, c2); await run(B, c2);
+  C.watch(B);
+  await run(B, c2);
+  assert.deepStrictEqual([o.status, o.connectionId], ['filled', c2.id]);
+  await C.closeOrder(B, tk, o.id);
+  assert.strictEqual(o.status, 'closed');
+  await C.disconnect(B, c2.id);
+});
+
+test('MetaApi đã tạo tài khoản nhưng web không nghe được: vẫn dò ra và xoá, không đụng tài khoản khác', async () => {
+  const B = 'mocoi@vi.du';
+  const n = fake.accounts.size;
+  fake.fail.createLost = true;
+  await C.connect(B, T.setPin(B, '482913').token, { server: 'GTCGlobalTrade-Demo', login: '9911', password: 'x' });
+  fake.fail.createLost = false;
+  assert.strictEqual(fake.accounts.size, n + 1);
+  await C.disconnect(B, connOf(B).id);
+  const realNow = Date.now; Date.now = () => realNow() + 120000;
+  try { await C.tick(); } finally { Date.now = realNow; }
+  assert.strictEqual(fake.accounts.size, n);
+});
+
+test('giá sàn chưa đọc mới thì không cho đặt, dù tài khoản vẫn đang đọc được', async () => {
+  const signalId = T.recordSignal(A, market());
+  await C.refresh(A, conn.id, 0);
+  conn.priceAt = Date.now() - 20000; conn.lastSeen = Date.now();
+  assert.throws(() => T.preview(A, { signalId, connectionId: conn.id, tpChoice: '1', riskPercent: 1 }, web), /mới nhất/);
+});
+
 test('giới hạn tổng số tài khoản đang chạy', async () => {
   process.env.METAAPI_MAX_ACCOUNTS = '1';
   const B = 'day@vi.du';
@@ -447,7 +494,8 @@ test('ngắt kết nối: huỷ lệnh chờ, để nguyên lệnh đang chạy,
   assert.strictEqual(fake.accounts.get(id).positions.length, 1);
   assert.deepStrictEqual(store.load().cloudTrash, [id]);
   fake.fail.remove = false;
-  await C.tick();
+  const realNow = Date.now; Date.now = () => realNow() + 600000;
+  try { await C.tick(); } finally { Date.now = realNow; }
   assert.strictEqual(fake.accounts.size, 0);
   assert.deepStrictEqual(store.load().cloudTrash, []);
   assert.strictEqual(T.status(A, token).connections.length, 0);

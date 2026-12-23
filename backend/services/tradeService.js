@@ -21,6 +21,7 @@ const PIN_TRIES = 5;
 const PIN_LOCK_MS = 15 * 60 * 1000;
 const PAIR_CODE_MS = 10 * 60 * 1000;
 const ONLINE_MS = 30 * 1000;
+const FRESH_MS = 15 * 1000; // đám mây: giá của sàn phải vừa đọc xong mới được dùng để đặt lệnh
 const SIGNAL_KEEP_MS = 2 * 86400000;
 const DEAD_STATUS = new Set(['rejected', 'cancelled', 'expired', 'failed']);
 const EA_STATUS = new Set(['placed', 'filled', 'closed_tp', 'closed_sl', 'closed', 'rejected', 'cancelled', 'expired', 'failed']);
@@ -210,14 +211,37 @@ function resolveTp(sig, tpChoice, customTp) {
   return Math.round(tp * 100) / 100;
 }
 
+// Ngày theo giờ Việt Nam: giới hạn trong ngày tính lại lúc 0 giờ, không phải 7 giờ sáng
+const dayOf = t => new Date((typeof t === 'number' ? t : Date.parse(t) || 0) + 7 * 3600000).toISOString().slice(0, 10);
+
 // Lãi/lỗ hôm nay của các lệnh đặt từ web qua đám mây (đã đóng hôm nay + đang mở).
 function checkDailyLoss(email, conn, now) {
   const max = cloudRules.cloudLimits().maxDailyLossPercent;
-  const today = new Date(now).toISOString().slice(0, 10);
+  const today = dayOf(now);
   const total = store.load().orders
-    .filter(o => o.email === email && o.connectionId === conn.id && Number.isFinite(o.profit) && (o.status === 'filled' || (o.closedAt || '').startsWith(today)))
+    // tính theo khách, không theo kết nối: ngắt rồi nối lại không làm mất giới hạn
+    .filter(o => o.email === email && o.cloud && Number.isFinite(o.profit) && (o.status === 'filled' || (o.closedAt && dayOf(o.closedAt) === today)))
     .reduce((sum, o) => sum + o.profit, 0);
   if (total <= -(conn.info.balance * max) / 100) throw bad(`Hôm nay các lệnh từ web đã lỗ ${Math.abs(total).toFixed(2)} ${conn.info.currency}, chạm giới hạn ${max}% một ngày. Hãy nghỉ tới ngày mai.`);
+}
+
+// Bản xem trước khách đang nhìn: máy chủ tự giữ (không tin số trình duyệt gửi) để lệnh gửi đi đúng y như trên màn hình.
+const QUOTE_MS = 2 * 60 * 1000;
+const quotes = new Map();
+function keepQuote(email, input, e) {
+  if (!e.broker) return null;
+  const now = Date.now();
+  for (const [k, q] of quotes) if (now - q.at > QUOTE_MS) quotes.delete(k);
+  if (quotes.size > 5000) quotes.delete(quotes.keys().next().value);
+  const id = randomId(9);
+  quotes.set(id, { email, at: now, signalId: input.signalId, connectionId: e.conn.id, tp: e.rawTp, lot: e.lot, offset: e.broker.rawOffset });
+  return id;
+}
+function quoteOf(email, input) {
+  if (!input.quoteId) return null;
+  const q = quotes.get(String(input.quoteId));
+  if (!q || q.email !== email || q.signalId !== input.signalId || q.connectionId !== input.connectionId || Date.now() - q.at > QUOTE_MS) throw bad('Bản xem trước đã cũ. Hãy kiểm tra lại các mức rồi bấm đặt lần nữa.');
+  return q;
 }
 
 // Kiểm tra mọi điều kiện và tính lot; dùng chung cho xem trước và đặt thật.
@@ -235,10 +259,12 @@ function evaluate(email, input, { price, marketStatus, now }) {
   const buy = sig.direction === 'BUY';
   if (Number.isFinite(price) && (buy ? price <= sig.stopLoss : price >= sig.stopLoss)) throw bad('Giá đã chạm mức dừng lỗ: tín hiệu không còn hiệu lực.');
 
+  const seen = quoteOf(email, input);
+  if (seen) input = { ...input, lot: seen.lot };
   const chosen = u.connections.find(c => c.id === input.connectionId && !c.revoked);
   // TP khách gõ là giá của sàn: quy về giá web để kiểm tra, lúc gửi sẽ ra lại đúng mức đã gõ
   const shift = input.tpIsBroker && chosen?.type === 'cloud' && chosen.info.bid > 0 && Number.isFinite(price) ? (chosen.info.bid + chosen.info.ask) / 2 - price : 0;
-  const tp = resolveTp(sig, input.tpChoice, input.customTp) - (input.tpChoice === 'custom' ? shift : 0);
+  const tp = seen ? seen.tp : resolveTp(sig, input.tpChoice, input.customTp) - (input.tpChoice === 'custom' ? shift : 0);
   if (buy ? tp <= sig.entry : tp >= sig.entry) throw bad(`Lệnh ${buy ? 'MUA' : 'BÁN'}: TP phải ${buy ? 'cao' : 'thấp'} hơn giá vào ${sig.entry}.`);
   // lệnh vào ngay: TP còn phải nằm đúng phía so với giá hiện tại
   if (!sig.pending && Number.isFinite(price) && (buy ? tp <= price : tp >= price)) throw bad('Giá đã đi qua mức TP này. Hãy chọn TP xa hơn hoặc phân tích lại.');
@@ -253,7 +279,7 @@ function evaluate(email, input, { price, marketStatus, now }) {
   const info = conn.info;
   const isCloud = conn.type === 'cloud';
   if (isCloud && conn.cloud.phase !== 'ready') throw bad(conn.cloud.message || 'Tài khoản MT5 chưa sẵn sàng. Mở trang Kết nối MT5 để xem.');
-  if (now - conn.lastSeen > ONLINE_MS) throw bad(isCloud ? 'Chưa đọc được tài khoản MT5 từ sàn. Thử lại sau vài giây.' : 'MT5 chưa kết nối (EA không phản hồi). Mở MT5 và kiểm tra EA.');
+  if (isCloud ? conn.cloud.troubleSince || now - (conn.priceAt || 0) > FRESH_MS : now - conn.lastSeen > ONLINE_MS) throw bad(isCloud ? 'Chưa đọc được giá và tài khoản mới nhất từ sàn. Thử lại sau vài giây.' : 'MT5 chưa kết nối (EA không phản hồi). Mở MT5 và kiểm tra EA.');
   if (info.demo !== true) throw bad('Bản này chỉ cho đặt lệnh trên tài khoản DEMO.');
   if (info.autoTrading !== true) throw bad(isCloud ? (info.blockedWhy || 'Tài khoản này đang không được phép đặt lệnh.') : 'MT5 đang tắt AutoTrading nên EA không đặt được lệnh.');
 
@@ -263,7 +289,7 @@ function evaluate(email, input, { price, marketStatus, now }) {
   const { equity, valuePerPrice, minLot, lotStep, maxLot } = info;
   if (![equity, valuePerPrice, minLot, lotStep].every(v => Number.isFinite(v) && v > 0)) throw bad('Chưa nhận đủ thông số tài khoản. Đợi vài giây rồi thử lại.');
   // đám mây: máy chủ tự dời mức giá sang giá của sàn (EA thì tự làm việc này trên máy khách)
-  const broker = isCloud ? cloudRules.plan({ direction: sig.direction, pending: sig.pending, entry: sig.entry, stopLoss: sig.stopLoss, takeProfit: tp }, { info, spec: conn.cloud.spec, webPrice: price, now }) : null;
+  const broker = isCloud ? cloudRules.plan({ direction: sig.direction, pending: sig.pending, entry: sig.entry, stopLoss: sig.stopLoss, takeProfit: tp }, { info, spec: conn.cloud.spec, webPrice: price, now, seenOffset: seen ? seen.offset : null }) : null;
   const lossDistance = broker ? Math.abs(broker.price - broker.stopLoss) : distance;
   const gainDistance = broker ? Math.abs(broker.takeProfit - broker.price) : Math.abs(tp - sig.entry);
   if (broker && gainDistance / lossDistance < cfg.minRr) throw bad(`Theo giá hiện tại của sàn, R:R chỉ còn 1:${(gainDistance / lossDistance).toFixed(2)}. Hãy chọn TP xa hơn hoặc phân tích lại.`);
@@ -287,12 +313,12 @@ function evaluate(email, input, { price, marketStatus, now }) {
   if (db.orders.some(o => o.email === email && o.signalId === input.signalId && o.connectionId === conn.id && !DEAD_STATUS.has(o.status))) {
     throw bad('Tín hiệu này đã được đặt lệnh trên kết nối này rồi.', 409);
   }
-  const today = new Date(now).toISOString().slice(0, 10);
-  if (db.orders.filter(o => o.email === email && o.createdAt.startsWith(today) && !DEAD_STATUS.has(o.status)).length >= cfg.maxOrdersPerDay) {
+  const today = dayOf(now);
+  if (db.orders.filter(o => o.email === email && dayOf(o.createdAt) === today && !DEAD_STATUS.has(o.status)).length >= cfg.maxOrdersPerDay) {
     throw bad(`Đã đủ ${cfg.maxOrdersPerDay} lệnh hôm nay.`);
   }
   return {
-    sig, conn, tp: Math.round(tp * 100) / 100, lot, risk: byLot ? risk : Math.round(10000 * lot * lossPerLot / equity) / 100, broker,
+    sig, conn, rawTp: tp, tp: Math.round(tp * 100) / 100, lot, risk: byLot ? risk : Math.round(10000 * lot * lossPerLot / equity) / 100, broker,
     rr: broker ? Math.round(100 * gainDistance / lossDistance) / 100 : rr,
     lossAtSl: Math.round(lossPerLot * lot * 100) / 100,
     gainAtTp: Math.round(gainDistance * valuePerPrice * lot * 100) / 100,
@@ -302,9 +328,30 @@ function evaluate(email, input, { price, marketStatus, now }) {
 
 const previewOut = e => ({ direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server, broker: e.broker, symbol: e.conn.info.symbol, bid: e.conn.info.bid, ask: e.conn.info.ask, minLot: e.conn.info.minLot, lotStep: e.conn.info.lotStep });
 
-function preview(email, input, ctx) { return previewOut(evaluate(email, input, { now: Date.now(), ...ctx })); }
+function preview(email, input, ctx) {
+  const e = evaluate(email, { ...input, quoteId: undefined }, { now: Date.now(), ...ctx });
+  return { ...previewOut(e), quoteId: keepQuote(email, input, e) };
+}
 
-const CONSENT_VERSION = 'v1';
+const CONSENT_VERSION = 'v2';
+function giveConsent(email, now = Date.now()) {
+  const u = userOf(email);
+  if (u.consent?.version === CONSENT_VERSION) return;
+  u.consent = { version: CONSENT_VERSION, at: new Date(now).toISOString() };
+  audit(email, 'consent', { version: CONSENT_VERSION });
+  store.save();
+}
+function requireConsent(email) {
+  if (userOf(email).consent?.version !== CONSENT_VERSION) throw bad('Bạn cần đọc và đồng ý cảnh báo rủi ro trước.');
+}
+// Khoá lại quyền giao dịch ngay (mọi thiết bị), không đợi hết 15 phút.
+function lock(email) {
+  const u = userOf(email);
+  if (!u.unlocks.length) return;
+  u.unlocks = [];
+  audit(email, 'lock');
+  store.save();
+}
 
 function createOrder(email, token, input, ctx) {
   const now = ctx.now || Date.now();
@@ -312,13 +359,13 @@ function createOrder(email, token, input, ctx) {
   const u = userOf(email);
   if (input.accept !== true && u.consent?.version !== CONSENT_VERSION) throw bad('Bạn cần đọc và đồng ý điều kiện đặt lệnh trước.');
   const e = evaluate(email, input, { ...ctx, now });
-  if (u.consent?.version !== CONSENT_VERSION) { u.consent = { version: CONSENT_VERSION, at: new Date(now).toISOString() }; audit(email, 'consent', { version: CONSENT_VERSION }); }
+  giveConsent(email, now);
   const order = {
     id: randomId(8), email, signalId: input.signalId, connectionId: e.conn.id,
     symbol: e.sig.symbol, timeframe: e.sig.timeframe, direction: e.sig.direction, pending: e.sig.pending,
     entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tpChoice: String(input.tpChoice),
     riskPercent: e.risk, lot: e.lot, lossAtSl: e.lossAtSl, currency: e.currency, validUntil: e.sig.validUntil,
-    ...(e.broker ? { cloud: true, brokerSymbol: e.conn.cloud.spec.symbol, brokerEntry: e.broker.price, brokerSl: e.broker.stopLoss, brokerTp: e.broker.takeProfit } : {}),
+    ...(e.broker ? { cloud: true, accountKey: `${e.conn.info.account}@${e.conn.info.server}`.toLowerCase(), brokerSymbol: e.conn.cloud.spec.symbol, brokerEntry: e.broker.price, brokerSl: e.broker.stopLoss, brokerTp: e.broker.takeProfit } : {}),
     status: 'queued', message: '', ticket: '', createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
   };
   const db = store.load();
@@ -421,6 +468,6 @@ function candles(email, connectionId) {
 
 module.exports = {
   setPin, changePin, clearPin, unlock, unlockedUntil, requireUnlocked, createPairing, pairEa, revokeConnection,
-  recordSignal, preview, createOrder, stopAll, resume, heartbeat, report, status, candles, limits,
+  recordSignal, preview, createOrder, giveConsent, requireConsent, lock, stopAll, resume, heartbeat, report, status, candles, limits,
   userOf, audit, setStatus, clean, randomId,
 };

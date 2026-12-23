@@ -3,7 +3,9 @@ import { CONFIG } from '../config.js';
 async function parseJsonResponse(res) {
   const data = await res.json();
   if (!res.ok || data.ok === false) {
-    throw new Error(data.error?.message || 'API error');
+    const err = new Error(data.error?.message || 'API error');
+    err.answered = true; // máy chủ đã trả lời rõ, khác với rớt mạng giữa chừng
+    throw err;
   }
   return data.data;
 }

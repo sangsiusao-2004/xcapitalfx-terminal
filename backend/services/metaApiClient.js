@@ -72,6 +72,12 @@ const readAccount = id => get(`${provisioningBase()}${acc(id)}`);
 const deploy = id => call('POST', `${provisioningBase()}${acc(id)}/deploy`, { timeoutMs: 60000 });
 const undeploy = id => call('POST', `${provisioningBase()}${acc(id)}/undeploy`, { timeoutMs: 60000 });
 const removeAccount = id => call('DELETE', `${provisioningBase()}${acc(id)}?executeForAllReplicas=true`, { timeoutMs: 60000 });
+// Tìm đúng tài khoản theo tên do web đặt (xc-...). Không bao giờ trả về tài khoản có tên khác.
+async function findAccounts(name) {
+  const out = await get(`${provisioningBase()}/users/current/accounts?limit=20&query=${e(name)}`);
+  const list = Array.isArray(out) ? out : out?.items || [];
+  return list.filter(a => a.name === name).map(a => String(a._id || a.id));
+}
 async function configurationLink(id, ttlInDays = 1) {
   const { json } = await call('PUT', `${provisioningBase()}${acc(id)}/configuration-link?ttlInDays=${ttlInDays}`);
   const link = String(json?.configurationLink || '');
@@ -117,6 +123,6 @@ async function trade(a, body) {
 }
 
 module.exports = {
-  CloudError, enabled, newTransactionId, createAccount, readAccount, deploy, undeploy, removeAccount, configurationLink, searchServers,
+  CloudError, enabled, newTransactionId, createAccount, readAccount, deploy, undeploy, removeAccount, findAccounts, configurationLink, searchServers,
   accountInformation, positions, orders, symbols, specification, price, dealsByPosition, dealsByTime, historyOrder, historyOrdersByTime, candles, trade,
 };

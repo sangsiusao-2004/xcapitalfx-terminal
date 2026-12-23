@@ -35,19 +35,22 @@ function specOf(symbol, s) {
 }
 
 // Giá sàn khác giá web: dời cả ba mức theo độ lệch hiện tại, giữ nguyên khoảng cách SL/TP. Từ chối thay vì cố đặt.
-function plan({ direction, pending, entry, stopLoss, takeProfit }, { info, spec, webPrice, now }) {
+function plan({ direction, pending, entry, stopLoss, takeProfit }, { info, spec, webPrice, now, seenOffset = null }) {
   const lim = cloudLimits();
   const { bid, ask, quoteAt } = info;
   if (!(bid > 0 && ask > 0)) throw bad('Chưa lấy được giá vàng của sàn. Thử lại sau vài giây.');
   if (!quoteAt || now - quoteAt > QUOTE_STALE_MS) throw bad('Giá vàng của sàn đang đứng yên (sàn nghỉ hoặc mất kết nối), chưa đặt được lệnh.');
   if (!Number.isFinite(webPrice) || webPrice <= 0) throw bad('Chưa lấy được giá trên web để đối chiếu. Thử lại sau vài giây.');
   if (ask - bid > lim.maxSpread) throw bad(`Chênh lệch mua bán của sàn đang quá rộng (${(ask - bid).toFixed(2)}). Đợi thị trường ổn định rồi thử lại.`);
-  const offset = (bid + ask) / 2 - webPrice;
+  const live = (bid + ask) / 2 - webPrice;
+  // Khách đã xem trước: giữ đúng các mức đã hiện trên màn hình; giá lệch quá xa thì bắt xem lại, không tự đổi
+  if (seenOffset !== null && Math.abs(live - seenOffset) > Math.max(0.5, Math.abs(entry - stopLoss) * 0.1)) throw bad('Giá vừa thay đổi nhiều so với lúc bạn xem. Hãy kiểm tra lại các mức rồi bấm đặt lần nữa.');
+  const offset = seenOffset ?? live;
   if (Math.abs(offset) > lim.maxPriceOffset) throw bad(`Giá của sàn đang lệch giá web ${Math.abs(offset).toFixed(2)}, vượt mức an toàn ${lim.maxPriceOffset}.`);
   const round = p => Number((Math.round((p + offset) / spec.tick) * spec.tick).toFixed(spec.digits));
   const buy = direction === 'BUY';
   const market = buy ? ask : bid;
-  const out = { entry: round(entry), stopLoss: round(stopLoss), takeProfit: round(takeProfit), offset: Math.round(offset * 100) / 100 };
+  const out = { entry: round(entry), stopLoss: round(stopLoss), takeProfit: round(takeProfit), offset: Math.round(offset * 100) / 100, rawOffset: offset };
   out.price = pending ? out.entry : market;
   const side = buy ? 1 : -1;
   if ((out.price - out.stopLoss) * side <= 0 || (out.takeProfit - out.price) * side <= 0) throw bad('Giá trên sàn đã vượt qua mức SL hoặc TP. Hãy phân tích lại.');

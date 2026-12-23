@@ -83,10 +83,12 @@ function createFake({ token = 'token-gia-lap' } = {}) {
       const q = url.searchParams.get('query').toLowerCase();
       return send(200, Object.fromEntries(Object.entries(all).filter(([b, s]) => `${b} ${s}`.toLowerCase().includes(q))));
     }
+    if (p === '/users/current/accounts' && req.method === 'GET') return send(200, [...S.accounts.values()].filter(x => JSON.stringify([x.name, x.server, x.login]).includes(url.searchParams.get('query') || '')));
     if (p === '/users/current/accounts' && req.method === 'POST') {
       if (S.fail.create) return send(S.fail.create.status || 400, S.fail.create);
       if (body.login && body.password === 'sai') return send(400, { error: 'ValidationError', message: 'We failed to authenticate', details: 'E_AUTH' });
       const tx = req.headers['transaction-id'];
+      if (S.fail.createLost) { const id = crypto.randomUUID(); S.accounts.set(id, { name: body.name, server: body.server, _id: id, state: 'DEPLOYED' }); return res.destroy(); }
       if (S.fail.accept202 > 0) { S.fail.accept202 -= 1; return send(202, { error: 'AcceptedError', metadata: { recommendedRetryTime: new Date().toISOString() } }); }
       if (!S.byTx.has(tx)) { const id = crypto.randomUUID(); S.creates += 1; S.byTx.set(tx, id); const { password, ...rest } = body; S.accounts.set(id, { ...rest, _id: id, state: 'DRAFT', region: 'vint-hill' });
         if (body.login) S.login(id, { login: body.login, type: body.login.startsWith('777') ? 'ACCOUNT_TRADE_MODE_REAL' : undefined }); }
