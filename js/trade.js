@@ -587,7 +587,7 @@ function renderView() {
     if (cloud?.phase === 'sleeping') setHtml($('#mt-login-view'), `<div class="m5-pad">${waiting(esc(cloud.message))}</div>`);
     else {
       // đổi bước (đang nối → lỗi) thì phải vẽ lại dù ô mật khẩu đang được chọn, nếu không khách không thấy câu báo lỗi
-      const now = `${cloud?.id || ''}|${cloud?.phase || ''}|${cloud?.message || ''}`;
+      const now = `${picked?.server || ''}|${cloud?.id || ''}|${cloud?.phase || ''}|${cloud?.message || ''}`;
       setHtml($('#mt-login-view'), loginHtml(), now !== loginDrawn);
       loginDrawn = now;
       const box = $('#mt-servers');
