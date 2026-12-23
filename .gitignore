@@ -19,3 +19,7 @@ dist/
 
 # Repo tham khảo tải về (có phần mã độc quyền, cấm dùng thương mại): KHÔNG đẩy lên GitHub
 TradingAgents-CN-main/
+
+# file sinh ra khi biên dịch EA
+mt5/*.ex5
+mt5/*.log

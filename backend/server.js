@@ -18,6 +18,8 @@ const feedService = require('./services/feedService');
 const assistantService = require('./services/assistantService');
 const agents = require('./agents');
 const proAnalysis = require('./services/proAnalysis');
+const tradeService = require('./services/tradeService');
+const { handleTrade, handleEa } = require('./tradeRoutes');
 const { HttpError, sendJson, sendSuccess, sendError } = require('./utils/jsonResponse');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -58,6 +60,7 @@ const STATIC_ALIASES = new Map([
   ['/home/news', 'index.html'],
   ['/home/assistant', 'index.html'],
   ['/home/realtime', 'index.html'],
+  ['/home/mt5', 'index.html'],
   ['/trang-chu', 'index.html'],
   ['/trang chu', 'index.html'],
   ['/trang-chủ', 'index.html'],
@@ -430,10 +433,16 @@ async function routeApi(req, res, url) {
     const usage = signal.dataMissing
       ? await signalQuotaService.getUsageStatus(email)
       : await signalQuotaService.recordUsage(email);
-    const data = { ...signal, usage };
+    // máy chủ giữ lại mức giá của tín hiệu để nút "Trade ngay" không phải tin số do trình duyệt gửi
+    let tradeSignalId = null;
+    try { tradeSignalId = tradeService.recordSignal(email, signal); } catch (err) { console.error('[trade] không ghi được tín hiệu:', err.message); }
+    const data = { ...signal, usage, tradeSignalId };
     sendJson(res, 200, { ok: true, data });
     return;
   }
+
+  if (url.pathname.startsWith('/api/ea/')) return handleEa(req, res, url, readRequestBody);
+  if (url.pathname.startsWith('/api/trade/')) return handleTrade(req, res, url, { requireSession, readBody: readRequestBody });
 
   sendError(res, 404, 'API endpoint not found');
 }

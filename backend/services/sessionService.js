@@ -121,6 +121,7 @@ function getSession(req) {
 }
 
 module.exports = {
+  getSecret,
   versionFor,
   matchesVersion,
   setSessionCookie,

@@ -8,6 +8,7 @@ import { CONFIG } from './config.js';
 import { buildTicker } from './watchlist.js';
 import { startQuotes } from './quotes.js';
 import { createPlanChart } from './planChart.js';
+import { initTrade, refreshTrade, tradeButtonHtml } from './trade.js';
 
 checkAuth();
 
@@ -29,7 +30,7 @@ const chartFeedText = () => {
   const chart = SYMBOLS[prefs.symbol].tv[prefs.source];
   return chart === QUOTE_SYMBOL[prefs.symbol] ? `Biểu đồ ${chart} · cùng nguồn giá` : `Biểu đồ ${chart} · khác nguồn giá (${QUOTE_SYMBOL[prefs.symbol]}), chỉ tham chiếu`;
 };
-const VIEWS = ['chart', 'signals', 'structure', 'calendar', 'news', 'assistant', 'realtime'];
+const VIEWS = ['chart', 'signals', 'structure', 'calendar', 'news', 'assistant', 'realtime', 'mt5'];
 const VIEW_PATH = {
   chart: '/home/chartrealtime',
   signals: '/home/signals',
@@ -38,10 +39,11 @@ const VIEW_PATH = {
   news: '/home/news',
   assistant: '/home/assistant',
   realtime: '/home/realtime',
+  mt5: '/home/mt5',
 };
 const VIEW_TITLE = {
   chart: 'Bản biểu đồ', signals: 'Bản tín hiệu', structure: 'Cấu trúc thị trường', calendar: 'Lịch kinh tế',
-  news: 'Radar tin tức', assistant: 'Trợ lý phân tích', realtime: 'Cửa sổ realtime',
+  news: 'Radar tin tức', assistant: 'Trợ lý phân tích', realtime: 'Cửa sổ realtime', mt5: 'Kết nối MT5',
 };
 const PREFS_KEY = `xc_prefs_v1:${getUser().email}`; // mỗi tài khoản một bộ cài đặt, một lịch sử lệnh
 const SHARED_PREFS_KEY = 'xc_prefs_v1'; // bản cũ dùng chung cho mọi tài khoản trên trình duyệt
@@ -184,6 +186,7 @@ function onViewShown(view) {
   if (view === 'structure') { loadStructure(); loadTimeframeStrip(); }
   if (view === 'calendar') loadCalendar();
   if (view === 'news') loadNews();
+  if (view === 'mt5') refreshTrade();
   if (view === 'assistant') setTimeout(() => $('#chat-input')?.focus(), 50);
 }
 
@@ -756,6 +759,7 @@ function renderSignalCard() {
     $('#sig-quality').innerHTML = '--<small>/100</small>';
     $('#sig-quality').className = 'quality-num';
     $('#sig-grade').textContent = '--';
+    $('#sig-trade').innerHTML = '';
     ['#sig-rr', '#sig-entry', '#sig-sl', '#sig-tp', '#sig-tp2', '#sig-tp3'].forEach(id => { $(id).textContent = '--'; });
     ['#sig-order', '#sig-sl-sub', '#sig-tp-sub'].forEach(id => { $(id).innerHTML = '&nbsp;'; });
     return;
@@ -771,6 +775,7 @@ function renderSignalCard() {
   $('#sig-quality').innerHTML = `${s.direction === 'WAIT' || s.confidence === null || s.confidence === undefined ? '--' : Number(s.confidence)}<small>/100</small>`;
   $('#sig-quality').className = `quality-num ${qualityClass(s.direction === 'WAIT' || s.confidence === null || s.confidence === undefined ? NaN : Number(s.confidence))}`;
   $('#sig-grade').textContent = `Grade ${gradeOf(s)}`;
+  $('#sig-trade').innerHTML = tradeButtonHtml(s);
   const rr = rrOf(s);
   $('#sig-rr').textContent = rr ? `1:${rr.toFixed(2)}` : '--';
   $('#sig-entry').textContent = fmtSym(s.entry, s.symbol);
@@ -866,7 +871,7 @@ function openResultCard(id, { type = false } = {}) {
         <div class="rc-dir ${dirCls}">${wait ? 'Wait' : s.direction === 'BUY' ? 'Buy' : 'Sell'}</div>
         <div class="rc-status ${dirCls}" id="rc-status"></div>
       </div>
-      <div class="quality">${qualityHtml(s)}</div>
+      <div class="quality">${qualityHtml(s)}${tradeButtonHtml(s)}</div>
     </div>
     <div class="rc-lines">
       ${s.ladder ? `<div>Hướng chuỗi: ${esc(s.direction)} · Nhịp #${s.ladder.cycle}</div>` : ''}
@@ -1635,6 +1640,14 @@ function init() {
   });
   loadStructure();
   loadUsage();
+  initTrade({
+    esc,
+    toast,
+    price: v => fmt(v, 2),
+    go: view => setView(view),
+    findSignal: id => state.history.find(item => item.tradeSignalId === id),
+    onData: () => renderSignalCard(),
+  });
   updateTickerClock();
   setInterval(() => { if (!document.hidden) loadStructure(); }, STRUCTURE_REFRESH_MS);
   setInterval(() => { if (!document.hidden && state.view === 'calendar') loadCalendar(); }, 30000);
