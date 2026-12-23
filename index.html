@@ -373,27 +373,39 @@
       <!-- ===== KẾT NỐI MT5 ===== -->
       <section class="view" data-view-panel="mt5">
         <div class="page-head">
-          <div><div class="eyebrow">Đặt lệnh qua MT5 · chỉ tài khoản demo</div><div class="page-title">Kết nối MT5</div></div>
-          <div class="btn-row"><button class="btn" type="button" data-trade="pair">Lấy mã ghép nối</button><a class="btn ghost" id="mt-ea-link" href="/api/trade/ea-file" download>Tải EA</a></div>
+          <div><div class="eyebrow">Đặt lệnh từ web · chỉ tài khoản demo</div><div class="page-title">Kết nối MT5</div></div>
         </div>
-        <div class="hint mt-steps">Cách nối: mở MT5 trên máy tính hoặc VPS, đăng nhập sàn của bạn (web không hỏi mật khẩu sàn) → cài file EA → trong Tools &gt; Options &gt; Expert Advisors, cho phép WebRequest tới địa chỉ web này → lấy mã ghép nối, kéo EA vào biểu đồ vàng và dán mã. Cần mở quyền giao dịch bằng mã 6 số trước khi lấy mã.</div>
-        <div class="hint" id="mt-pair"></div>
-        <div class="mt-grid">
-          <div class="card mt-box" id="mt-security"><div class="hint">Đang tải...</div></div>
-          <div class="mt-accounts" id="mt-accounts"></div>
+        <div class="mt-main">
+          <div class="card mt-box" id="mt-connect"><div class="hint">Đang tải...</div></div>
+          <div class="card mt-box" id="mt-security"></div>
         </div>
-        <div class="page-head section-gap">
-          <div><div class="eyebrow">Giá của sàn và lệnh đang mở</div><div class="page-title" style="font-size:17px">Biểu đồ M5 từ MT5</div></div>
-          <select class="select" id="mt-chart-conn" aria-label="Tài khoản hiển thị trên biểu đồ"></select>
+        <div id="mt-live"></div>
+        <div id="mt-chart-section" hidden>
+          <div class="page-head section-gap">
+            <div><div class="eyebrow">Giá của sàn và lệnh đang mở</div><div class="page-title mt-h2">Biểu đồ M5 từ MT5</div></div>
+            <select class="select" id="mt-chart-conn" aria-label="Tài khoản hiển thị trên biểu đồ"></select>
+          </div>
+          <div class="card mt-chart-box"><canvas id="mt-chart"></canvas></div>
         </div>
-        <div class="card mt-chart-box"><canvas id="mt-chart"></canvas></div>
-        <div class="page-head section-gap"><div><div class="eyebrow">Nhật ký</div><div class="page-title" style="font-size:17px">Lệnh đặt từ web</div></div></div>
+        <div class="page-head section-gap"><div><div class="eyebrow">Nhật ký</div><div class="page-title mt-h2">Lệnh đặt từ web</div></div></div>
         <div class="card table-wrap">
           <table class="table">
-            <thead><tr><th>Thời gian</th><th>Lệnh</th><th>Lot</th><th>Vào</th><th>SL</th><th>TP</th><th>Ticket</th><th>Trạng thái</th></tr></thead>
+            <thead><tr><th>Thời gian</th><th>Lệnh</th><th>Lot</th><th>Vào</th><th>SL</th><th>TP</th><th>Lãi/lỗ</th><th>Trạng thái</th></tr></thead>
             <tbody id="mt-orders"></tbody>
           </table>
         </div>
+        <details class="card mt-ea" id="mt-ea">
+          <summary>Cách khác: tự chạy EA trên máy tính Windows</summary>
+          <div class="hint">Dành cho người muốn giữ mật khẩu MT5 trên máy của mình. Máy phải bật và mở MT5 liên tục.</div>
+          <ol class="mt-ol">
+            <li>Tải EA, chép vào thư mục MQL5\Experts của MT5 và biên dịch.</li>
+            <li>Trong Tools &gt; Options &gt; Expert Advisors, cho phép WebRequest tới địa chỉ web này.</li>
+            <li>Lấy mã ghép nối, kéo EA vào biểu đồ vàng và dán mã.</li>
+          </ol>
+          <div class="btn-row"><a class="btn ghost" id="mt-ea-link" href="/api/trade/ea-file" download>Tải EA</a><button class="btn" type="button" data-trade="pair">Lấy mã ghép nối</button></div>
+          <div class="hint" id="mt-pair"></div>
+          <div id="mt-ea-list"></div>
+        </details>
       </section>
 
       <!-- ===== CỬA SỔ REALTIME ===== -->
@@ -584,13 +596,13 @@
 <!-- Xác nhận đặt lệnh MT5 -->
 <div class="modal-backdrop" id="trade-modal" role="dialog" aria-modal="true" aria-labelledby="trade-modal-title">
   <div class="modal tm">
-    <div class="modal-head"><div class="modal-title" id="trade-modal-title"><span class="dot"></span>Đặt lệnh trên MT5 (demo)</div><button class="btn" data-trade="close" type="button">Đóng</button></div>
+    <div class="modal-head"><div class="modal-title"><span class="dot"></span><span id="trade-modal-title">Đặt lệnh trên MT5 (demo)</span></div><button class="btn ghost" data-trade="close" type="button">Đóng</button></div>
     <div id="trade-modal-body"></div>
   </div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/terminal.js?v=28"></script>
+<script type="module" src="/js/terminal.js?v=29"></script>
 </body>
 </html>

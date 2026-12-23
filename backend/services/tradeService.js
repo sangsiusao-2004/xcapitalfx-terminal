@@ -1,10 +1,10 @@
-// Đặt lệnh qua EA trong MT5 của khách. Web KHÔNG giữ mật khẩu sàn.
+// Đặt lệnh trên MT5 của khách, qua đám mây (cloudService) hoặc EA chạy trên máy khách. Web KHÔNG giữ mật khẩu sàn.
 // Nguyên tắc: máy chủ tự giữ mức giá của tín hiệu (không tin số do trình duyệt gửi), đặt lệnh phải mở khoá
-// bằng mã 6 số (15 phút, đúng thiết bị), EA còn giới hạn riêng ngay trên máy khách. Bản này CHỈ tài khoản demo.
+// bằng mã PIN (15 phút, đúng thiết bị), có giới hạn rủi ro và số lệnh. Bản này CHỈ tài khoản demo.
 const crypto = require('crypto');
-const totp = require('../utils/totp');
 const sessionService = require('./sessionService');
 const store = require('../repositories/tradeStore');
+const cloudRules = require('./cloudRules');
 const { HttpError } = require('../utils/jsonResponse');
 
 const num = (v, d) => (Number.isFinite(Number(v)) && String(v ?? '').trim() !== '' ? Number(v) : d);
@@ -17,6 +17,8 @@ const limits = () => ({
 });
 
 const UNLOCK_MS = 15 * 60 * 1000;
+const PIN_TRIES = 5;
+const PIN_LOCK_MS = 15 * 60 * 1000;
 const PAIR_CODE_MS = 10 * 60 * 1000;
 const ONLINE_MS = 30 * 1000;
 const SIGNAL_KEEP_MS = 2 * 86400000;
@@ -28,29 +30,18 @@ const randomId = (bytes = 12) => crypto.randomBytes(bytes).toString('hex');
 const clean = (v, max = 60) => String(v ?? '').replace(/[\r\n;|]/g, ' ').slice(0, max);
 const bad = (msg, status = 400) => new HttpError(status, msg);
 
-// Khoá mã hoá bí mật 6 số: TRADE_SECRET nếu đặt riêng, không thì cùng khoá với phiên đăng nhập
-// (SESSION_SECRET trong .env, hoặc tệp data/session-secret khi chạy thử trên máy).
-function cryptKey() {
+// PIN chỉ có 6 số nên trộn thêm khoá bí mật của máy chủ (TRADE_SECRET, không thì khoá phiên đăng nhập):
+// lộ riêng tệp dữ liệu thì vẫn không dò ra được PIN.
+function pinHash(pin, salt) {
   const secret = process.env.TRADE_SECRET || sessionService.getSecret();
   if (!secret) throw bad('Máy chủ chưa có khoá bí mật nên chưa bật được chức năng đặt lệnh.', 503);
-  return crypto.createHash('sha256').update(`trade-totp:${secret}`).digest();
-}
-function encrypt(text) {
-  const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', cryptKey(), iv);
-  const data = Buffer.concat([c.update(text, 'utf8'), c.final()]);
-  return [iv, c.getAuthTag(), data].map(b => b.toString('base64')).join('.');
-}
-function decrypt(blob) {
-  const [iv, tag, data] = String(blob).split('.').map(s => Buffer.from(s, 'base64'));
-  const d = crypto.createDecipheriv('aes-256-gcm', cryptKey(), iv);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(data), d.final()]).toString('utf8');
+  const mixed = crypto.createHmac('sha256', `trade-pin:${secret}`).update(String(pin)).digest();
+  return crypto.scryptSync(mixed, salt, 32).toString('hex');
 }
 
 function userOf(email) {
   const db = store.load();
-  if (!db.users[email]) db.users[email] = { totp: null, unlocks: [], stopped: false, pairing: null, connections: [] };
+  if (!db.users[email]) db.users[email] = { pin: null, unlocks: [], stopped: false, pairing: null, connections: [] };
   return db.users[email];
 }
 
@@ -60,23 +51,29 @@ function audit(email, action, detail = {}) {
   if (db.audit.length > 2000) db.audit.splice(0, db.audit.length - 2000);
 }
 
-// ---------------------------------------------------------------- mã 6 số & mở khoá theo thiết bị
-function setupTotp(email) {
-  const u = userOf(email);
-  if (u.totp?.enabled) throw bad('Bạn đã bật mã xác thực rồi.');
-  const secret = totp.newSecret();
-  u.totp = { secret: encrypt(secret), enabled: false, lastStep: 0 };
-  audit(email, 'totp_setup');
-  store.save();
-  return { secret, uri: totp.otpauthUri(secret, email) };
+// ---------------------------------------------------------------- mã PIN & mở khoá theo thiết bị
+function newPin(pin) {
+  const p = String(pin ?? '');
+  if (!/^\d{6}$/.test(p)) throw bad('Mã PIN phải đúng 6 chữ số.');
+  if (/^(\d)\1{5}$/.test(p) || '01234567890'.includes(p) || '09876543210'.includes(p)) throw bad('Mã PIN này quá dễ đoán. Hãy chọn mã khác.');
+  const salt = randomId(16);
+  return { salt, hash: pinHash(p, salt), fails: 0, lockedUntil: 0 };
 }
 
-function checkCode(email, code, now) {
+function checkPin(email, pin, now) {
   const u = userOf(email);
-  if (!u.totp) throw bad('Bạn chưa thiết lập mã xác thực.');
-  const step = totp.verify(decrypt(u.totp.secret), code, now, u.totp.lastStep);
-  if (step === null) { audit(email, 'code_wrong'); store.save(); throw bad('Mã xác thực không đúng hoặc đã dùng rồi. Đợi mã mới rồi thử lại.', 401); }
-  u.totp.lastStep = step;
+  if (!u.pin) throw bad('Bạn chưa tạo mã PIN giao dịch.');
+  if (u.pin.lockedUntil > now) throw bad(`Nhập sai quá ${PIN_TRIES} lần. Thử lại sau ${Math.ceil((u.pin.lockedUntil - now) / 60000)} phút.`, 429);
+  const ok = crypto.timingSafeEqual(Buffer.from(pinHash(String(pin ?? '').slice(0, 20), u.pin.salt), 'hex'), Buffer.from(u.pin.hash, 'hex'));
+  if (!ok) {
+    u.pin.fails += 1;
+    const left = PIN_TRIES - u.pin.fails;
+    if (left <= 0) { u.pin.fails = 0; u.pin.lockedUntil = now + PIN_LOCK_MS; }
+    audit(email, 'pin_wrong');
+    store.save();
+    throw bad(left > 0 ? `Mã PIN không đúng, còn ${left} lần thử.` : 'Nhập sai quá nhiều lần. Mã PIN bị khoá 15 phút.', 401);
+  }
+  u.pin.fails = 0;
   return u;
 }
 
@@ -86,19 +83,39 @@ function issueUnlock(u, now) {
   return { token, until: now + UNLOCK_MS };
 }
 
-function confirmTotp(email, code, now = Date.now()) {
-  const u = checkCode(email, code, now);
-  u.totp.enabled = true;
-  const unlock = issueUnlock(u, now);
-  audit(email, 'totp_enabled');
+function setPin(email, pin, now = Date.now()) {
+  const u = userOf(email);
+  if (u.pin) throw bad('Bạn đã có mã PIN rồi.');
+  u.pin = newPin(pin);
+  const out = issueUnlock(u, now);
+  audit(email, 'pin_set');
   store.save();
-  return unlock;
+  return out;
 }
 
-function unlock(email, code, now = Date.now()) {
-  if (!userOf(email).totp?.enabled) throw bad('Hãy thiết lập mã xác thực trước.');
-  const u = checkCode(email, code, now);
+function changePin(email, oldPin, pin, now = Date.now()) {
+  const u = checkPin(email, oldPin, now);
+  u.pin = newPin(pin);
+  u.unlocks = [];
   const out = issueUnlock(u, now);
+  audit(email, 'pin_changed');
+  store.save();
+  return out;
+}
+
+// Quên PIN: chỉ xoá được khi không còn kết nối nào, nên người lấy được phiên web không dùng đường này để đặt lệnh.
+function clearPin(email) {
+  const u = userOf(email);
+  if (u.connections.some(c => !c.revoked)) throw bad('Hãy ngắt mọi kết nối MT5 trước khi tạo lại mã PIN.');
+  u.pin = null;
+  u.unlocks = [];
+  u.pairing = null;
+  audit(email, 'pin_cleared');
+  store.save();
+}
+
+function unlock(email, pin, now = Date.now()) {
+  const out = issueUnlock(checkPin(email, pin, now), now);
   audit(email, 'unlock');
   store.save();
   return out;
@@ -111,7 +128,7 @@ function unlockedUntil(email, token, now = Date.now()) {
 }
 
 function requireUnlocked(email, token, now) {
-  if (!unlockedUntil(email, token, now)) throw bad('Cần nhập mã xác thực 6 số để mở quyền giao dịch (hiệu lực 15 phút trên thiết bị này).', 403);
+  if (!unlockedUntil(email, token, now)) throw bad('Cần nhập mã PIN để mở quyền giao dịch (hiệu lực 15 phút trên thiết bị này).', 403);
 }
 
 // ---------------------------------------------------------------- ghép nối EA
@@ -145,7 +162,7 @@ function findByKey(key) {
   const db = store.load();
   const hash = sha(key || '');
   for (const [email, u] of Object.entries(db.users)) {
-    const conn = u.connections.find(c => c.keyHash === hash && !c.revoked);
+    const conn = u.connections.find(c => c.keyHash && c.keyHash === hash && !c.revoked);
     if (conn) return { email, u, conn };
   }
   throw bad('Khoá EA không hợp lệ hoặc đã bị thu hồi.', 401);
@@ -193,6 +210,16 @@ function resolveTp(sig, tpChoice, customTp) {
   return Math.round(tp * 100) / 100;
 }
 
+// Lãi/lỗ hôm nay của các lệnh đặt từ web qua đám mây (đã đóng hôm nay + đang mở).
+function checkDailyLoss(email, conn, now) {
+  const max = cloudRules.cloudLimits().maxDailyLossPercent;
+  const today = new Date(now).toISOString().slice(0, 10);
+  const total = store.load().orders
+    .filter(o => o.email === email && o.connectionId === conn.id && Number.isFinite(o.profit) && (o.status === 'filled' || (o.closedAt || '').startsWith(today)))
+    .reduce((sum, o) => sum + o.profit, 0);
+  if (total <= -(conn.info.balance * max) / 100) throw bad(`Hôm nay các lệnh từ web đã lỗ ${Math.abs(total).toFixed(2)} ${conn.info.currency}, chạm giới hạn ${max}% một ngày. Hãy nghỉ tới ngày mai.`);
+}
+
 // Kiểm tra mọi điều kiện và tính lot; dùng chung cho xem trước và đặt thật.
 function evaluate(email, input, { price, marketStatus, now }) {
   const cfg = limits();
@@ -220,16 +247,24 @@ function evaluate(email, input, { price, marketStatus, now }) {
   const conn = u.connections.find(c => c.id === input.connectionId && !c.revoked);
   if (!conn) throw bad('Hãy chọn một kết nối MT5.');
   if (now < conn.activeAt) throw bad(`Kết nối mới đang trong thời gian chờ bảo vệ, dùng được từ ${new Date(conn.activeAt).toISOString()}.`);
-  if (now - conn.lastSeen > ONLINE_MS) throw bad('MT5 chưa kết nối (EA không phản hồi). Mở MT5 và kiểm tra EA.');
   const info = conn.info;
+  const isCloud = conn.type === 'cloud';
+  if (isCloud && conn.cloud.phase !== 'ready') throw bad(conn.cloud.message || 'Tài khoản MT5 chưa sẵn sàng. Mở trang Kết nối MT5 để xem.');
+  if (now - conn.lastSeen > ONLINE_MS) throw bad(isCloud ? 'Chưa đọc được tài khoản MT5 từ sàn. Thử lại sau vài giây.' : 'MT5 chưa kết nối (EA không phản hồi). Mở MT5 và kiểm tra EA.');
   if (info.demo !== true) throw bad('Bản này chỉ cho đặt lệnh trên tài khoản DEMO.');
-  if (info.autoTrading !== true) throw bad('MT5 đang tắt AutoTrading nên EA không đặt được lệnh.');
+  if (info.autoTrading !== true) throw bad(isCloud ? (info.blockedWhy || 'Tài khoản này đang không được phép đặt lệnh.') : 'MT5 đang tắt AutoTrading nên EA không đặt được lệnh.');
 
   const risk = Number(input.riskPercent);
   if (!Number.isFinite(risk) || risk < 0.1 || risk > cfg.maxRiskPercent) throw bad(`Rủi ro mỗi lệnh phải từ 0.1% đến ${cfg.maxRiskPercent}%.`);
   const { equity, valuePerPrice, minLot, lotStep, maxLot } = info;
-  if (![equity, valuePerPrice, minLot, lotStep].every(v => Number.isFinite(v) && v > 0)) throw bad('EA chưa gửi đủ thông số tài khoản. Đợi vài giây rồi thử lại.');
-  const lossPerLot = distance * valuePerPrice;
+  if (![equity, valuePerPrice, minLot, lotStep].every(v => Number.isFinite(v) && v > 0)) throw bad('Chưa nhận đủ thông số tài khoản. Đợi vài giây rồi thử lại.');
+  // đám mây: máy chủ tự dời mức giá sang giá của sàn (EA thì tự làm việc này trên máy khách)
+  const broker = isCloud ? cloudRules.plan({ direction: sig.direction, pending: sig.pending, entry: sig.entry, stopLoss: sig.stopLoss, takeProfit: tp }, { info, spec: conn.cloud.spec, webPrice: price, now }) : null;
+  const lossDistance = broker ? Math.abs(broker.price - broker.stopLoss) : distance;
+  const gainDistance = broker ? Math.abs(broker.takeProfit - broker.price) : Math.abs(tp - sig.entry);
+  if (broker && gainDistance / lossDistance < cfg.minRr) throw bad(`Theo giá hiện tại của sàn, R:R chỉ còn 1:${(gainDistance / lossDistance).toFixed(2)}. Hãy chọn TP xa hơn hoặc phân tích lại.`);
+  if (isCloud) checkDailyLoss(email, conn, now);
+  const lossPerLot = lossDistance * valuePerPrice;
   let lot = Math.floor((equity * risk / 100) / lossPerLot / lotStep + 1e-9) * lotStep;
   lot = Math.min(Math.round(lot * 100) / 100, maxLot || Infinity);
   if (lot < minLot) {
@@ -245,14 +280,15 @@ function evaluate(email, input, { price, marketStatus, now }) {
     throw bad(`Đã đủ ${cfg.maxOrdersPerDay} lệnh hôm nay.`);
   }
   return {
-    sig, conn, tp, rr, lot, risk,
+    sig, conn, tp, lot, risk, broker,
+    rr: broker ? Math.round(100 * gainDistance / lossDistance) / 100 : rr,
     lossAtSl: Math.round(lossPerLot * lot * 100) / 100,
-    gainAtTp: Math.round(Math.abs(tp - sig.entry) * valuePerPrice * lot * 100) / 100,
+    gainAtTp: Math.round(gainDistance * valuePerPrice * lot * 100) / 100,
     currency: info.currency || '',
   };
 }
 
-const previewOut = e => ({ direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server });
+const previewOut = e => ({ direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server, broker: e.broker });
 
 function preview(email, input, ctx) { return previewOut(evaluate(email, input, { now: Date.now(), ...ctx })); }
 
@@ -268,6 +304,7 @@ function createOrder(email, token, input, ctx) {
     symbol: e.sig.symbol, timeframe: e.sig.timeframe, direction: e.sig.direction, pending: e.sig.pending,
     entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tpChoice: String(input.tpChoice),
     riskPercent: e.risk, lot: e.lot, lossAtSl: e.lossAtSl, currency: e.currency, validUntil: e.sig.validUntil,
+    ...(e.broker ? { cloud: true, brokerSymbol: e.conn.cloud.spec.symbol, brokerEntry: e.broker.price, brokerSl: e.broker.stopLoss, brokerTp: e.broker.takeProfit } : {}),
     status: 'queued', message: '', ticket: '', createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
   };
   const db = store.load();
@@ -282,7 +319,11 @@ function stopAll(email) {
   const u = userOf(email);
   u.stopped = true;
   u.unlocks = [];
-  for (const o of store.load().orders) if (o.email === email && o.status === 'queued') setStatus(o, 'cancelled', 'Dừng khẩn cấp');
+  for (const o of store.load().orders) {
+    if (o.email !== email) continue;
+    if (o.status === 'queued') setStatus(o, 'cancelled', 'Dừng khẩn cấp');
+    else if (o.cloud && o.status === 'placed') o.cancelWanted = 'cancelled'; // cloudService huỷ trên sàn, thử tới khi được
+  }
   audit(email, 'stop_all');
   store.save();
 }
@@ -344,11 +385,15 @@ function report(key, { orderId, status, ticket, message, lot, price, sl, tp }) {
 function status(email, token, now = Date.now()) {
   const u = userOf(email);
   return {
-    totpEnabled: Boolean(u.totp?.enabled),
+    pinSet: Boolean(u.pin),
     unlockedUntil: unlockedUntil(email, token, now),
     stopped: u.stopped,
     limits: limits(),
-    connections: u.connections.filter(c => !c.revoked).map(c => ({ id: c.id, ...c.info, online: now - c.lastSeen <= ONLINE_MS, lastSeen: c.lastSeen, activeAt: c.activeAt })),
+    connections: u.connections.filter(c => !c.revoked).map(c => ({
+      id: c.id, type: c.type || 'ea', ...c.info, lastSeen: c.lastSeen, activeAt: c.activeAt,
+      online: c.type === 'cloud' ? c.cloud.phase === 'ready' : now - c.lastSeen <= ONLINE_MS,
+      ...(c.type === 'cloud' ? { phase: c.cloud.phase, message: c.cloud.message, trouble: Boolean(c.cloud.troubleSince), requestedServer: c.cloud.server } : {}),
+    })),
     orders: store.load().orders.filter(o => o.email === email).slice(-50).reverse().map(({ email: _, ...o }) => o),
   };
 }
@@ -360,6 +405,7 @@ function candles(email, connectionId) {
 }
 
 module.exports = {
-  setupTotp, confirmTotp, unlock, unlockedUntil, createPairing, pairEa, revokeConnection,
+  setPin, changePin, clearPin, unlock, unlockedUntil, requireUnlocked, createPairing, pairEa, revokeConnection,
   recordSignal, preview, createOrder, stopAll, resume, heartbeat, report, status, candles, limits,
+  userOf, audit, setStatus, clean, randomId,
 };

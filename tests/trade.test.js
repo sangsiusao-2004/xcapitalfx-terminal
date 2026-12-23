@@ -1,4 +1,4 @@
-// Đặt lệnh MT5: mã 6 số, mở khoá theo thiết bị, ghép nối EA, kiểm tra lệnh, và luồng qua HTTP với EA giả.
+// Đặt lệnh MT5: mã PIN, mở khoá theo thiết bị, ghép nối EA, kiểm tra lệnh, và luồng qua HTTP với EA giả.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -12,7 +12,6 @@ delete process.env.SESSION_SECRET;
 process.env.TRADE_SECRET = 'khoa-thu-nghiem-khong-dung-that-0123456789';
 process.env.PORT = '39224';
 const at = p => require(path.join(__dirname, '..', 'backend', p));
-const totp = at('utils/totp.js');
 const T = at('services/tradeService.js');
 
 const tests = [];
@@ -20,37 +19,27 @@ const test = (name, fn) => tests.push({ name, fn });
 
 let now = Date.UTC(2026, 11, 14, 3, 0, 0);
 const A = 'khach-a';
-let secret; let token; let eaKey; let connId;
-const nextCode = () => { now += 30000; return totp.currentCode(secret, now); };
+const PIN = '482913';
+let token; let eaKey; let connId;
 const sigInput = (extra = {}) => ({ direction: 'SELL', symbol: 'XAUUSD', orderType: 'SELL LIMIT', entry: 3720, stopLoss: 3726, takeProfit1: 3712, takeProfit2: 3705, takeProfit3: 3696, confidence: 80, validUntil: now + 30 * 60000, timeframe: '5m', quality: [], ...extra });
 const eaState = (extra = {}) => ({ account: '900123', server: 'GTCFX-Demo', broker: 'GTC', name: 'Test', currency: 'USD', symbol: 'XAUUSD', demo: true, autoTrading: true, balance: 10000, equity: 10000, bid: 3715, ask: 3715.3, valuePerPrice: 100, minLot: 0.01, lotStep: 0.01, maxLot: 50, ...extra });
 const order = (signalId, extra = {}) => ({ signalId, connectionId: connId, tpChoice: '1', riskPercent: 1, accept: true, ...extra });
 const ctx = () => ({ price: 3715, marketStatus: 'live', now });
 const beat = (extra = {}) => T.heartbeat(eaKey, eaState(extra), { price: 3715, now });
 
-test('mã 6 số khớp chuẩn RFC 6238 và không dùng lại được', () => {
-  const rfc = totp.base32Encode(Buffer.from('12345678901234567890'));
-  assert.strictEqual(totp.currentCode(rfc, 59000), '287082');
-  const step = totp.verify(rfc, '287082', 59000, 0);
-  assert.strictEqual(step, 1);
-  assert.strictEqual(totp.verify(rfc, '287082', 59000, step), null);
-});
-
-test('bật mã xác thực, mở khoá 15 phút đúng thiết bị; bí mật không lưu dạng chữ thường', () => {
-  secret = T.setupTotp(A).secret;
-  assert.throws(() => T.unlock(A, '000000', now), /thiết lập mã/);
-  token = T.confirmTotp(A, nextCode(), now).token;
-  assert(!fs.readFileSync(process.env.TRADE_STORE_FILE, 'utf8').includes(secret), 'bí mật phải được mã hoá');
-  assert(!fs.readFileSync(process.env.TRADE_STORE_FILE, 'utf8').includes(token), 'chỉ lưu băm của khoá thiết bị');
+test('tạo PIN mở khoá 15 phút đúng thiết bị; PIN và khoá thiết bị không lưu dạng chữ thường', () => {
+  token = T.setPin(A, PIN, now).token;
+  const raw = fs.readFileSync(process.env.TRADE_STORE_FILE, 'utf8');
+  assert(!raw.includes(PIN) && !raw.includes(token), 'chỉ lưu băm');
   assert(T.unlockedUntil(A, token, now) > now);
   assert.strictEqual(T.unlockedUntil(A, 'thiet-bi-khac', now), 0);
   assert.strictEqual(T.unlockedUntil(A, token, now + 16 * 60000), 0);
   assert.strictEqual(T.unlockedUntil('khach-b', token, now), 0);
-  assert.throws(() => T.unlock(A, '123456', now), /không đúng/);
+  assert.throws(() => T.unlock(A, '000001', now), /không đúng/);
 });
 
 test('ghép nối EA cần mở khoá; mã dùng một lần; lần ghép thêm phải chờ 24 giờ', () => {
-  assert.throws(() => T.createPairing(A, 'sai', now), /mã xác thực/);
+  assert.throws(() => T.createPairing(A, 'sai', now), /mã PIN/);
   const { code } = T.createPairing(A, token, now);
   const out = T.pairEa({ code, account: '900123', server: 'GTCFX-Demo' }, now);
   eaKey = out.key; connId = out.connectionId;
@@ -68,7 +57,7 @@ test('chỉ đặt được khi đủ mọi điều kiện', () => {
   const id = T.recordSignal(A, sigInput(), now);
   assert.throws(() => T.createOrder(A, token, order(id), ctx()), /EA không phản hồi/);
   beat();
-  assert.throws(() => T.createOrder(A, 'sai', order(id), ctx()), /mã xác thực/);
+  assert.throws(() => T.createOrder(A, 'sai', order(id), ctx()), /mã PIN/);
   assert.throws(() => T.createOrder(A, token, order(id, { accept: false }), ctx()), /đồng ý/);
   assert.throws(() => T.createOrder(A, token, order(id, { riskPercent: 5 }), ctx()), /Rủi ro/);
   assert.throws(() => T.createOrder(A, token, order(id, { tpChoice: 'custom', customTp: 3725 }), ctx()), /TP phải thấp hơn/);
@@ -89,12 +78,12 @@ test('chỉ đặt được khi đủ mọi điều kiện', () => {
   assert.throws(() => T.createOrder(A, token, order(low), ctx()), /thấp hơn mức/);
   const news = T.recordSignal(A, sigInput({ quality: [{ label: 'Rủi ro tin tức' }] }), now);
   assert.throws(() => T.createOrder(A, token, order(news), ctx()), /tin mạnh/);
-  assert.throws(() => T.createOrder(A, token, order(id), { price: 3715, marketStatus: 'live', now: now + 31 * 60000 }), /hết hạn|mã xác thực|phản hồi/);
+  assert.throws(() => T.createOrder(A, token, order(id), { price: 3715, marketStatus: 'live', now: now + 31 * 60000 }), /hết hạn|mã PIN|phản hồi/);
 });
 
 test('lot theo vốn và rủi ro; một tín hiệu chỉ một lệnh; EA nhận đúng một lần', () => {
   const id = T.recordSignal(A, sigInput(), now);
-  token = T.unlock(A, nextCode(), now).token;
+  token = T.unlock(A, PIN, now).token;
   beat();
   const p = T.preview(A, order(id, { tpChoice: '2' }), ctx());
   assert.strictEqual(p.lot, 0.16); // 1% của 10.000 = 100; SL 6 giá × 100 = 600 mỗi lot
@@ -120,7 +109,7 @@ test('dừng khẩn cấp: huỷ lệnh đang chờ, khoá lại, không gửi t
   assert.strictEqual(T.status(A, token, now).orders.find(x => x.id === o.id).status, 'cancelled');
   assert.strictEqual(beat().stop, true);
   assert.strictEqual(T.unlockedUntil(A, token, now), 0);
-  token = T.unlock(A, nextCode(), now).token;
+  token = T.unlock(A, PIN, now).token;
   beat();
   assert.throws(() => T.createOrder(A, token, order(id), ctx()), /DỪNG KHẨN CẤP/);
   T.resume(A, token, now);

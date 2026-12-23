@@ -19,6 +19,7 @@ const assistantService = require('./services/assistantService');
 const agents = require('./agents');
 const proAnalysis = require('./services/proAnalysis');
 const tradeService = require('./services/tradeService');
+const cloudService = require('./services/cloudService');
 const { handleTrade, handleEa } = require('./tradeRoutes');
 const { HttpError, sendJson, sendSuccess, sendError } = require('./utils/jsonResponse');
 const crypto = require('crypto');
@@ -622,7 +623,10 @@ const HOST = process.env.HOST || undefined;
 server.listen(CONFIG.port, HOST, () => {
   console.log(`TradeX backend listening on http://${HOST || 'localhost'}:${CONFIG.port}`);
   // Lịch chạy đội Agent chỉ bật khi chạy máy chủ thật (không bật khi kiểm thử nạp file này).
-  if (require.main === module) agents.getAgentService().startScheduler();
+  if (require.main === module) {
+    agents.getAgentService().startScheduler();
+    cloudService.start(); // theo dõi các tài khoản MT5 nối qua đám mây
+  }
 });
 
 // Xuất ra để test (tests/server-auth.test.js) có thể đóng server sau khi kiểm tra xong.

@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const trade = require('./services/tradeService');
+const cloud = require('./services/cloudService');
 const marketService = require('./services/marketService');
 const { rateLimit, clientIp } = require('./utils/rateLimit');
 const { HttpError, sendSuccess } = require('./utils/jsonResponse');
@@ -54,6 +55,8 @@ async function handleEa(req, res, url, readBody) {
   throw new HttpError(404, 'API endpoint not found');
 }
 
+const isCloud = (email, id) => trade.userOf(email).connections.some(c => c.id === id && c.type === 'cloud' && !c.revoked);
+
 async function handleTrade(req, res, url, { requireSession, readBody }) {
   const email = await requireSession(req);
   rateLimit(`trade:user:${email}`, 300, 5 * MIN);
@@ -69,20 +72,58 @@ async function handleTrade(req, res, url, { requireSession, readBody }) {
   }
 
   switch (route) {
-    case 'GET status': return sendSuccess(res, trade.status(email, token));
-    case 'GET candles': return sendSuccess(res, trade.candles(email, url.searchParams.get('connectionId')));
-    case 'POST totp/setup': return sendSuccess(res, trade.setupTotp(email));
-    case 'POST totp/confirm':
-      rateLimit(`trade-code:${email}`, 8, 15 * MIN);
-      return withUnlock(trade.confirmTotp(email, body.code));
+    case 'GET status':
+      if (url.searchParams.get('watch') === '1') cloud.watch(email);
+      return sendSuccess(res, { ...trade.status(email, token), cloud: cloud.statusExtra(email) });
+    case 'GET candles': {
+      const id = url.searchParams.get('connectionId');
+      return sendSuccess(res, isCloud(email, id) ? await cloud.candles(email, id) : trade.candles(email, id));
+    }
+    case 'GET cloud/servers':
+      rateLimit(`cloud-search:${email}`, 60, 5 * MIN);
+      return sendSuccess(res, { servers: await cloud.searchServers(url.searchParams.get('q')) });
+    case 'POST cloud/connect':
+      rateLimit(`cloud-connect:${email}`, 8, 60 * MIN);
+      return sendSuccess(res, await cloud.connect(email, token, body));
+    case 'POST cloud/relogin':
+      rateLimit(`cloud-connect:${email}`, 8, 60 * MIN);
+      await cloud.relogin(email, token, body);
+      return sendSuccess(res, {});
+    case 'POST cloud/link': return sendSuccess(res, { link: await cloud.link(email, body.connectionId) });
+    case 'POST pin/set': return withUnlock(trade.setPin(email, body.pin));
+    case 'POST pin/change':
+      rateLimit(`trade-pin:${email}`, 10, 15 * MIN);
+      return withUnlock(trade.changePin(email, body.oldPin, body.pin));
+    case 'POST pin/reset':
+      for (const c of trade.status(email, token).connections) {
+        if (c.type === 'cloud') await cloud.disconnect(email, c.id); else trade.revokeConnection(email, c.id);
+      }
+      trade.clearPin(email);
+      return sendSuccess(res, {});
     case 'POST unlock':
-      rateLimit(`trade-code:${email}`, 8, 15 * MIN);
-      return withUnlock(trade.unlock(email, body.code));
+      rateLimit(`trade-pin:${email}`, 10, 15 * MIN);
+      return withUnlock(trade.unlock(email, body.pin));
     case 'POST pair-code': return sendSuccess(res, trade.createPairing(email, token));
-    case 'POST revoke': trade.revokeConnection(email, body.connectionId); return sendSuccess(res, {});
-    case 'POST preview': return sendSuccess(res, trade.preview(email, body, await marketContext()));
-    case 'POST orders': return sendSuccess(res, trade.createOrder(email, token, body, await marketContext()));
-    case 'POST stop': trade.stopAll(email); return sendSuccess(res, {});
+    case 'POST revoke':
+      if (isCloud(email, body.connectionId)) return sendSuccess(res, await cloud.disconnect(email, body.connectionId));
+      trade.revokeConnection(email, body.connectionId);
+      return sendSuccess(res, {});
+    case 'POST preview': {
+      const [ctx] = await Promise.all([marketContext(), cloud.refresh(email, body.connectionId)]);
+      return sendSuccess(res, trade.preview(email, body, ctx));
+    }
+    case 'POST orders': {
+      const [ctx] = await Promise.all([marketContext(), cloud.refresh(email, body.connectionId, 2000)]);
+      const { id } = trade.createOrder(email, token, body, ctx);
+      const { email: _, ...order } = await cloud.dispatch(email, id);
+      return sendSuccess(res, order);
+    }
+    case 'POST orders/close':
+      await cloud.closeOrder(email, token, body.orderId);
+      return sendSuccess(res, {});
+    case 'POST stop':
+      trade.stopAll(email);
+      return sendSuccess(res, { notCancelled: await cloud.flushCancels(email) });
     case 'POST resume': trade.resume(email, token); return sendSuccess(res, {});
     default: throw new HttpError(404, 'API endpoint not found');
   }

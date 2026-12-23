@@ -3,7 +3,7 @@ import { getJson, postJson } from './request/apiClient.js';
 import { CONFIG } from './config.js';
 
 const STATUS_TEXT = {
-  queued: ['Chờ MT5 nhận', 'wait'], sent: ['Đã gửi tới MT5', 'wait'], placed: ['Đã đặt, chờ khớp', 'live'], filled: ['Đang chạy', 'live'],
+  queued: ['Chờ MT5 nhận', 'wait'], checking: ['Đang kiểm tra với sàn', 'wait'], detached: ['Ngừng theo dõi', 'muted'], sent: ['Đã gửi tới MT5', 'wait'], placed: ['Đã đặt, chờ khớp', 'live'], filled: ['Đang chạy', 'live'],
   closed_tp: ['Chạm TP', 'win'], closed_sl: ['Chạm SL', 'loss'], closed: ['Đã đóng', 'muted'],
   rejected: ['MT5 từ chối', 'loss'], failed: ['Sàn từ chối', 'loss'], cancelled: ['Đã huỷ', 'muted'], expired: ['Hết hạn', 'muted'],
 };
@@ -13,17 +13,89 @@ let data = null;      // bản trạng thái mới nhất từ máy chủ
 let modal = null;     // { signalId }
 let previewTimer = null;
 let chartConn = '';
-let setupInfo = null; // khoá thiết lập mã xác thực đang hiển thị
+let dialog = null;    // hộp hỏi PIN hoặc xác nhận đang mở
+let picked = { server: '', broker: '' };
+let searchTimer = null;
+let hintedPhase = '';
 
 const $ = sel => document.querySelector(sel);
 const unlockedLeft = () => Math.max(0, (data?.unlockedUntil || 0) - Date.now());
 const timeText = ms => new Date(ms).toLocaleString('vi-VN', { hour12: false, timeZone: 'Asia/Ho_Chi_Minh' });
 
+const viewOpen = () => Boolean($('[data-view-panel="mt5"]')?.classList.contains('active'));
+const cloudConn = () => data?.connections.find(c => c.type === 'cloud');
+
 export async function refreshTrade() {
   const first = !data;
-  try { data = await getJson('/api/trade/status'); } catch { return; }
+  const watch = viewOpen() || modal ? '?watch=1' : '';
+  try { data = await getJson(`/api/trade/status${watch}`); } catch { return; }
   if (first) ui.onData();
+  const phase = cloudConn()?.phase || '';
+  if (phase === 'ready' && hintedPhase === 'connecting') ui.toast('Đã kết nối tài khoản MT5.');
+  hintedPhase = phase;
   renderView();
+}
+
+// Chỉ vẽ lại khi nội dung đổi, và không vẽ đè lên ô đang gõ.
+const drawn = new WeakMap();
+function setHtml(sel, html) {
+  const el = $(sel);
+  if (!el || drawn.get(el) === html) return;
+  const active = document.activeElement;
+  if (el.contains(active) && active.matches('input, select')) return;
+  drawn.set(el, html);
+  el.innerHTML = html;
+}
+
+// ---------- hộp hỏi PIN / xác nhận (dùng chung khung với bảng đặt lệnh) ----------
+function openDialog({ title, html, ok, danger, run }) {
+  closeModal();
+  return new Promise(resolve => {
+    dialog = { resolve, run };
+    $('#trade-modal-title').textContent = title;
+    $('#trade-modal-body').innerHTML = `${html}<div class="tm-error" id="tm-error" role="alert"></div>
+      <button class="mt-go${danger ? ' mt-danger' : ''}" type="button" data-trade="dialog-ok">${ui.esc(ok)}</button>`;
+    $('#trade-modal').classList.add('open');
+    $('#trade-modal-body input')?.focus();
+  });
+}
+async function dialogOk(btn) {
+  const d = dialog;
+  btn.disabled = true;
+  try {
+    if (d.run) await d.run();
+    if (dialog !== d) return;
+    dialog = null;
+    closeModal();
+    d.resolve(true);
+  } catch (err) {
+    const box = $('#tm-error');
+    if (box) box.textContent = err.message;
+    btn.disabled = false;
+  }
+}
+const pinInput = (id, label) => `<div class="mt-field"><label for="${id}">${label}</label><input class="input" id="${id}" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••••"></div>`;
+
+// Mở quyền giao dịch 15 phút trên thiết bị này; lần đầu thì tạo PIN.
+async function needPin() {
+  if (unlockedLeft()) return true;
+  if (!data.pinSet) {
+    return openDialog({
+      title: 'Tạo mã PIN giao dịch', ok: 'Tạo mã PIN',
+      html: `<p class="tm-text">Mã PIN 6 số bảo vệ việc đặt lệnh. Người khác biết mật khẩu web vẫn không đặt lệnh được nếu không có mã này.</p>
+        <div class="tm-pins">${pinInput('tm-pin1', 'Mã PIN mới')}${pinInput('tm-pin2', 'Nhập lại mã PIN')}</div>`,
+      run: async () => {
+        if ($('#tm-pin1').value !== $('#tm-pin2').value) throw new Error('Hai lần nhập chưa giống nhau.');
+        data.unlockedUntil = (await postJson('/api/trade/pin/set', { pin: $('#tm-pin1').value })).unlockedUntil;
+        data.pinSet = true;
+      },
+    });
+  }
+  return openDialog({
+    title: 'Nhập mã PIN giao dịch', ok: 'Tiếp tục',
+    html: `<p class="tm-text">Mở quyền giao dịch 15 phút trên thiết bị này.</p><div class="tm-pins">${pinInput('tm-pin1', 'Mã PIN')}</div>`,
+    run: async () => { data.unlockedUntil = (await postJson('/api/trade/unlock', { pin: $('#tm-pin1').value })).unlockedUntil; },
+  });
 }
 
 // ---------- nút trên thẻ tín hiệu ----------
@@ -44,14 +116,17 @@ async function openModal(signalId) {
   await refreshTrade();
   if (!data) { ui.toast('Không tải được trạng thái MT5.', true); return; }
   const online = data.connections.filter(c => c.online);
-  if (!data.totpEnabled || !online.length) {
-    ui.toast(!data.totpEnabled ? 'Hãy bật mã xác thực và kết nối MT5 trước.' : 'MT5 chưa kết nối. Mở MT5 và bật EA.', true);
+  if (!online.length) {
+    const c = cloudConn();
+    ui.toast(!c ? 'Hãy kết nối tài khoản MT5 trước.' : c.message || 'Tài khoản MT5 đang kết nối, đợi một chút.', true);
     ui.go('mt5');
     return;
   }
+  if (!data.pinSet && !(await needPin())) return;
   modal = { signalId };
   const s = ui.findSignal(signalId);
   const radio = (v, label) => `<label class="tm-tp"><input type="radio" name="tm-tp" value="${v}"${v === '1' ? ' checked' : ''}> ${label}</label>`;
+  $('#trade-modal-title').textContent = 'Đặt lệnh trên MT5 (demo)';
   $('#trade-modal-body').innerHTML = `
     <div class="tm-row"><span class="k">Tài khoản MT5</span>
       <select class="select" id="tm-conn">${online.map(c => `<option value="${ui.esc(c.id)}">${ui.esc(c.account)} · ${ui.esc(c.server)}${c.demo ? '' : ' · KHÔNG PHẢI DEMO'}</option>`).join('')}</select></div>
@@ -62,14 +137,19 @@ async function openModal(signalId) {
     <div class="tm-preview" id="tm-preview">Đang tính...</div>
     <label class="tm-accept"><input type="checkbox" id="tm-accept"><span>Đây chỉ là phân tích tham khảo, <b>không cam kết lợi nhuận</b>. Tôi đã đọc, tự quyết định và tự chịu trách nhiệm về lệnh này.</span></label>
     ${unlockedLeft() ? `<div class="hint">Đã mở quyền giao dịch trên thiết bị này tới ${ui.esc(timeText(data.unlockedUntil))}.</div>`
-    : '<div class="tm-row"><span class="k">Mã xác thực 6 số</span><input class="input" id="tm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>'}
+    : pinInput('tm-pin', 'Mã PIN giao dịch')}
     <div class="tm-error" id="tm-error" role="alert"></div>
     <button class="trade-btn" type="button" id="tm-submit" data-trade="submit" disabled>Đặt lệnh</button>`;
   $('#trade-modal').classList.add('open');
   updatePreview();
 }
 
-const closeModal = () => { modal = null; $('#trade-modal')?.classList.remove('open'); };
+const closeModal = () => {
+  modal = null;
+  const d = dialog; dialog = null;
+  $('#trade-modal')?.classList.remove('open');
+  d?.resolve(false);
+};
 
 function formInput() {
   const tpChoice = document.querySelector('input[name="tm-tp"]:checked')?.value;
@@ -88,9 +168,9 @@ function updatePreview() {
       if (seq !== previewSeq || !modal) return;
       box.dataset.ok = '1';
       box.innerHTML = `<div><b class="${p.direction === 'BUY' ? 'up' : 'down'}">${p.direction === 'BUY' ? 'MUA' : 'BÁN'}${p.pending ? ' LIMIT' : ''}</b> XAUUSD · <b>${ui.esc(p.lot)} lot</b></div>
-        <div>Vào ${ui.esc(ui.price(p.entry))} · SL ${ui.esc(ui.price(p.stopLoss))} · TP <b class="tp">${ui.esc(ui.price(p.takeProfit))}</b> · R:R 1:${ui.esc(p.rr)}</div>
+        <div>Vào ${ui.esc(ui.price(p.broker?.price ?? p.entry))} · SL ${ui.esc(ui.price(p.broker?.stopLoss ?? p.stopLoss))} · TP <b class="tp">${ui.esc(ui.price(p.broker?.takeProfit ?? p.takeProfit))}</b> · R:R 1:${ui.esc(p.rr)}</div>
         <div class="tm-loss">Nếu chạm SL, bạn mất khoảng <b>${ui.esc(p.lossAtSl)} ${ui.esc(p.currency)}</b> (chưa tính spread, phí, trượt giá)</div>
-        <div>Nếu chạm TP: khoảng ${ui.esc(p.gainAtTp)} ${ui.esc(p.currency)}. Giá trên sàn được điều chỉnh theo độ lệch so với giá web.</div>`;
+        <div>Nếu chạm TP: khoảng ${ui.esc(p.gainAtTp)} ${ui.esc(p.currency)}. ${p.broker ? `Mức giá trên là giá của sàn${Math.abs(p.broker.offset) >= 0.01 ? ` (lệch giá web ${ui.esc(p.broker.offset > 0 ? '+' : '')}${ui.esc(p.broker.offset)})` : ''}.` : 'Giá trên sàn được điều chỉnh theo độ lệch so với giá web.'}</div>`;
     } catch (err) {
       if (seq !== previewSeq || !modal) return;
       box.dataset.ok = '';
@@ -103,56 +183,112 @@ function updatePreview() {
 function updateSubmit() {
   const btn = $('#tm-submit');
   if (!btn) return;
-  const code = $('#tm-code');
-  btn.disabled = !($('#tm-preview').dataset.ok && $('#tm-accept').checked && (!code || /^\d{6}$/.test(code.value)));
+  const pin = $('#tm-pin');
+  btn.disabled = !($('#tm-preview').dataset.ok && $('#tm-accept').checked && (!pin || /^\d{6}$/.test(pin.value)));
 }
 
 async function submit() {
   const btn = $('#tm-submit');
   btn.disabled = true; // chặn bấm hai lần
   try {
-    if ($('#tm-code')) data.unlockedUntil = (await postJson('/api/trade/unlock', { code: $('#tm-code').value })).unlockedUntil;
-    await postJson('/api/trade/orders', formInput());
+    if ($('#tm-pin')) data.unlockedUntil = (await postJson('/api/trade/unlock', { pin: $('#tm-pin').value })).unlockedUntil;
+    btn.textContent = 'Đang gửi tới sàn...';
+    const order = await postJson('/api/trade/orders', formInput());
     closeModal();
-    ui.toast('Đã gửi lệnh. Theo dõi trạng thái ở mục Kết nối MT5.');
+    const done = { placed: 'Đã đặt lệnh chờ trên MT5.', filled: 'Lệnh đã khớp trên MT5.', checking: 'Đã gửi. Web đang kiểm tra với sàn, không cần đặt lại.' }[order.status];
+    ui.toast(done || order.message || 'Đã gửi lệnh tới MT5.', ['failed', 'rejected', 'expired', 'cancelled'].includes(order.status));
     ui.go('mt5');
     refreshTrade();
   } catch (err) {
     const box = $('#tm-error');
     if (box) box.textContent = err.message;
+    btn.textContent = 'Đặt lệnh';
+    // PIN đã đúng thì không hỏi lại ở lần bấm sau
+    if (unlockedLeft()) $('#tm-pin')?.closest('.mt-field').remove();
     updateSubmit();
   }
 }
 
 // ---------- trang Kết nối MT5 ----------
-function securityHtml() {
-  if (!data.totpEnabled) {
-    return `<div class="k">Bảo vệ giao dịch — bắt buộc</div>
-      <p class="hint">Mã 6 số trên điện thoại (Google Authenticator, Microsoft Authenticator...). Lộ mật khẩu web thì người khác vẫn không đặt được lệnh.</p>
-      ${setupInfo ? `<div class="mt-secret">Khoá thiết lập: <code>${ui.esc(setupInfo.secret)}</code></div>
-        <p class="hint">Trong ứng dụng chọn "Nhập khoá thiết lập", loại "Theo thời gian". Trên điện thoại có thể <a href="${ui.esc(setupInfo.uri)}">mở thẳng ứng dụng</a>. Không gửi khoá này cho ai.</p>
-        <div class="mt-inline"><input class="input" id="mt-code" inputmode="numeric" maxlength="6" placeholder="Mã 6 số"><button class="btn" type="button" data-trade="confirm">Bật mã xác thực</button></div>`
-    : '<button class="btn" type="button" data-trade="setup">Thiết lập mã xác thực</button>'}`;
+const STEPS = ['Chọn máy chủ của sàn', 'Đăng nhập MT5', 'Sẵn sàng đặt lệnh'];
+const stepper = at => `<ol class="mt-steps">${STEPS.map((s, i) => `<li class="${i < at ? 'done' : i === at ? 'on' : ''}"${i === at ? ' aria-current="step"' : ''}><b>Bước ${i + 1}</b>${s}</li>`).join('')}</ol>`;
+const waiting = text => `<div class="mt-wait" role="status"><i class="mt-spin"></i><span>${text}</span></div>`;
+const cancelBtn = (c, text = 'Huỷ') => `<button class="btn ghost" type="button" data-trade="revoke" data-conn="${ui.esc(c.id)}">${text}</button>`;
+
+function connectHtml() {
+  const c = cloudConn();
+  if (!c && !data.cloud.enabled) return '<div class="mt-title">Kết nối tự động đang được chuẩn bị</div><p class="hint">Tính năng này chưa mở trên máy chủ. Bạn vẫn có thể dùng EA ở cuối trang.</p>';
+  if (!c) {
+    return `${stepper(0)}
+      <div class="mt-field"><label for="mt-server">Tên máy chủ của sàn</label>
+        <input class="input" id="mt-server" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60" placeholder="Ví dụ: GTC, Exness, ICMarketsSC-Demo">
+        <div class="hint">Gõ tên sàn rồi chọn trong danh sách. Tên này nằm cạnh số tài khoản trong ứng dụng MT5.</div></div>
+      <div class="mt-servers" id="mt-servers"></div>
+      <div class="mt-actions"><button class="mt-go" type="button" data-trade="connect">Tiếp tục</button></div>`;
   }
-  const left = unlockedLeft();
-  return `<div class="k">Quyền giao dịch trên thiết bị này</div>
-    ${left ? `<p>Đang mở tới <b>${ui.esc(timeText(data.unlockedUntil))}</b>.</p>`
-    : '<div class="mt-inline"><input class="input" id="mt-code" inputmode="numeric" maxlength="6" placeholder="Mã 6 số"><button class="btn" type="button" data-trade="unlock">Mở 15 phút</button></div>'}
-    <div class="mt-inline">${data.stopped
-    ? '<b class="mt-stopped">ĐANG DỪNG KHẨN CẤP</b><button class="btn" type="button" data-trade="resume">Cho đặt lệnh lại</button>'
-    : '<button class="btn mt-stop" type="button" data-trade="stop">DỪNG KHẨN CẤP</button>'}</div>
-    <p class="hint">Dừng khẩn cấp huỷ lệnh chờ và chặn lệnh mới. Vị thế đã khớp cần đóng trong MT5.</p>`;
+  const server = `<b>${ui.esc(c.requestedServer)}</b>`;
+  if (c.phase === 'creating') return `${stepper(0)}${waiting(`Đang chuẩn bị kết nối tới ${server}...`)}<div class="mt-actions">${cancelBtn(c)}</div>`;
+  if (c.phase === 'waiting_login') {
+    return `${stepper(1)}
+      <div class="mt-title">Đăng nhập tài khoản MT5 demo của bạn</div>
+      <p>Trang đăng nhập do MetaApi, đơn vị chạy MT5 cho web, cung cấp. Nhập số tài khoản và <b>mật khẩu giao dịch</b> (không phải mật khẩu chỉ xem). X Capital không nhận được mật khẩu này.</p>
+      <div class="mt-actions">${data.cloud.link ? `<a class="mt-go" href="${ui.esc(data.cloud.link)}" target="_blank" rel="noopener noreferrer">Mở trang đăng nhập</a>` : '<button class="mt-go" type="button" data-trade="get-link">Lấy trang đăng nhập</button>'}${cancelBtn(c)}</div>
+      ${waiting('Đăng nhập xong hãy quay lại đây, web sẽ tự nhận.')}`;
+  }
+  if (c.phase === 'connecting') return `${stepper(1)}${waiting(c.message ? ui.esc(c.message) : `Đang vào ${server}, thường mất khoảng một phút.`)}<div class="mt-actions">${cancelBtn(c)}</div>`;
+  if (c.phase === 'failed' || c.phase === 'blocked') {
+    const sug = data.cloud.suggestions || [];
+    return `${stepper(sug.length ? 0 : 1)}<div class="mt-warn err" role="alert">${ui.esc(c.message)}</div>
+      ${sug.length ? `<p>Có phải bạn tìm một trong các máy chủ này?</p><div class="mt-servers">${sug.map(s => `<button type="button" data-trade="swap-server" data-conn="${ui.esc(c.id)}" data-server="${ui.esc(s)}">${ui.esc(s)}</button>`).join('')}</div>` : ''}
+      <div class="mt-actions">${c.phase === 'failed' && !sug.length ? `<button class="mt-go" type="button" data-trade="relogin" data-conn="${ui.esc(c.id)}">Đăng nhập lại</button>` : ''}<button class="btn ghost" type="button" data-trade="restart" data-conn="${ui.esc(c.id)}">Chọn máy chủ khác</button></div>`;
+  }
+  if (c.phase === 'sleeping') return `<div class="mt-title">${ui.esc(c.broker || c.requestedServer)}</div><p>${ui.esc(c.message)}</p><div class="mt-actions">${cancelBtn(c, 'Ngắt kết nối')}</div>`;
+  const fig = (k, v, unit = '') => `<div><div class="k">${k}</div><b>${ui.esc(v)}</b> <small>${ui.esc(unit)}</small></div>`;
+  return `<div class="mt-acc-head"><span class="mt-dot ${c.trouble ? '' : 'on'}"></span><b>${c.trouble ? 'Mất kết nối tạm thời' : 'Đã kết nối'}</b><span class="chip">DEMO</span></div>
+    <div><div class="mt-title">${ui.esc(c.broker)}</div><div class="hint">Tài khoản ${ui.esc(c.account)} · ${ui.esc(c.server)}</div></div>
+    ${c.trouble ? `<div class="mt-warn">${ui.esc(c.message)}</div>` : ''}${c.blockedWhy ? `<div class="mt-warn">${ui.esc(c.blockedWhy)}</div>` : ''}
+    <div class="mt-figs">${fig('Số dư', ui.price(c.balance), c.currency)}${fig('Vốn hiện tại', ui.price(c.equity), c.currency)}${fig('Giá vàng của sàn', c.bid ? ui.price(c.bid) : '--', c.symbol)}</div>
+    <div class="mt-actions"><button class="mt-go" type="button" data-trade="go-signals">Phân tích và đặt lệnh</button>${cancelBtn(c, 'Ngắt kết nối')}</div>`;
 }
 
-function connectionsHtml() {
-  const rows = data.connections.map(c => `<div class="card mt-acc">
-      <div class="mt-acc-head"><span class="mt-dot ${c.online ? 'on' : ''}"></span><b>${ui.esc(c.broker || 'Sàn chưa gửi tên')}</b><span class="chip">${c.demo ? 'DEMO' : c.demo === false ? 'TÀI KHOẢN THẬT — KHÔNG ĐẶT LỆNH' : '—'}</span></div>
-      <div>${ui.esc(c.account)} · ${ui.esc(c.server)}</div>
-      <div class="mt-money">Số dư <b>${ui.esc(ui.price(c.balance))}</b> · Vốn thực <b>${ui.esc(ui.price(c.equity))}</b> ${ui.esc(c.currency || '')}</div>
-      <div class="hint">${ui.esc(c.symbol || '')} ${c.bid ? `· giá sàn ${ui.esc(ui.price(c.bid))}` : ''} · ${c.online ? (c.autoTrading ? 'đang kết nối' : 'AutoTrading đang TẮT') : c.lastSeen ? `mất kết nối từ ${ui.esc(timeText(c.lastSeen))}` : 'chưa từng kết nối'}${Date.now() < c.activeAt ? ` · dùng được từ ${ui.esc(timeText(c.activeAt))}` : ''}</div>
+function securityHtml() {
+  if (!data.pinSet && !data.connections.length) {
+    const max = data.cloud.limits;
+    return `<div class="k">Giới hạn bảo vệ bạn</div><ul class="mt-ol"><li>Chỉ nhận tài khoản demo.</li><li>Rủi ro tối đa ${data.limits.maxRiskPercent}% vốn mỗi lệnh.</li><li>Tối đa ${data.limits.maxOrdersPerDay} lệnh mỗi ngày.</li><li>Lỗ ${max.maxDailyLossPercent}% trong ngày thì web ngừng nhận lệnh mới.</li><li>Mọi lệnh đều có SL và TP.</li></ul>`;
+  }
+  const left = unlockedLeft();
+  return `<div class="k">Bảo vệ giao dịch</div>
+    ${data.stopped ? '<div class="mt-warn err">Đang dừng khẩn cấp: web không nhận lệnh mới.</div><button class="btn" type="button" data-trade="resume">Cho đặt lệnh lại</button>'
+    : `<p>${left ? `Đang mở quyền giao dịch tới <b>${ui.esc(timeText(data.unlockedUntil))}</b> trên thiết bị này.` : 'Mỗi lần đặt lệnh cần mã PIN. Nhập một lần dùng được 15 phút trên thiết bị này.'}</p>
+      <button class="btn mt-stop" type="button" data-trade="stop">DỪNG KHẨN CẤP</button>
+      <p class="hint">Huỷ mọi lệnh chờ và chặn lệnh mới. Lệnh đang chạy vẫn giữ SL và TP.</p>`}
+    <div class="mt-actions">${data.pinSet ? '<button class="btn ghost" type="button" data-trade="pin-change">Đổi PIN</button><button class="btn ghost" type="button" data-trade="pin-forgot">Quên PIN</button>' : ''}</div>`;
+}
+
+const money = v => `${v > 0 ? '+' : ''}${ui.price(v)}`;
+const plCls = v => (v > 0 ? 'mt-up' : v < 0 ? 'mt-down' : '');
+
+function liveHtml() {
+  const open = data.orders.filter(o => ['queued', 'sent', 'checking', 'placed', 'filled'].includes(o.status));
+  if (!open.length) return '';
+  const lv = (k, v, cls = '') => `<div><div class="k">${k}</div><b class="${cls}">${ui.esc(ui.price(v))}</b></div>`;
+  return `<div class="page-head section-gap"><div class="page-title mt-h2">Lệnh đang mở</div></div><div class="mt-live">${open.map(o => {
+    const [text, cls] = STATUS_TEXT[o.status] || [o.status, 'muted'];
+    const action = o.cloud && ['placed', 'filled'].includes(o.status) ? `<button class="btn ghost" type="button" data-trade="close-order" data-order="${ui.esc(o.id)}" data-kind="${ui.esc(o.status)}">${o.status === 'placed' ? 'Huỷ lệnh chờ' : 'Đóng lệnh'}</button>` : '';
+    return `<div class="card mt-order"><div class="mt-order-head"><div><span class="tag ${o.direction.toLowerCase()}">${o.direction === 'BUY' ? 'MUA' : 'BÁN'}</span> <b>${ui.esc(o.lot)} lot</b></div>
+      ${o.status === 'filled' && Number.isFinite(o.profit) ? `<span class="pl ${plCls(o.profit)}">${ui.esc(money(o.profit))} <small>${ui.esc(o.currency)}</small></span>` : `<span class="tag ${cls}">${ui.esc(text)}</span>`}</div>
+      <div class="mt-lv">${lv('Vào', o.brokerEntry || o.entry)}${lv('SL', o.brokerSl || o.stopLoss, 'mt-down')}${lv('TP', o.brokerTp || o.takeProfit, 'mt-up')}</div>
+      ${o.message ? `<div class="hint">${ui.esc(o.message)}</div>` : ''}${action}</div>`;
+  }).join('')}</div>`;
+}
+
+function eaListHtml() {
+  return data.connections.filter(c => c.type !== 'cloud').map(c => `<div class="card mt-acc">
+      <div class="mt-acc-head"><span class="mt-dot ${c.online ? 'on' : ''}"></span><b>${ui.esc(c.broker || 'Sàn chưa gửi tên')}</b><span class="chip">${c.demo ? 'DEMO' : c.demo === false ? 'TÀI KHOẢN THẬT, KHÔNG ĐẶT LỆNH' : '--'}</span></div>
+      <div>${ui.esc(c.account)} · ${ui.esc(c.server)} · Vốn ${ui.esc(ui.price(c.equity))} ${ui.esc(c.currency || '')}</div>
+      <div class="hint">${c.online ? (c.autoTrading ? 'Đang kết nối' : 'AutoTrading đang TẮT') : c.lastSeen ? `Mất kết nối từ ${ui.esc(timeText(c.lastSeen))}` : 'Chưa từng kết nối'}${Date.now() < c.activeAt ? ` · dùng được từ ${ui.esc(timeText(c.activeAt))}` : ''}</div>
       <button class="btn ghost" type="button" data-trade="revoke" data-conn="${ui.esc(c.id)}">Thu hồi</button>
     </div>`).join('');
-  return rows || '<div class="card mt-acc"><div class="hint">Chưa có kết nối MT5 nào.</div></div>';
 }
 
 function ordersHtml() {
@@ -161,23 +297,39 @@ function ordersHtml() {
     const [text, cls] = STATUS_TEXT[o.status] || [o.status, 'muted'];
     return `<tr><td>${ui.esc(timeText(Date.parse(o.createdAt)))}</td><td><span class="tag ${o.direction.toLowerCase()}">${o.direction}${o.pending ? ' LIMIT' : ''}</span></td>
       <td>${ui.esc(o.lot)}</td><td>${ui.esc(ui.price(o.brokerEntry || o.entry))}</td><td>${ui.esc(ui.price(o.brokerSl || o.stopLoss))}</td>
-      <td class="tp">${ui.esc(ui.price(o.brokerTp || o.takeProfit))}</td><td>${ui.esc(o.ticket || '--')}</td>
-      <td><span class="tag ${cls}">${ui.esc(text)}</span>${o.message ? `<div class="hint">${ui.esc(o.message)}</div>` : ''}</td></tr>`;
+      <td class="tp">${ui.esc(ui.price(o.brokerTp || o.takeProfit))}</td><td class="${plCls(o.profit)}">${Number.isFinite(o.profit) ? ui.esc(money(o.profit)) : '--'}</td>
+      <td><span class="tag ${cls}">${ui.esc(text)}</span>${o.message ? `<div class="hint">${ui.esc(o.message)}</div>` : ''}${o.ticket ? `<div class="hint">Số lệnh ${ui.esc(o.ticket)}</div>` : ''}</td></tr>`;
   }).join('');
 }
 
 function renderView() {
-  const view = $('[data-view-panel="mt5"]');
-  if (!view || !view.classList.contains('active') || !data) return;
-  // đang gõ mã thì không vẽ lại, tránh mất chữ
-  const typing = document.activeElement?.id === 'mt-code';
-  if (!typing) $('#mt-security').innerHTML = securityHtml();
-  $('#mt-accounts').innerHTML = connectionsHtml();
-  $('#mt-orders').innerHTML = ordersHtml();
-  const select = $('#mt-chart-conn');
-  if (!data.connections.some(c => c.id === chartConn)) chartConn = data.connections[0]?.id || '';
-  select.innerHTML = data.connections.map(c => `<option value="${ui.esc(c.id)}"${c.id === chartConn ? ' selected' : ''}>${ui.esc(c.account)} · ${ui.esc(c.server)}</option>`).join('');
-  drawChart();
+  if (!viewOpen() || !data) return;
+  setHtml('#mt-connect', connectHtml());
+  setHtml('#mt-security', securityHtml());
+  setHtml('#mt-live', liveHtml());
+  setHtml('#mt-orders', ordersHtml());
+  setHtml('#mt-ea-list', eaListHtml());
+  const feeds = data.connections.filter(c => c.type !== 'cloud' || c.phase === 'ready');
+  $('#mt-chart-section').hidden = !feeds.length;
+  if (!feeds.some(c => c.id === chartConn)) chartConn = feeds[0]?.id || '';
+  setHtml('#mt-chart-conn', feeds.map(c => `<option value="${ui.esc(c.id)}"${c.id === chartConn ? ' selected' : ''}>${ui.esc(c.account)} · ${ui.esc(c.server)}</option>`).join(''));
+  $('#mt-chart-conn').hidden = feeds.length < 2;
+  if (feeds.length) drawChart();
+}
+
+function searchServers() {
+  clearTimeout(searchTimer);
+  picked = { server: '', broker: '' };
+  searchTimer = setTimeout(async () => {
+    const q = $('#mt-server')?.value.trim() || '';
+    const box = $('#mt-servers');
+    if (!box) return;
+    if (q.length < 2) { box.innerHTML = ''; return; }
+    let servers = [];
+    try { servers = (await getJson(`/api/trade/cloud/servers?q=${encodeURIComponent(q)}`)).servers; } catch { /* vẫn gõ tay được */ }
+    if (($('#mt-server')?.value.trim() || '') !== q || picked.server) return;
+    box.innerHTML = servers.map(s => `<button type="button" data-trade="pick-server" data-server="${ui.esc(s.server)}" data-broker="${ui.esc(s.broker)}">${ui.esc(s.server)}<span>${ui.esc(s.broker)}</span></button>`).join('');
+  }, 350);
 }
 
 // ---------- biểu đồ giá của sàn kèm đường lệnh ----------
@@ -192,7 +344,7 @@ async function drawChart() {
   g.scale(dpr, dpr);
   g.font = '11px sans-serif';
   const candles = feed.candles.slice(-Math.max(20, Math.floor((w - 70) / 6)));
-  if (!candles.length) { g.fillStyle = '#94a3b8'; g.fillText('Chưa có nến từ MT5. Kết nối EA để xem giá của sàn và các đường lệnh.', 12, 24); return; }
+  if (!candles.length) { g.fillStyle = '#94a3b8'; g.fillText('Đang chờ giá từ sàn...', 12, 24); return; }
   const open = (data?.orders || []).filter(o => o.connectionId === chartConn && ['placed', 'filled'].includes(o.status));
   const lines = open.flatMap(o => [
     { price: o.brokerEntry || o.entry, color: '#60a5fa', label: `${o.direction} ${o.lot}${o.status === 'placed' ? ' chờ' : ''}` },
@@ -219,27 +371,91 @@ async function drawChart() {
   if (feed.bid) tag(feed.bid, '#94a3b8', '');
 }
 
+async function connect(server, broker) {
+  if (!server) throw new Error('Hãy nhập tên máy chủ của sàn.');
+  if (!(await needPin())) return;
+  await postJson('/api/trade/cloud/connect', { server, broker });
+}
+
 async function act(name, el) {
-  const code = $('#mt-code')?.value || '';
+  const conn = el.dataset.conn;
   if (name === 'open') return openModal(el.dataset.signal);
   if (name === 'close') return closeModal();
   if (name === 'submit') return submit();
+  if (name === 'dialog-ok') return dialogOk(el);
+  if (name === 'go-signals') return ui.go('chart');
+  if (name === 'pick-server') {
+    picked = { server: el.dataset.server, broker: el.dataset.broker };
+    $('#mt-server').value = picked.server;
+    $('#mt-servers').innerHTML = '';
+    return undefined;
+  }
+  const slow = ['connect', 'relogin', 'get-link', 'swap-server', 'restart'].includes(name);
+  if (slow) el.disabled = true;
   try {
-    if (name === 'setup') setupInfo = await postJson('/api/trade/totp/setup', {});
-    if (name === 'confirm') { await postJson('/api/trade/totp/confirm', { code }); setupInfo = null; ui.toast('Đã bật mã xác thực.'); }
-    if (name === 'unlock') await postJson('/api/trade/unlock', { code });
-    if (name === 'resume') { if (!unlockedLeft()) throw new Error('Hãy mở quyền giao dịch bằng mã 6 số trước.'); await postJson('/api/trade/resume', {}); }
-    if (name === 'stop') { if (!window.confirm('Huỷ mọi lệnh chờ và chặn lệnh mới?')) return; await postJson('/api/trade/stop', {}); ui.toast('Đã dừng khẩn cấp.'); }
-    if (name === 'revoke') { if (!window.confirm('Thu hồi kết nối này? EA trên máy đó sẽ không dùng được nữa.')) return; await postJson('/api/trade/revoke', { connectionId: el.dataset.conn }); }
+    if (name === 'connect') {
+      const server = $('#mt-server').value.trim();
+      await connect(server, picked.server === server ? picked.broker : '');
+    }
+    if (name === 'swap-server') {
+      if (!(await needPin())) return;
+      await postJson('/api/trade/revoke', { connectionId: conn });
+      await connect(el.dataset.server, '');
+    }
+    if (name === 'restart') await postJson('/api/trade/revoke', { connectionId: conn });
+    if (name === 'relogin') { if (!(await needPin())) return; await postJson('/api/trade/cloud/relogin', { connectionId: conn }); }
+    if (name === 'get-link') data.cloud.link = (await postJson('/api/trade/cloud/link', { connectionId: cloudConn().id })).link;
+    if (name === 'resume') { if (!(await needPin())) return; await postJson('/api/trade/resume', {}); }
+    if (name === 'stop') {
+      if (!(await openDialog({ title: 'Dừng khẩn cấp', ok: 'Dừng ngay', danger: true, html: '<p class="tm-text">Huỷ mọi lệnh chờ và chặn lệnh mới. Lệnh đang chạy vẫn giữ nguyên với SL và TP đã đặt.</p>' }))) return;
+      const out = await postJson('/api/trade/stop', {});
+      ui.toast(out.notCancelled ? `Đã chặn lệnh mới. Còn ${out.notCancelled} lệnh chờ chưa huỷ được, web đang thử tiếp.` : 'Đã dừng khẩn cấp.', Boolean(out.notCancelled));
+    }
+    if (name === 'close-order') {
+      const pending = el.dataset.kind === 'placed';
+      if (!(await openDialog({ title: pending ? 'Huỷ lệnh chờ' : 'Đóng lệnh', ok: pending ? 'Huỷ lệnh' : 'Đóng ngay', danger: true, html: `<p class="tm-text">${pending ? 'Lệnh chờ này sẽ bị xoá khỏi MT5.' : 'Lệnh sẽ được đóng theo giá thị trường hiện tại của sàn.'}</p>` }))) return;
+      if (!(await needPin())) return;
+      await postJson('/api/trade/orders/close', { orderId: el.dataset.order });
+      ui.toast(pending ? 'Đã huỷ lệnh chờ.' : 'Đã gửi yêu cầu đóng lệnh.');
+    }
+    if (name === 'revoke') {
+      const cloud = cloudConn()?.id === conn;
+      const active = !cloud || ['ready', 'sleeping'].includes(cloudConn().phase);
+      if (active && !(await openDialog({ title: 'Ngắt kết nối MT5', ok: 'Ngắt kết nối', danger: true, html: `<p class="tm-text">${cloud ? 'Web xoá tài khoản này khỏi dịch vụ đám mây và huỷ các lệnh chờ. Lệnh đang chạy vẫn ở trên sàn với SL và TP đã đặt, bạn tự quản lý trong MT5.' : 'EA trên máy đó sẽ không dùng được nữa.'}</p>` }))) return;
+      const out = await postJson('/api/trade/revoke', { connectionId: conn });
+      if (out.notCancelled) ui.toast(`Đã ngắt. Còn ${out.notCancelled} lệnh chờ chưa huỷ được, hãy huỷ trong MT5.`, true);
+      else if (active) ui.toast('Đã ngắt kết nối MT5.');
+    }
+    if (name === 'pin-change') {
+      const ok = await openDialog({
+        title: 'Đổi mã PIN', ok: 'Đổi mã PIN',
+        html: `<div class="tm-pins">${pinInput('tm-pin0', 'Mã PIN hiện tại')}${pinInput('tm-pin1', 'Mã PIN mới')}${pinInput('tm-pin2', 'Nhập lại mã PIN mới')}</div>`,
+        run: async () => {
+          if ($('#tm-pin1').value !== $('#tm-pin2').value) throw new Error('Hai lần nhập mã mới chưa giống nhau.');
+          await postJson('/api/trade/pin/change', { oldPin: $('#tm-pin0').value, pin: $('#tm-pin1').value });
+        },
+      });
+      if (!ok) return;
+      ui.toast('Đã đổi mã PIN.');
+    }
+    if (name === 'pin-forgot') {
+      if (!(await openDialog({ title: 'Quên mã PIN', ok: 'Ngắt kết nối và xoá PIN', danger: true, html: '<p class="tm-text">Để an toàn, web sẽ ngắt mọi kết nối MT5 rồi xoá mã PIN. Sau đó bạn kết nối lại và tạo mã mới. Lệnh đang chạy không bị đóng.</p>' }))) return;
+      await postJson('/api/trade/pin/reset', {});
+      ui.toast('Đã xoá mã PIN. Hãy kết nối lại MT5.');
+    }
     if (name === 'pair') {
+      if (!(await needPin())) return;
       const out = await postJson('/api/trade/pair-code', {});
       $('#mt-pair').innerHTML = `Mã ghép nối: <code>${ui.esc(out.code)}</code> (dùng một lần, hết hạn ${ui.esc(timeText(out.until))}). Dán vào ô <b>PairCode</b> của EA.`;
     }
     document.activeElement?.blur();
-    await refreshTrade();
   } catch (err) {
     ui.toast(err.message, true);
+  } finally {
+    if (slow) el.disabled = false;
   }
+  await refreshTrade();
+  return undefined;
 }
 
 export function initTrade(helpers) {
@@ -249,11 +465,20 @@ export function initTrade(helpers) {
     if (el && !el.disabled) act(el.dataset.trade, el);
   });
   document.addEventListener('input', event => {
+    if (event.target.id === 'mt-server') return searchServers();
     if (!modal || !event.target.closest('#trade-modal')) return;
     if (event.target.name === 'tm-tp') $('#tm-custom').disabled = event.target.value !== 'custom';
-    if (['tm-accept', 'tm-code'].includes(event.target.id)) updateSubmit();
+    if (['tm-accept', 'tm-pin'].includes(event.target.id)) updateSubmit();
     else { $('#tm-preview').dataset.ok = ''; updateSubmit(); updatePreview(); }
   });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && $('#trade-modal')?.classList.contains('open')) closeModal();
+    if (event.key !== 'Enter' || !event.target.matches?.('input')) return;
+    if (dialog && event.target.closest('#trade-modal')) $('[data-trade="dialog-ok"]').click();
+    else if (event.target.id === 'mt-server') $('[data-trade="connect"]').click();
+  });
+  // quay lại từ trang đăng nhập MT5: cập nhật ngay
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && viewOpen()) refreshTrade(); });
   $('#mt-chart-conn')?.addEventListener('change', event => { chartConn = event.target.value; drawChart(); });
   const link = $('#mt-ea-link');
   if (link) link.href = `${CONFIG.API_BASE_URL}/api/trade/ea-file`;

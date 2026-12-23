@@ -7,7 +7,7 @@
 2. `File > Open Data Folder`, chép `XCapitalBridge.mq5` vào `MQL5\Experts`.
 3. Mở MetaEditor, mở file đó, bấm **Compile** (F7). Phải báo `0 errors`.
 4. Trong MT5: `Tools > Options > Expert Advisors`: bật **Allow algorithmic trading** và **Allow WebRequest for listed URL**, thêm `https://xcapitalfx.net`.
-5. Trên web: mục **Kết nối MT5**, bật mã xác thực, bấm **Lấy mã ghép nối** (hiệu lực 10 phút).
+5. Trên web: mục **Kết nối MT5**, mở "Cách khác: tự chạy EA", bấm **Lấy mã ghép nối**, nhập mã PIN giao dịch (hiệu lực 10 phút).
 6. Kéo EA vào biểu đồ vàng bất kỳ, dán mã vào ô `PairCode`, bật **AutoTrading**.
 
 Góc trái biểu đồ hiện `X Capital: đã kết nối` là xong.

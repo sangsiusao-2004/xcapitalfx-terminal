@@ -1,0 +1,594 @@
+// Kết nối MT5 qua đám mây: khách chọn máy chủ sàn, nhập số tài khoản và mật khẩu trên trang của MetaApi, web tự nhận.
+// Các pha: creating → waiting_login → connecting → ready ⇄ sleeping; failed / blocked khi có lỗi.
+// Nguyên tắc lệnh: ghi "đã gửi" TRƯỚC khi gọi mạng; không rõ kết quả thì dò trên sàn, KHÔNG BAO GIỜ gửi lại.
+const api = require('./metaApiClient');
+const rules = require('./cloudRules');
+const trade = require('./tradeService');
+const store = require('../repositories/tradeStore');
+const { HttpError } = require('../utils/jsonResponse');
+
+const SEC = 1000; const MIN = 60 * SEC; const HOUR = 60 * MIN;
+const MAGIC = 26121401;
+const num = (v, d) => (Number.isFinite(Number(v)) && String(v ?? '').trim() !== '' ? Number(v) : d);
+const cfg = () => ({
+  maxAccounts: num(process.env.METAAPI_MAX_ACCOUNTS, 20),   // mỗi tài khoản đang chạy đều tốn phí
+  idleHours: num(process.env.METAAPI_IDLE_HOURS, 24),       // không ai xem và không có lệnh: tạm ngủ cho đỡ phí
+  region: String(process.env.METAAPI_REGION || '').trim(),
+});
+const LOGIN_WAIT_MS = 2 * HOUR;      // tạo rồi bỏ dở quá lâu thì dọn
+const CONNECT_LIMIT_MS = 5 * MIN;    // quá lâu không vào được sàn: dừng để khỏi tốn phí
+const TROUBLE_LIMIT_MS = 6 * HOUR;
+const WATCH_MS = 45 * SEC;           // coi là đang xem nếu vừa hỏi trạng thái
+const LIVE = new Set(['sent', 'checking', 'placed', 'filled']);
+
+const bad = (msg, status = 400) => new HttpError(status, msg);
+const acct = conn => ({ accountId: conn.cloud.accountId, region: conn.cloud.region });
+const clientId = o => `XC_XAU_${o.id}`;
+const ordersOf = conn => store.load().orders.filter(o => o.connectionId === conn.id && o.cloud);
+const liveOrders = conn => ordersOf(conn).filter(o => LIVE.has(o.status));
+
+const watching = new Map(); // email → lần xem gần nhất
+const links = new Map();    // connectionId → { url, until } (không ghi xuống đĩa)
+const nextAt = new Map();   // connectionId → lúc xử lý tiếp
+const busy = new Set();
+const chains = new Map();   // connectionId → hàng đợi: đồng bộ, đặt, huỷ không chạy chồng nhau
+
+function withLock(id, fn) {
+  const run = (chains.get(id) || Promise.resolve()).then(fn, fn);
+  const tail = run.catch(() => {});
+  chains.set(id, tail);
+  tail.then(() => { if (chains.get(id) === tail) chains.delete(id); });
+  return run;
+}
+
+const isWatched = email => Date.now() - (watching.get(email) || 0) < WATCH_MS;
+const soon = id => nextAt.set(id, 0);
+
+function setPhase(email, conn, phase, message = '') {
+  if (conn.cloud.phase !== phase) {
+    conn.cloud.phase = phase;
+    conn.cloud.phaseAt = Date.now();
+    trade.audit(email, `cloud_${phase}`, { connectionId: conn.id });
+  }
+  conn.cloud.message = message;
+  if (phase !== 'waiting_login') links.delete(conn.id);
+  store.save();
+}
+
+const allCloud = () => Object.entries(store.load().users).flatMap(([email, u]) => u.connections.filter(c => c.type === 'cloud' && !c.revoked).map(conn => ({ email, u, conn })));
+const cloudOf = (email, id) => {
+  const conn = trade.userOf(email).connections.find(c => c.type === 'cloud' && !c.revoked && (!id || c.id === id));
+  if (!conn) throw bad('Không tìm thấy kết nối.', 404);
+  return conn;
+};
+
+// ---------------------------------------------------------------- dọn tài khoản trên đám mây (còn sót là còn tốn phí)
+async function removeRemote(conn) {
+  const id = conn.cloud.accountId;
+  conn.cloud.accountId = '';
+  if (!id) return;
+  store.load().cloudTrash.push(id);
+  store.save();
+  await emptyTrash();
+}
+async function emptyTrash() {
+  const db = store.load();
+  for (const id of [...db.cloudTrash]) {
+    try { await api.removeAccount(id); } catch (err) { if (err.status !== 404) { console.error('[cloud] chưa xoá được tài khoản, sẽ thử lại:', err.code || err.message); continue; } }
+    db.cloudTrash = db.cloudTrash.filter(x => x !== id);
+    store.save();
+  }
+}
+
+function ensureCapacity(except) {
+  const running = allCloud().filter(x => x.conn.id !== except && !['sleeping', 'failed', 'blocked'].includes(x.conn.cloud.phase)).length;
+  if (running >= cfg().maxAccounts) throw bad('Hệ thống kết nối đang đủ số tài khoản tối đa. Vui lòng liên hệ hỗ trợ.', 503);
+}
+
+// ---------------------------------------------------------------- các bước kết nối
+const serverCache = new Map();
+async function searchServers(q) {
+  const query = trade.clean(q, 40).trim();
+  if (query.length < 2) return [];
+  const key = query.toLowerCase();
+  const hit = serverCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.list;
+  let found;
+  try { found = await api.searchServers(query); } catch (err) { throw bad(rules.setupErrorText(err), 503); }
+  const list = Object.entries(found || {}).flatMap(([broker, servers]) => (Array.isArray(servers) ? servers : []).map(server => ({ broker, server })));
+  if (serverCache.size > 500) serverCache.clear();
+  serverCache.set(key, { list, until: Date.now() + HOUR });
+  return list;
+}
+
+async function createRemote(email, conn) {
+  const c = conn.cloud;
+  const { region } = cfg();
+  const body = { name: `xc-${conn.id}`, server: c.server, platform: 'mt5', type: 'cloud-g2', magic: MAGIC, ...(c.broker ? { keywords: [c.broker] } : {}), ...(region ? { region } : {}) };
+  let out;
+  try { out = await api.createAccount(body, c.txId); } catch (err) {
+    if (!err.definite || err.status === 429) { // chưa rõ: gọi lại cùng mã giao dịch thì không bị tạo trùng
+      nextAt.set(conn.id, Math.max(err.retryAt || 0, Date.now() + 15 * SEC));
+      if (Date.now() - c.phaseAt > 10 * MIN) setPhase(email, conn, 'failed', rules.setupErrorText(err));
+      return;
+    }
+    const byBroker = err.details?.serversByBrokers || {};
+    c.suggestions = Object.values(byBroker).flat().map(s => trade.clean(s)).slice(0, 8);
+    setPhase(email, conn, 'failed', rules.setupErrorText(err));
+    return;
+  }
+  if (out.pending) { nextAt.set(conn.id, out.retryAt); return; }
+  if (conn.revoked) { c.accountId = out.id; await removeRemote(conn); return; }
+  c.accountId = out.id;
+  setPhase(email, conn, 'waiting_login');
+  await loginLink(conn).catch(err => console.error('[cloud] chưa lấy được trang đăng nhập:', err.code || err.message));
+}
+
+async function loginLink(conn) {
+  const hit = links.get(conn.id);
+  if (hit && hit.until > Date.now()) return hit.url;
+  const url = await api.configurationLink(conn.cloud.accountId, 1);
+  links.set(conn.id, { url, until: Date.now() + 20 * HOUR });
+  return url;
+}
+
+const newCloud = (server, broker) => ({ server, broker, txId: api.newTransactionId(), accountId: '', region: '', phase: 'creating', phaseAt: Date.now(), message: '', lastActive: Date.now(), troubleSince: 0, spec: null });
+
+async function connect(email, token, { server, broker }) {
+  if (!api.enabled()) throw bad('Máy chủ chưa bật kết nối đám mây.', 503);
+  trade.requireUnlocked(email, token, Date.now());
+  const name = String(server || '').trim();
+  if (!/^[\p{L}\p{N} ._\-()&]{3,60}$/u.test(name)) throw bad('Tên máy chủ không hợp lệ. Hãy chép đúng tên ghi trong MT5, ví dụ ICMarketsSC-Demo.');
+  const u = trade.userOf(email);
+  if (u.connections.some(c => c.type === 'cloud' && !c.revoked)) throw bad('Bạn đã có một kết nối. Hãy ngắt kết nối đó trước khi nối tài khoản khác.', 409);
+  ensureCapacity();
+  const now = Date.now();
+  const conn = { id: trade.randomId(6), type: 'cloud', createdAt: now, activeAt: now, revoked: false, lastSeen: 0, info: { server: name, broker: trade.clean(broker) }, candles: [], cloud: newCloud(name, trade.clean(broker)) };
+  u.connections.push(conn);
+  trade.audit(email, 'cloud_connect', { connectionId: conn.id, server: name });
+  store.save();
+  watching.set(email, now);
+  await step(email, conn);
+  return { connectionId: conn.id };
+}
+
+// Nhập lại mật khẩu: tạo mới tài khoản trên đám mây cùng máy chủ, lệnh cũ vẫn được theo dõi vì khớp theo số lệnh của sàn.
+async function relogin(email, token, { connectionId }) {
+  trade.requireUnlocked(email, token, Date.now());
+  const conn = cloudOf(email, connectionId);
+  if (!['failed', 'waiting_login'].includes(conn.cloud.phase)) throw bad('Kết nối đang hoạt động, không cần đăng nhập lại.');
+  ensureCapacity(conn.id);
+  await withLock(conn.id, async () => {
+    await removeRemote(conn);
+    links.delete(conn.id);
+    conn.cloud = newCloud(conn.cloud.server, conn.cloud.broker);
+    store.save();
+  });
+  await step(email, conn);
+}
+
+async function link(email, connectionId) {
+  const conn = cloudOf(email, connectionId);
+  if (conn.cloud.phase !== 'waiting_login') throw bad('Kết nối này không ở bước đăng nhập.');
+  try { return await loginLink(conn); } catch (err) { throw bad(rules.setupErrorText(err), 503); }
+}
+
+async function checkLogin(email, conn) {
+  const a = await api.readAccount(conn.cloud.accountId);
+  if (a.region) conn.cloud.region = a.region;
+  if (a.state === 'DRAFT') {
+    if (Date.now() - conn.cloud.phaseAt > LOGIN_WAIT_MS) {
+      await removeRemote(conn);
+      setPhase(email, conn, 'failed', 'Bạn chưa đăng nhập trong 2 giờ nên bước này đã đóng. Bấm "Đăng nhập lại" để tiếp tục.');
+    } else if (isWatched(email)) await loginLink(conn); // máy chủ khởi động lại thì đường dẫn trong bộ nhớ đã mất
+    return;
+  }
+  conn.cloud.deployTried = false;
+  setPhase(email, conn, 'connecting');
+  await checkConnecting(email, conn, a);
+}
+
+async function giveUp(email, conn, message) {
+  // dừng hẳn trên đám mây: mỗi lần thử đăng nhập sai đều có thể bị tính phí
+  await removeRemote(conn);
+  setPhase(email, conn, 'failed', message);
+}
+
+async function checkConnecting(email, conn, known) {
+  const c = conn.cloud;
+  const a = known || await api.readAccount(c.accountId);
+  if (a.region) c.region = a.region;
+  if (['UNDEPLOYED', 'CREATED'].includes(a.state) && !c.deployTried) {
+    c.deployTried = true;
+    try { await api.deploy(c.accountId); } catch (err) {
+      if (err.definite && err.status !== 429) return giveUp(email, conn, rules.setupErrorText(err));
+      c.deployTried = false;
+      throw err;
+    }
+    return undefined;
+  }
+  if (a.state === 'DEPLOY_FAILED') return giveUp(email, conn, 'Chưa khởi động được kết nối. Hãy đăng nhập lại.');
+  if (a.state === 'DEPLOYED' && a.connectionStatus === 'CONNECTED') return becomeReady(email, conn);
+  if (Date.now() - c.phaseAt > CONNECT_LIMIT_MS) {
+    return giveUp(email, conn, a.connectionStatus === 'DISCONNECTED_FROM_BROKER'
+      ? 'Không đăng nhập được vào sàn. Hãy kiểm tra số tài khoản, mật khẩu và tên máy chủ rồi đăng nhập lại.'
+      : 'Kết nối quá lâu không xong. Hãy đăng nhập lại.');
+  }
+  return undefined;
+}
+
+async function becomeReady(email, conn) {
+  const a = acct(conn);
+  const info = await api.accountInformation(a);
+  if (info.type !== 'ACCOUNT_TRADE_MODE_DEMO') {
+    await removeRemote(conn); // không giữ đường vào tài khoản thật
+    conn.info = { ...conn.info, account: trade.clean(info.login, 20), demo: false };
+    setPhase(email, conn, 'blocked', 'Đây không phải tài khoản demo nên web đã ngắt ngay. Bản này chỉ nhận tài khoản demo.');
+    return;
+  }
+  const same = allCloud().find(x => x.conn.id !== conn.id && x.conn.cloud.accountId && x.conn.info.account === String(info.login) && String(x.conn.info.server).toLowerCase() === String(info.server).toLowerCase());
+  if (same) {
+    await removeRemote(conn);
+    setPhase(email, conn, 'blocked', 'Tài khoản MT5 này đang được nối với một tài khoản web khác.');
+    return;
+  }
+  const names = rules.goldCandidates(await api.symbols(a));
+  let spec = null;
+  for (const name of names.slice(0, 4)) {
+    const s = rules.specOf(name, await api.specification(a, name));
+    if (s.tradable && (!s.profitCurrency || s.profitCurrency === 'USD')) { spec = s; break; }
+  }
+  if (!spec) { await giveUp(email, conn, 'Tài khoản này không có mã vàng (XAUUSD) giao dịch được. Hãy dùng tài khoản khác.'); return; }
+  conn.cloud.spec = spec;
+  await readInfo(conn, info);
+  conn.cloud.troubleSince = 0;
+  setPhase(email, conn, 'ready');
+}
+
+// ---------------------------------------------------------------- đọc tài khoản và giá của sàn
+async function readInfo(conn, known) {
+  const a = acct(conn);
+  const { spec } = conn.cloud;
+  const [info, q] = await Promise.all([known || api.accountInformation(a), api.price(a, spec.symbol)]);
+  const perTick = Number(q.lossTickValue) || 0;
+  const blockedWhy = info.investorMode === true ? 'Bạn đã đăng nhập bằng mật khẩu chỉ xem (investor). Hãy ngắt kết nối và nối lại bằng mật khẩu giao dịch.'
+    : info.tradeAllowed === false ? 'Sàn đang không cho tài khoản này đặt lệnh.' : '';
+  conn.info = {
+    account: trade.clean(info.login, 20), server: trade.clean(info.server), broker: trade.clean(info.broker), name: trade.clean(info.name),
+    currency: trade.clean(info.currency, 8), symbol: spec.symbol, demo: info.type === 'ACCOUNT_TRADE_MODE_DEMO', autoTrading: !blockedWhy, blockedWhy,
+    balance: Number(info.balance) || 0, equity: Number(info.equity) || 0, bid: Number(q.bid) || null, ask: Number(q.ask) || null, quoteAt: Date.parse(q.time) || 0,
+    valuePerPrice: perTick > 0 ? perTick / spec.tick : null, minLot: spec.minLot, lotStep: spec.lotStep, maxLot: Math.min(spec.maxLot || Infinity, rules.cloudLimits().maxLot),
+  };
+  conn.lastSeen = Date.now();
+}
+
+// Trước khi xem trước hoặc đặt lệnh: lấy số liệu mới từ sàn (dùng lại nếu vừa đọc xong).
+async function refresh(email, connectionId, maxAgeMs = 5000) {
+  const conn = trade.userOf(email).connections.find(c => c.id === connectionId && !c.revoked);
+  if (conn?.type !== 'cloud' || conn.cloud.phase !== 'ready') return;
+  watching.set(email, Date.now());
+  if (Date.now() - conn.lastSeen <= maxAgeMs) return;
+  try { await readInfo(conn); } catch (err) { console.error('[cloud] chưa đọc được tài khoản:', err.code || err.message); }
+}
+
+// ---------------------------------------------------------------- đặt, huỷ, đóng lệnh
+async function dispatch(email, orderId) {
+  const order = store.load().orders.find(o => o.id === orderId && o.email === email);
+  const u = trade.userOf(email);
+  const conn = u.connections.find(c => c.id === order?.connectionId);
+  if (!order?.cloud || !conn) return order;
+  await withLock(conn.id, async () => {
+    if (order.status !== 'queued') return;
+    const now = Date.now();
+    if (u.stopped || conn.revoked) { trade.setStatus(order, 'cancelled', u.stopped ? 'Dừng khẩn cấp' : 'Kết nối đã ngắt'); store.save(); return; }
+    if (now >= order.validUntil || now - Date.parse(order.createdAt) > 10 * SEC) { trade.setStatus(order, 'expired', 'Máy chủ đang bận nên lệnh chưa được gửi. Hãy đặt lại.'); store.save(); return; }
+    trade.setStatus(order, 'sent');
+    order.sentAt = now;
+    trade.audit(email, 'order_sent', { orderId: order.id });
+    store.save();
+    const buy = order.direction === 'BUY';
+    const r = await api.trade(acct(conn), {
+      actionType: order.pending ? (buy ? 'ORDER_TYPE_BUY_LIMIT' : 'ORDER_TYPE_SELL_LIMIT') : (buy ? 'ORDER_TYPE_BUY' : 'ORDER_TYPE_SELL'),
+      symbol: order.brokerSymbol, volume: order.lot, stopLoss: order.brokerSl, takeProfit: order.brokerTp, clientId: clientId(order),
+      ...(order.pending ? { openPrice: order.brokerEntry, ...(conn.cloud.spec.expiry ? { expiration: { type: 'ORDER_TIME_SPECIFIED', time: new Date(order.validUntil).toISOString() } } : {}) } : { slippage: Math.max(1, Math.round(0.5 / conn.cloud.spec.point)) }),
+    });
+    if (r.ticket) order.ticket = trade.clean(r.ticket, 24);
+    if (r.result === 'failed') trade.setStatus(order, 'failed', rules.tradeErrorText(r));
+    else if (r.result === 'unsure' || !r.ticket || (!order.pending && r.code === 'TRADE_RETCODE_PLACED')) trade.setStatus(order, 'checking', 'Đang kiểm tra với sàn, không cần đặt lại.');
+    else trade.setStatus(order, order.pending ? 'placed' : 'filled');
+    if (order.status === 'placed' && u.stopped) order.cancelWanted = 'cancelled';
+    trade.audit(email, `order_${order.status}`, { orderId: order.id, code: r.code });
+    store.save();
+  });
+  soon(conn.id);
+  return order;
+}
+
+async function cancelPending(email, conn, order) {
+  const r = await api.trade(acct(conn), { actionType: 'ORDER_CANCEL', orderId: order.ticket });
+  if (r.result !== 'ok') return false;
+  const expired = order.cancelWanted === 'expired';
+  trade.setStatus(order, expired ? 'expired' : 'cancelled', expired ? 'Hết hạn chờ khớp' : order.cancelNote || 'Dừng khẩn cấp');
+  delete order.cancelWanted;
+  trade.audit(email, `order_${order.status}`, { orderId: order.id });
+  store.save();
+  return true;
+}
+
+// Khách bấm Huỷ (lệnh chờ) hoặc Đóng (lệnh đang chạy).
+async function closeOrder(email, token, orderId) {
+  trade.requireUnlocked(email, token, Date.now());
+  const order = store.load().orders.find(o => o.id === orderId && o.email === email && o.cloud);
+  if (!order) throw bad('Không tìm thấy lệnh.', 404);
+  const conn = cloudOf(email, order.connectionId);
+  if (conn.cloud.phase !== 'ready') throw bad('Tài khoản MT5 chưa sẵn sàng. Bạn có thể đóng lệnh ngay trong ứng dụng MT5.');
+  await withLock(conn.id, async () => {
+    if (order.status === 'placed') {
+      order.cancelNote = 'Bạn đã huỷ';
+      if (!(await cancelPending(email, conn, order))) throw bad('Sàn chưa huỷ được lệnh. Có thể lệnh vừa khớp, đợi vài giây để cập nhật.');
+    } else if (order.status === 'filled') {
+      const r = await api.trade(acct(conn), { actionType: 'POSITION_CLOSE_ID', positionId: order.ticket });
+      trade.audit(email, 'order_close', { orderId: order.id, code: r.code });
+      if (r.result === 'failed') throw bad(rules.tradeErrorText(r).replace('nhận lệnh', 'nhận yêu cầu đóng lệnh'));
+      order.message = 'Đã gửi yêu cầu đóng, đang chờ sàn xác nhận.';
+      store.save();
+    } else throw bad('Lệnh này không còn mở.');
+  });
+  soon(conn.id);
+}
+
+// Dừng khẩn cấp: huỷ ngay các lệnh chờ trên sàn, cái nào chưa được thì vòng lặp nền thử tiếp.
+async function flushCancels(email) {
+  let left = 0;
+  for (const { conn } of allCloud().filter(x => x.email === email && x.conn.cloud.phase === 'ready')) {
+    await withLock(conn.id, async () => {
+      for (const o of liveOrders(conn).filter(x => x.cancelWanted)) if (!(await cancelPending(email, conn, o))) left += 1;
+    });
+    soon(conn.id);
+  }
+  return left;
+}
+
+async function disconnect(email, connectionId) {
+  const conn = cloudOf(email, connectionId);
+  return withLock(conn.id, async () => {
+    let notCancelled = 0; let open = 0;
+    for (const o of ordersOf(conn).filter(x => LIVE.has(x.status) || x.status === 'queued')) {
+      if (o.status === 'queued') { trade.setStatus(o, 'cancelled', 'Kết nối đã ngắt'); continue; }
+      if (o.status === 'placed' && conn.cloud.phase === 'ready') {
+        o.cancelNote = 'Huỷ khi ngắt kết nối';
+        if (await cancelPending(email, conn, o)) continue;
+      }
+      if (o.status === 'filled') open += 1; else notCancelled += 1;
+      trade.setStatus(o, 'detached', o.status === 'filled' ? 'Đã ngắt kết nối. Lệnh vẫn chạy trên sàn với SL và TP đã đặt.' : 'Đã ngắt kết nối khi chưa huỷ được. Hãy kiểm tra lệnh chờ trong MT5.');
+    }
+    conn.revoked = true;
+    links.delete(conn.id); nextAt.delete(conn.id);
+    trade.audit(email, 'cloud_disconnect', { connectionId: conn.id });
+    store.save();
+    await removeRemote(conn);
+    return { open, notCancelled };
+  });
+}
+
+// ---------------------------------------------------------------- theo dõi lệnh trên sàn
+const idOf = v => String(v ?? '');
+const matches = (o, x) => (o.ticket && [idOf(x.id), idOf(x.positionId)].includes(o.ticket)) || (o.positionId && idOf(x.id) === o.positionId) || idOf(x.clientId) === clientId(o);
+
+async function syncOrders(email, conn) {
+  const live = liveOrders(conn).filter(o => o.status !== 'sent' || Date.now() - (o.sentAt || 0) > MIN);
+  if (!live.length) return;
+  const a = acct(conn);
+  const [open, pendings] = await Promise.all([api.positions(a), live.some(o => o.status !== 'filled') ? api.orders(a) : []]);
+  for (const o of live) {
+    const pos = open.find(x => matches(o, x));
+    const pend = pos ? null : pendings.find(x => matches(o, x));
+    if (pos) await onPosition(email, conn, o, pos);
+    else if (pend) {
+      if (o.status !== 'placed') { trade.setStatus(o, 'placed'); trade.audit(email, 'order_placed', { orderId: o.id }); }
+      o.ticket = idOf(pend.id);
+      if (trade.userOf(email).stopped) o.cancelWanted = 'cancelled';
+      else if (Date.now() >= o.validUntil && !o.cancelWanted) o.cancelWanted = 'expired';
+      if (o.cancelWanted) await cancelPending(email, conn, o);
+    } else await onGone(email, conn, o);
+  }
+  store.save();
+}
+
+async function onPosition(email, conn, o, pos) {
+  const first = o.status !== 'filled';
+  if (first) { trade.setStatus(o, 'filled'); trade.audit(email, 'order_filled', { orderId: o.id }); }
+  delete o.cancelWanted; delete o.goneSince;
+  o.ticket = idOf(pos.id);
+  o.brokerEntry = Number(pos.openPrice) || o.brokerEntry;
+  o.lot = Number(pos.volume) || o.lot;
+  o.profit = Math.round(((Number(pos.profit) || 0) + (Number(pos.swap) || 0)) * 100) / 100;
+  // khớp xong mà sàn bỏ mất SL/TP thì gắn lại đúng một lần
+  if (!o.protected) {
+    o.protected = true;
+    if (!(pos.stopLoss > 0) || !(pos.takeProfit > 0)) {
+      const r = await api.trade(acct(conn), { actionType: 'POSITION_MODIFY', positionId: o.ticket, stopLoss: o.brokerSl, takeProfit: o.brokerTp });
+      if (r.result !== 'ok') { o.message = 'CHÚ Ý: sàn chưa gắn SL/TP cho lệnh này. Hãy mở MT5 và đặt ngay.'; }
+      return;
+    }
+  }
+  if (pos.stopLoss > 0) o.brokerSl = Number(pos.stopLoss);
+  if (pos.takeProfit > 0) o.brokerTp = Number(pos.takeProfit);
+}
+
+const OUT = new Set(['DEAL_ENTRY_OUT', 'DEAL_ENTRY_OUT_BY', 'DEAL_ENTRY_INOUT']);
+async function onGone(email, conn, o) {
+  const a = acct(conn);
+  o.goneSince = o.goneSince || Date.now();
+  if (!o.ticket) { // chưa rõ sàn có nhận không: tìm theo mã của web
+    if (Date.now() - o.sentAt < 90 * SEC) return;
+    const range = [o.sentAt - 2 * MIN, Date.now() + MIN];
+    const [deals, hist] = await Promise.all([api.dealsByTime(a, ...range), api.historyOrdersByTime(a, ...range)]);
+    const hit = [...deals, ...hist].find(x => idOf(x.clientId) === clientId(o));
+    if (!hit) { trade.setStatus(o, 'failed', 'Sàn không nhận được lệnh này. Bạn có thể đặt lại.'); trade.audit(email, 'order_failed', { orderId: o.id, code: 'NOT_FOUND' }); return; }
+    o.ticket = idOf(hit.positionId || hit.orderId || hit.id);
+  }
+  const deals = await api.dealsByPosition(a, o.positionId || o.ticket);
+  const outs = deals.filter(d => OUT.has(d.entryType));
+  if (outs.length) {
+    const last = outs[outs.length - 1];
+    const vol = outs.reduce((s, d) => s + (Number(d.volume) || 0), 0);
+    if (vol > 0) o.closePrice = Math.round(100 * outs.reduce((s, d) => s + Number(d.price) * Number(d.volume), 0) / vol) / 100;
+    const entry = deals.find(d => d.entryType === 'DEAL_ENTRY_IN');
+    if (entry?.price > 0) o.brokerEntry = Number(entry.price);
+    o.profit = Math.round(100 * deals.reduce((s, d) => s + (Number(d.profit) || 0) + (Number(d.swap) || 0) + (Number(d.commission) || 0), 0)) / 100;
+    o.closedAt = new Date(Date.parse(last.time) || Date.now()).toISOString();
+    trade.setStatus(o, last.reason === 'DEAL_REASON_TP' ? 'closed_tp' : last.reason === 'DEAL_REASON_SL' ? 'closed_sl' : 'closed');
+    delete o.cancelWanted;
+    trade.audit(email, `order_${o.status}`, { orderId: o.id });
+    return;
+  }
+  if (!deals.length) {
+    const h = await api.historyOrder(a, o.ticket);
+    const end = { ORDER_STATE_CANCELED: ['cancelled', 'Đã huỷ trên sàn'], ORDER_STATE_EXPIRED: ['expired', 'Hết hạn chờ khớp'], ORDER_STATE_REJECTED: ['failed', 'Sàn từ chối lệnh.'] }[h?.state];
+    if (end) {
+      const expired = end[0] === 'cancelled' && Date.now() >= o.validUntil;
+      trade.setStatus(o, expired ? 'expired' : end[0], expired ? 'Hết hạn chờ khớp' : end[1]);
+      delete o.cancelWanted;
+      trade.audit(email, `order_${o.status}`, { orderId: o.id });
+      return;
+    }
+    if (h?.positionId && idOf(h.positionId) !== o.ticket) o.positionId = idOf(h.positionId);
+  }
+  // sàn thường ghi lịch sử chậm vài giây: để lượt sau đọc lại
+  if (Date.now() - o.goneSince > HOUR) trade.setStatus(o, 'detached', 'Không đọc được lịch sử lệnh này. Hãy xem trong MT5.');
+}
+
+async function syncReady(email, conn) {
+  const live = liveOrders(conn);
+  const watched = isWatched(email);
+  if (!watched && !live.length) {
+    if (Date.now() - conn.cloud.lastActive > cfg().idleHours * HOUR) {
+      await api.undeploy(conn.cloud.accountId);
+      setPhase(email, conn, 'sleeping', 'Tạm nghỉ vì lâu không dùng. Mở trang này là tự kết nối lại.');
+    }
+    nextAt.set(conn.id, Date.now() + 5 * MIN);
+    return;
+  }
+  try {
+    if (watched) await readInfo(conn);
+    await syncOrders(email, conn);
+    if (conn.cloud.troubleSince) { conn.cloud.troubleSince = 0; conn.cloud.message = ''; }
+    store.save();
+  } catch (err) {
+    if (err.status === 429) { nextAt.set(conn.id, Math.max(err.retryAt || 0, Date.now() + MIN)); return; }
+    conn.cloud.troubleSince = conn.cloud.troubleSince || Date.now();
+    conn.cloud.message = 'Đang mất kết nối với sàn, web tự thử lại.';
+    store.save();
+    if (Date.now() - conn.cloud.troubleSince > TROUBLE_LIMIT_MS) {
+      await giveUp(email, conn, 'Mất kết nối với sàn quá lâu. Nếu bạn vừa đổi mật khẩu MT5, hãy đăng nhập lại.');
+      return;
+    }
+    throw err;
+  }
+  // mỗi lần đọc đều có hạn mức: xem thì 30 giây, chỉ canh lệnh thì 60 giây
+  nextAt.set(conn.id, Date.now() + (live.some(o => o.status === 'checking') ? 15 : watched ? 30 : 60) * SEC);
+}
+
+// Một bước xử lý của một kết nối.
+async function step(email, conn) {
+  if (busy.has(conn.id) || conn.revoked) return;
+  busy.add(conn.id);
+  const c = conn.cloud;
+  const before = c.phase;
+  const quick = isWatched(email);
+  const delay = { creating: 15 * SEC, waiting_login: quick ? 5 * SEC : 2 * MIN, connecting: quick ? 5 * SEC : 20 * SEC }[c.phase] || 5 * MIN;
+  nextAt.set(conn.id, Date.now() + delay);
+  try {
+    await withLock(conn.id, async () => {
+      if (conn.revoked) return;
+      if (c.phase === 'creating') await createRemote(email, conn);
+      else if (c.phase === 'waiting_login') await checkLogin(email, conn);
+      else if (c.phase === 'connecting') await checkConnecting(email, conn);
+      else if (c.phase === 'ready') await syncReady(email, conn);
+    });
+    if (['waiting_login', 'connecting'].includes(conn.cloud.phase) && conn.cloud.phase !== before) soon(conn.id);
+  } catch (err) {
+    if (err.status === 404 && ['waiting_login', 'connecting'].includes(conn.cloud.phase)) { // đã bị xoá phía đám mây
+      conn.cloud.accountId = '';
+      setPhase(email, conn, 'failed', 'Kết nối này không còn trên đám mây. Hãy đăng nhập lại.');
+    }
+    console.error(`[cloud] ${conn.id} ${conn.cloud.phase}:`, err.code || err.message);
+    nextAt.set(conn.id, Math.max(err.retryAt || 0, Date.now() + 15 * SEC));
+  } finally {
+    busy.delete(conn.id);
+  }
+}
+
+// Khách đang mở trang MT5 hoặc bảng đặt lệnh: cập nhật nhanh hơn, và đánh thức nếu đang ngủ.
+function watch(email) {
+  if (!api.enabled()) return;
+  const now = Date.now();
+  const before = watching.get(email) || 0;
+  watching.set(email, now);
+  for (const { conn } of allCloud().filter(x => x.email === email)) {
+    const c = conn.cloud;
+    if (now - c.lastActive > 10 * MIN) { c.lastActive = now; store.save(); }
+    if (now - before > WATCH_MS) soon(conn.id);
+    if (c.phase === 'sleeping') {
+      try { ensureCapacity(conn.id); } catch (err) { c.message = err.message; continue; }
+      c.deployTried = false;
+      setPhase(email, conn, 'connecting', 'Đang đánh thức kết nối, khoảng một phút.');
+      soon(conn.id);
+    }
+  }
+}
+
+let ticking = false;
+async function tick() {
+  if (ticking || !api.enabled()) return;
+  ticking = true;
+  try {
+    const now = Date.now();
+    const due = allCloud().filter(x => !busy.has(x.conn.id) && (nextAt.get(x.conn.id) || 0) <= now && !['failed', 'blocked', 'sleeping'].includes(x.conn.cloud.phase));
+    due.forEach(x => { step(x.email, x.conn); }); // mỗi kết nối tự chạy, một cái chậm không giữ cái khác
+    if (store.load().cloudTrash.length && now > (nextAt.get('trash') || 0)) { nextAt.set('trash', now + MIN); await emptyTrash(); }
+  } catch (err) { console.error('[cloud] vòng lặp:', err.message); } finally { ticking = false; }
+}
+
+let timer = null;
+function start() {
+  if (timer) return;
+  // máy chủ vừa khởi động lại giữa lúc đặt lệnh: lệnh chưa gửi thì bỏ, lệnh đã gửi thì dò với sàn
+  let changed = false;
+  for (const o of store.load().orders) {
+    if (!o.cloud) continue;
+    if (o.status === 'queued') { trade.setStatus(o, 'expired', 'Máy chủ khởi động lại trước khi gửi. Hãy đặt lại.'); changed = true; }
+    if (o.status === 'sent') { trade.setStatus(o, 'checking', 'Đang kiểm tra với sàn, không cần đặt lại.'); changed = true; }
+  }
+  if (changed) store.save();
+  timer = setInterval(tick, 2 * SEC);
+  timer.unref();
+}
+
+const CANDLE_MS = 30 * SEC;
+async function candles(email, connectionId) {
+  const conn = cloudOf(email, connectionId);
+  if (conn.cloud.phase === 'ready' && Date.now() - (conn.candlesAt || 0) > CANDLE_MS) {
+    conn.candlesAt = Date.now();
+    try {
+      const rows = await api.candles(acct(conn), conn.cloud.spec.symbol, '5m', 150);
+      const list = rows.map(r => [Date.parse(r.time) / 1000, +r.open, +r.high, +r.low, +r.close]).filter(r => r.every(Number.isFinite)).sort((x, y) => x[0] - y[0]);
+      if (list.length) conn.candles = list;
+    } catch (err) { console.error('[cloud] chưa đọc được nến:', err.code || err.message); }
+  }
+  return { candles: conn.candles, symbol: conn.info.symbol || '', bid: conn.info.bid };
+}
+
+// Phần thêm vào trạng thái trả cho giao diện.
+function statusExtra(email) {
+  const conn = allCloud().find(x => x.email === email)?.conn;
+  return {
+    enabled: api.enabled(),
+    link: conn && conn.cloud.phase === 'waiting_login' ? links.get(conn.id)?.url || '' : '',
+    suggestions: conn?.cloud.phase === 'failed' ? conn.cloud.suggestions || [] : [],
+    limits: rules.cloudLimits(),
+  };
+}
+
+module.exports = { connect, relogin, link, disconnect, refresh, dispatch, closeOrder, flushCancels, searchServers, watch, tick, step, start, candles, statusExtra };

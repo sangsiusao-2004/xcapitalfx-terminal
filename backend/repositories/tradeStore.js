@@ -6,7 +6,7 @@ const FILE = () => process.env.TRADE_STORE_FILE || path.resolve(__dirname, '..',
 
 let cache = null;
 
-function empty() { return { signals: {}, users: {}, orders: [], audit: [] }; }
+function empty() { return { signals: {}, users: {}, orders: [], audit: [], cloudTrash: [] }; }
 
 function load() {
   if (cache) return cache;
