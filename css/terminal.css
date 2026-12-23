@@ -969,3 +969,6 @@ button, a, select, input { touch-action: manipulation; }
 details.m5-broker { display: block; } .m5-broker summary { display: flex; justify-content: space-between; align-items: center; min-height: 40px; cursor: pointer; list-style: none; } .m5-broker summary::-webkit-details-marker { display: none; }
 .m5-broker summary span { color: var(--muted); font-size: 13px; } .m5-broker summary span::after { content: ' ⌄'; } .m5-broker[open] summary span::after { content: ' ⌃'; }
 .m5-broker button { overflow-wrap: anywhere; } .m5-count { padding: 12px 0 4px; }
+.m5-pop { padding: 14px 0 2px; font-size: 15px !important; }
+.m5-unit { padding-left: 14px; border-left: 2px solid var(--row); margin: 4px 0; } .m5-unit summary b { font-size: 14.5px; font-weight: 600; color: var(--label); }
+.m5-broker > summary { min-height: 46px; } details.m5-broker { padding: 4px 0; }

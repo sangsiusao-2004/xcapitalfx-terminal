@@ -34,3 +34,5 @@ Web không bao giờ tự gửi lại. Lệnh chuyển sang "Đang kiểm tra v�
 ## Danh sách máy chủ của sàn
 Lấy từ danh sách công khai của MetaQuotes dùng cho MT5 bản web (hơn 2 800 máy chủ), làm mới mỗi ngày, có bản lưu sẵn trong `backend/utils/mt5Servers.json`.
 Khi có token, web gộp thêm kết quả tìm của MetaApi. Sàn nào không nằm trong hai nguồn này thì khách gõ đúng tên máy chủ ghi trong MT5.
+10 sàn phổ biến tại Việt Nam (chọn theo bảng tìm kiếm WikiFX tháng 10/2026 và các bài xếp hạng) nằm ở `backend/utils/mt5Brands.json`:
+gom mọi công ty con của một sàn về một mục, `extra` là các máy chủ thiếu trong danh sách bản web, đối chiếu từ danh bạ công khai mtbridge.in/brokers.

@@ -73,13 +73,22 @@ test('nối tài khoản: cần PIN, tạo bản nháp, chờ khách đăng nh�
   await assert.rejects(C.connect(A, 'sai', { server: 'GTCGlobalTrade-Demo' }), /mã PIN/);
   token = T.setPin(A, '482913').token;
   await assert.rejects(C.connect(A, token, { server: 'http://x/<b>' }), /không hợp lệ/);
-  const all = async q => (await C.searchServers(q)).brokers.flatMap(b => b.servers);
+  const all = async q => (await C.searchServers(q)).brokers.flatMap(b => b.groups.flatMap(g => g.servers));
   assert((await C.searchServers('')).total > 2500 && (await all('')).length > 100, 'chưa gõ gì cũng có gợi ý');
   const gtc = await all('gtc');
   assert(gtc.includes('GTCFX-Live4') && gtc.includes('GTCGlobalSA-Server 2') && gtc.length >= 11);
+  assert(gtc.includes('GTCGlobalSA-Server'), 'gộp cả máy chủ thiếu trong danh sách bản web');
+  const popular = (await C.searchServers('')).brokers;
+  assert.strictEqual(popular.length, 10);
+  for (const [k, name] of [['vt', 'VT Markets'], ['hotforex', 'HFM (HotForex)'], ['xm', 'XM'], ['vantage', 'Vantage'], ['Exness', 'Exness']]) {
+    const top = (await C.searchServers(k)).brokers[0];
+    assert.strictEqual(top.broker, name);
+    assert.strictEqual(top.count, popular.find(b => b.broker === name).count, `gõ ${k} phải ra đủ máy chủ`);
+  }
+  assert((await all('vantage')).includes('VantageInternational-Live 9'));
   assert((await all('ic markets')).includes('ICMarketsSC-Demo'), 'gõ có dấu cách vẫn ra');
   assert((await all('exness')).length > 150, 'không cắt bớt máy chủ của một sàn');
-  assert.strictEqual((await all('exness real10'))[0], 'Exness-MT5Real10');
+  assert((await all('exness real10')).includes('Exness-MT5Real10') && (await all('exness real10')).length < 12);
   assert((await all('vidu')).includes('ViDuGoc-Demo'), 'gộp thêm máy chủ chỉ MetaApi có');
   assert.strictEqual((await all('khong-co-san-nay')).length, 0);
   fake.fail.accept202 = 1;
