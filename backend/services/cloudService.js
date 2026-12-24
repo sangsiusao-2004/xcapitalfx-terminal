@@ -1,4 +1,4 @@
-// Kết nối MT5 qua đám mây: khách chọn máy chủ sàn, nhập số tài khoản và mật khẩu trên trang của MetaApi, web tự nhận.
+// Kết nối MT5: khách chọn máy chủ sàn, nhập số tài khoản và mật khẩu; máy chạy MT5 (mt5-runner) đăng nhập hộ.
 // Các pha: creating → waiting_login → connecting → ready ⇄ sleeping; failed / blocked khi có lỗi.
 // Nguyên tắc lệnh: ghi "đã gửi" TRƯỚC khi gọi mạng; không rõ kết quả thì dò trên sàn, KHÔNG BAO GIỜ gửi lại.
 const api = require('./metaApiClient');
@@ -30,7 +30,7 @@ const liveOrders = conn => ordersOf(conn).filter(o => LIVE.has(o.status));
 
 const watching = new Map(); // email → lần xem gần nhất
 const links = new Map();    // connectionId → { url, until } (không ghi xuống đĩa)
-const creds = new Map();    // connectionId → { login, password }: CHỈ trong bộ nhớ, xoá ngay khi MetaApi nhận xong
+const creds = new Map();    // connectionId → { login, password }: CHỈ trong bộ nhớ, xoá ngay khi máy chạy MT5 nhận xong
 const wrongLogins = new Map(); // băm của lần đăng nhập sai, để không gửi lại đúng thông tin sai đó (có thể bị tính phí)
 const nextAt = new Map();   // connectionId → lúc xử lý tiếp
 const busy = new Set();
@@ -180,11 +180,12 @@ async function loginLink(conn) {
 const newCloud = (server, broker) => ({ server, broker, txId: api.newTransactionId(), accountId: '', region: '', phase: 'creating', phaseAt: Date.now(), message: '', lastActive: Date.now(), troubleSince: 0, spec: null });
 
 async function connect(email, token, { server, broker, login, password }) {
-  if (!api.enabled()) throw bad('Máy chủ chưa bật kết nối đám mây.', 503);
+  if (!api.enabled()) throw bad('Máy chủ chưa bật kết nối MT5.', 503);
   trade.requireUnlocked(email, token, Date.now());
   const name = String(server || '').trim();
   if (!/^[\p{L}\p{N} ._\-()&]{3,60}$/u.test(name)) throw bad('Tên máy chủ không hợp lệ. Hãy chép đúng tên ghi trong MT5, ví dụ ICMarketsSC-Demo.');
   const secret = readCreds({ login, password }, name);
+  if (!secret && api.free()) throw bad('Hãy nhập số tài khoản và mật khẩu MT5.');
   const u = trade.userOf(email);
   if (u.connections.some(c => c.type === 'cloud' && !c.revoked)) throw bad('Bạn đã có một kết nối. Hãy ngắt kết nối đó trước khi nối tài khoản khác.', 409);
   ensureCapacity();
@@ -617,7 +618,7 @@ async function syncReady(email, conn) {
     throw err;
   }
   // mỗi lần đọc đều có hạn mức: xem thì 30 giây, chỉ canh lệnh thì 60 giây
-  nextAt.set(conn.id, Date.now() + (live.some(o => o.status === 'checking') ? 15 : watched ? 30 : 60) * SEC);
+  nextAt.set(conn.id, Date.now() + (api.free() ? (watched ? 3 : 15) : live.some(o => o.status === 'checking') ? 15 : watched ? 30 : 60) * SEC);
 }
 
 // Một bước xử lý của một kết nối.
@@ -641,7 +642,7 @@ async function step(email, conn) {
   } catch (err) {
     if (err.status === 404 && ['waiting_login', 'connecting'].includes(conn.cloud.phase)) { // đã bị xoá phía đám mây
       conn.cloud.accountId = '';
-      setPhase(email, conn, 'failed', 'Kết nối này không còn trên đám mây. Hãy đăng nhập lại.');
+      setPhase(email, conn, 'failed', 'Kết nối này không còn trên máy chạy MT5. Hãy đăng nhập lại.');
     }
     console.error(`[cloud] ${conn.id} ${conn.cloud.phase}:`, err.code || err.message);
     nextAt.set(conn.id, Math.max(err.retryAt || 0, Date.now() + 15 * SEC));
@@ -718,6 +719,7 @@ function statusExtra(email) {
   const conn = allCloud().find(x => x.email === email)?.conn;
   return {
     enabled: api.enabled(),
+    simulated: process.env.MT5_SIMULATED === 'true', // bản xem thử: phải ghi rõ là sàn giả lập
     link: conn && conn.cloud.phase === 'waiting_login' ? links.get(conn.id)?.url || '' : '',
     suggestions: conn?.cloud.phase === 'failed' ? conn.cloud.suggestions || [] : [],
     limits: rules.cloudLimits(),

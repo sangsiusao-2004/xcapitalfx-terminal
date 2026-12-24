@@ -333,7 +333,7 @@ function preview(email, input, ctx) {
   return { ...previewOut(e), quoteId: keepQuote(email, input, e) };
 }
 
-const CONSENT_VERSION = 'v2';
+const CONSENT_VERSION = 'v3'; // v3: mật khẩu được mã hoá và lưu trên máy chạy MT5 của X Capital
 function giveConsent(email, now = Date.now()) {
   const u = userOf(email);
   if (u.consent?.version === CONSENT_VERSION) return;

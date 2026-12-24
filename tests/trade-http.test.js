@@ -207,7 +207,7 @@ test('dừng khẩn cấp luôn bấm được dù đã hết lượt thao tác'
 });
 
 test('tệp dữ liệu và mã nguồn không tải được từ web', async () => {
-  for (const p of ['/data/trade-store.json', '/.env', '/.env.example', '/backend/services/cloudService.js', '/tests/fakeMetaApi.js', '/mt5/README.md', '/..%2f.env', '/js/..%2f..%2f.env']) {
+  for (const p of ['/data/trade-store.json', '/.env', '/.env.example', '/backend/services/cloudService.js', '/tests/fakeMetaApi.js', '/mt5/README.md', '/mt5-runner/runner.js', '/..%2f.env', '/js/..%2f..%2f.env']) {
     const r = await call(B, 'GET', p); assert(r.status >= 400, `${p} ${r.status}`);
   }
 });

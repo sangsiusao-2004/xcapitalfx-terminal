@@ -148,7 +148,8 @@ async function needPin() {
 const RISK_HTML = `<ul class="m5-risk"><li>Web là <b>công cụ hỗ trợ phân tích và nhắc nhở</b>, không phải lời khuyên đầu tư, không cam kết lợi nhuận.</li>
   <li>Giao dịch ký quỹ rủi ro cao, bạn có thể mất toàn bộ số vốn. Kết quả trước đây không bảo đảm cho tương lai.</li>
   <li>Bạn tự quyết định và tự chịu trách nhiệm về mọi lệnh, kể cả lệnh đặt qua nút "Trade ngay".</li>
-  <li>Lệnh phụ thuộc mạng, MetaApi và sàn: có thể chậm, trượt giá hoặc bị từ chối. Hãy luôn kiểm tra lại trong ứng dụng MT5.</li>
+  <li>Lệnh phụ thuộc mạng, máy chạy MT5 của X Capital và sàn: có thể chậm, trượt giá hoặc bị từ chối. Hãy luôn kiểm tra lại trong ứng dụng MT5.</li>
+  <li>Mật khẩu MT5 của bạn được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối. Ngắt kết nối là xoá ngay.</li>
   <li>Hiện chỉ dùng cho <b>tài khoản demo</b>.</li></ul>`;
 const RISK_LINE = 'Công cụ hỗ trợ phân tích và nhắc nhở, không phải lời khuyên đầu tư. Bạn tự quyết định và tự chịu trách nhiệm về lệnh của mình.';
 async function needConsent() {
@@ -475,8 +476,8 @@ function loginHtml() {
   if (!c && !data.cloud.enabled) return '<div class="m5-pad"><h3>Kết nối tự động chưa mở</h3><p class="m5-att">Tính năng này chưa được bật trên máy chủ. Hãy liên hệ quản trị viên.</p></div>';
   const cancel = c ? `<button class="m5-link" type="button" data-trade="revoke" data-conn="${esc(c.id)}">Huỷ</button>` : '';
   const server = c ? `<b>${esc(c.requestedServer)}</b>` : '';
-  if (c?.phase === 'creating') return `<div class="m5-pad">${waiting(`Đang gửi thông tin tới ${server}...`)}${cancel}</div>`;
-  if (c?.phase === 'connecting') return `<div class="m5-pad">${waiting(c.message ? esc(c.message) : `Đang vào ${server}, thường mất khoảng một phút.`)}${cancel}</div>`;
+  if (c?.phase === 'creating') return `<div class="m5-pad">${waiting(`Đang mở MT5 và đăng nhập vào ${server}, thường dưới một phút.`)}${cancel}</div>`;
+  if (c?.phase === 'connecting') return `<div class="m5-pad">${waiting(c.message ? esc(c.message) : `Đang vào ${server}, đang mở MT5 cho bạn.`)}${cancel}</div>`;
   if (c?.phase === 'waiting_login') {
     return `<div class="m5-pad"><h3>Đăng nhập trên trang MetaApi</h3><p class="m5-att">Nhập số tài khoản và mật khẩu giao dịch trên trang vừa mở, rồi quay lại đây.</p>
       ${data.cloud.link ? `<a class="m5-main" href="${esc(data.cloud.link)}" target="_blank" rel="noopener noreferrer">Mở trang đăng nhập</a>` : '<button class="m5-main" type="button" data-trade="get-link">Lấy trang đăng nhập</button>'}${waiting('Web tự nhận khi bạn đăng nhập xong.')}${cancel}</div>`;
@@ -498,8 +499,7 @@ function loginHtml() {
     <div class="m5-pad"><button class="m5-link" type="button" data-trade="forgot">Quên mật khẩu?</button>
       <button class="m5-main" type="button" data-trade="connect" disabled>Đăng nhập</button>
       <p class="m5-att">${RISK_LINE}</p>
-      <p class="m5-att">Chỉ nhận tài khoản demo. X Capital không lưu mật khẩu: web chuyển thẳng cho MetaApi, đơn vị giữ mật khẩu để chạy MT5 cho bạn.</p>
-      <button class="m5-link" type="button" data-trade="connect-link">Nhập mật khẩu trên trang của MetaApi</button></div>`;
+      <p class="m5-att">Chỉ nhận tài khoản demo. Mật khẩu được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối cho bạn, xoá ngay khi bạn ngắt kết nối.</p></div>`;
 }
 const pickBtn = (s, broker) => `<button type="button" data-trade="pick-server" data-server="${esc(s)}" data-broker="${esc(broker)}">${esc(s)}</button>`;
 // Sàn → công ty con → máy chủ. Nhiều máy chủ thì gập lại, chạm để mở, khỏi phải cuộn qua hàng trăm dòng.
@@ -621,6 +621,7 @@ function renderView() {
     }
   }
   const float = c ? c.equity - c.balance : 0;
+  app.classList.toggle('simulated', Boolean(data.cloud.simulated));
   setHtml($('#mt-head'), c ? `<div><small>${esc(c.account)} · ${esc(c.broker)}</small><b class="${tone(Math.round(float * 100))}">${money(float)} ${esc(c.currency || '')}</b></div>
     <button type="button" class="m5-time" data-trade="reload" aria-label="Cập nhật lại"><i class="mt-dot ${c.online && !c.trouble && !offline() ? 'on' : ''}"></i>${offline() ? 'mất mạng' : clock(updatedAt)}</button><button type="button" class="m5-plus" data-trade="new" aria-label="Đặt lệnh mới">+</button>` : '');
   document.querySelectorAll('#m5 [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
@@ -740,7 +741,6 @@ const ACTIONS = {
   'show-pass': el => { const box = $('#mt-pass'); box.type = box.type === 'password' ? 'text' : 'password'; el.textContent = box.type === 'password' ? 'Hiện' : 'Ẩn'; },
   forgot: () => ask({ title: 'Quên mật khẩu MT5', ok: 'Đã hiểu', cancel: '', html: '<p>Mật khẩu MT5 do sàn cấp. Hãy đặt lại trong trang khách hàng của sàn hoặc liên hệ hỗ trợ của sàn. X Capital không đặt lại được mật khẩu này.</p>' }),
   connect: () => connect(true),
-  'connect-link': () => connect(false),
   'get-link': async () => { data.cloud.link = (await postJson('/api/trade/cloud/link', { connectionId: cloudConn().id })).link; },
   unlock: () => needPin(),
   lock: async () => { await postJson('/api/trade/lock', {}); ui.toast('Đã khoá quyền giao dịch trên mọi thiết bị.'); },
@@ -754,7 +754,7 @@ const ACTIONS = {
   revoke: async el => {
     const { conn } = el.dataset; const c = data.connections.find(x => x.id === conn); const cloud = c?.type === 'cloud';
     const active = !cloud || ['ready', 'sleeping'].includes(c.phase);
-    if (active && !(await ask({ title: 'Ngắt kết nối tài khoản', ok: 'Ngắt kết nối', danger: true, html: `<p>${cloud ? 'Web xoá tài khoản này khỏi dịch vụ đám mây và xoá các lệnh chờ. Vị thế đang chạy vẫn ở trên sàn với SL và TP đã đặt, bạn tự quản lý trong MT5.' : 'EA trên máy đó sẽ không dùng được nữa.'}</p>` }))) return;
+    if (active && !(await ask({ title: 'Ngắt kết nối tài khoản', ok: 'Ngắt kết nối', danger: true, html: `<p>${cloud ? 'Web đóng MT5 của tài khoản này, xoá mật khẩu đã lưu và xoá các lệnh chờ. Vị thế đang chạy vẫn ở trên sàn với SL và TP đã đặt, bạn tự quản lý trong MT5.' : 'EA trên máy đó sẽ không dùng được nữa.'}</p>` }))) return;
     const out = await postJson('/api/trade/revoke', { connectionId: conn });
     picked = null;
     if (out.notCancelled) ui.toast(`Đã ngắt. Còn ${out.notCancelled} lệnh chờ chưa xoá được, hãy xoá trong MT5.`, true);
@@ -779,7 +779,7 @@ const ACTIONS = {
 };
 // các thao tác chỉ đổi giao diện, không cần tải lại trạng thái
 const LOCAL = new Set(['risk-info', 'open', 'close', 'dialog-ok', 'dialog-cancel', 'submit', 'retry', 'to-trade', 'tab', 'hist', 'period', 'frame', 'detail', 'outside', 'to-close', 'to-modify', 'to-bulk', 'to-chart', 'risk', 'tp', 'step', 'new', 'do-close', 'do-modify', 'pick-server', 'show-pass', 'forgot', 'reload', 'change-server']);
-const SLOW = new Set(['connect', 'connect-link', 'get-link', 'change-server']);
+const SLOW = new Set(['connect', 'get-link', 'change-server']);
 
 async function act(name, el) {
   const slow = SLOW.has(name);

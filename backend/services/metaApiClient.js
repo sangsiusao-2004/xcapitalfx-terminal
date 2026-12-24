@@ -1,19 +1,23 @@
-// Gọi dịch vụ đám mây MetaApi (chạy MT5 hộ khách). Khoá METAAPI_TOKEN chỉ nằm trong .env của máy chủ:
-// không trả về trình duyệt, không ghi ra nhật ký. Khách nhập mật khẩu MT5 trên trang của MetaApi, web không nhận.
+// Gọi máy chạy MT5 của X Capital (mt5-runner, miễn phí) qua MT5_RUNNER_URL. Cùng mẫu với dịch vụ trả phí MetaApi;
+// MetaApi chỉ bật khi đặt rõ METAAPI_PAID=true. Khoá kết nối chỉ nằm trong .env: không trả về trình duyệt, không ghi nhật ký.
 const crypto = require('crypto');
 
-const token = () => String(process.env.METAAPI_TOKEN || '').trim();
-const enabled = () => Boolean(token());
+const runner = () => String(process.env.MT5_RUNNER_URL || '').trim().replace(/\/+$/, '');
+// mật khẩu MT5 của khách đi qua đường này: ngoài cùng một máy thì bắt buộc https
+const runnerSafe = () => { const u = URL.canParse(runner()) ? new URL(runner()) : null; return Boolean(u && (u.protocol === 'https:' || ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))); };
+const token = () => String((runner() ? process.env.MT5_RUNNER_TOKEN : process.env.METAAPI_TOKEN) || '').trim();
+const enabled = () => Boolean(token()) && (runner() ? runnerSafe() : Boolean(process.env.METAAPI_PROVISIONING_URL) || process.env.METAAPI_PAID === 'true');
+const free = () => Boolean(runner()); // máy của mình: đọc thường xuyên hơn không tốn thêm tiền
 const DEFAULT_REGION = 'new-york';
 const trimUrl = u => u.replace(/\/+$/, '');
-const provisioningBase = () => trimUrl(process.env.METAAPI_PROVISIONING_URL || 'https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai');
+const provisioningBase = () => trimUrl(runner() || process.env.METAAPI_PROVISIONING_URL || 'https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai');
 const byRegion = (template, region) => {
   const r = region || DEFAULT_REGION;
   if (!/^[a-z0-9-]{2,40}$/.test(r)) throw new CloudError('Vùng máy chủ đám mây không hợp lệ.', { definite: true });
   return trimUrl(template.replace('{region}', r));
 };
-const clientBase = r => byRegion(process.env.METAAPI_CLIENT_URL || 'https://mt-client-api-v1.{region}.agiliumtrade.ai', r);
-const marketBase = r => byRegion(process.env.METAAPI_MARKET_URL || 'https://mt-market-data-client-api-v1.{region}.agiliumtrade.ai', r);
+const clientBase = r => byRegion(runner() || process.env.METAAPI_CLIENT_URL || 'https://mt-client-api-v1.{region}.agiliumtrade.ai', r);
+const marketBase = r => byRegion(runner() || process.env.METAAPI_MARKET_URL || 'https://mt-market-data-client-api-v1.{region}.agiliumtrade.ai', r);
 
 // definite = chắc chắn yêu cầu KHÔNG được thực hiện (được phép coi là thất bại, không phải đi dò lại).
 class CloudError extends Error {
@@ -44,7 +48,7 @@ async function call(method, url, { body, headers = {}, timeoutMs = 20000 } = {})
   try { json = text ? JSON.parse(text) : null; } catch { /* thân không phải JSON */ }
   if (!res.ok) {
     const code = typeof json?.details === 'string' ? json.details : json?.details?.code || json?.error || '';
-    if (res.status === 401 || res.status === 403) console.error(`[cloud] dịch vụ từ chối khoá METAAPI_TOKEN (${res.status})`);
+    if (res.status === 401 || res.status === 403) console.error(`[cloud] dịch vụ từ chối khoá kết nối (${res.status})`);
     throw new CloudError(String(json?.message || `HTTP ${res.status}`).slice(0, 300), {
       status: res.status, code, details: json?.details, definite: res.status >= 400 && res.status < 500 && res.status !== 408, retryAt: retryTime(json),
     });
@@ -123,6 +127,6 @@ async function trade(a, body) {
 }
 
 module.exports = {
-  CloudError, enabled, newTransactionId, createAccount, readAccount, deploy, undeploy, removeAccount, findAccounts, configurationLink, searchServers,
+  CloudError, enabled, free, newTransactionId, createAccount, readAccount, deploy, undeploy, removeAccount, findAccounts, configurationLink, searchServers,
   accountInformation, positions, orders, symbols, specification, price, dealsByPosition, dealsByTime, historyOrder, historyOrdersByTime, candles, trade,
 };

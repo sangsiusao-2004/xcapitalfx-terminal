@@ -97,6 +97,7 @@ function closeVolume(volume, lot, spec) {
 const SETUP_ERRORS = {
   E_SRV_NOT_FOUND: 'Không tìm thấy máy chủ này. Hãy chép đúng tên máy chủ ghi trong MT5.',
   E_AUTH: 'Sai số tài khoản, mật khẩu hoặc máy chủ. Hãy nhập lại.',
+  E_NO_CONNECTION: 'Chưa vào được máy chủ của sàn. Sàn có thể đang bảo trì, hãy thử lại sau ít phút.',
   E_SERVER_TIMEZONE: 'Chưa đọc được cấu hình của sàn. Hãy thử lại sau ít phút.',
   E_RESOURCE_SLOTS: 'Tài khoản này cần nhiều tài nguyên hơn mức cho phép. Hãy dùng tài khoản khác hoặc liên hệ hỗ trợ.',
   E_NO_SYMBOLS: 'Tài khoản này chưa được sàn cấp mã giao dịch nào. Hãy dùng tài khoản khác.',
@@ -106,7 +107,7 @@ const SETUP_ERRORS = {
 };
 function setupErrorText(err) {
   if (SETUP_ERRORS[err?.code]) return SETUP_ERRORS[err.code];
-  if ([401, 403].includes(err?.status)) return 'Dịch vụ kết nối đám mây đang bị từ chối. Hãy báo cho quản trị viên.';
+  if ([401, 403].includes(err?.status)) return 'Dịch vụ kết nối MT5 đang bị từ chối. Hãy báo cho quản trị viên.';
   if (err?.status === 429) return 'Dịch vụ kết nối đang quá tải. Thử lại sau ít phút.';
   return 'Dịch vụ kết nối đang bận. Thử lại sau ít phút.';
 }
