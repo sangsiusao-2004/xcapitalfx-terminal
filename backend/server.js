@@ -94,6 +94,10 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'Content-Security-Policy': CSP,
+  // Trang khác mở/nhúng trang này không giữ được tham chiếu cửa sổ để dòm ngó.
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  // Tắt hẳn các quyền trình duyệt mà web không dùng: nếu sau này lỡ có XSS cũng không bật được.
+  'Permissions-Policy': 'geolocation=(), camera=(), microphone=(), payment=(), usb=(), magnetometer=(), accelerometer=(), gyroscope=(), browsing-topics=()',
   // Bật HSTS khi chạy sau HTTPS (sau proxy): trình duyệt luôn dùng https về sau.
   ...(process.env.TRUST_PROXY_HOPS ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
 };
