@@ -257,7 +257,7 @@ async function becomeReady(email, conn) {
   if (info.type !== 'ACCOUNT_TRADE_MODE_DEMO') {
     await removeRemote(conn); // không giữ đường vào tài khoản thật
     conn.info = { ...conn.info, account: trade.clean(info.login, 20), demo: false };
-    setPhase(email, conn, 'blocked', 'Đây không phải tài khoản demo nên web đã ngắt ngay. Bản này chỉ nhận tài khoản demo.');
+    setPhase(email, conn, 'blocked', 'Đăng nhập đúng, nhưng đây là tài khoản tiền thật nên web đã ngắt ngay và xoá mật khẩu. Bản này chỉ nhận tài khoản demo: hãy mở tài khoản demo trong ứng dụng MT5 rồi nối lại.');
     return;
   }
   const same = allCloud().find(x => x.conn.id !== conn.id && ['ready', 'sleeping'].includes(x.conn.cloud.phase) && x.conn.info.account === String(info.login) && String(x.conn.info.server).toLowerCase() === String(info.server).toLowerCase());

@@ -77,13 +77,14 @@ test('nối tài khoản: cần PIN, tạo bản nháp, chờ khách đăng nh�
   assert.deepStrictEqual(await C.searchServers(''), { brokers: [] }, 'chưa gõ gì thì không hiện danh sách');
   const gtc = await all('gtc');
   assert(gtc.includes('GTCFX-Live4') && gtc.includes('GTCGlobalSA-Server 2') && gtc.length >= 11);
-  assert(gtc.includes('GTCGlobalSA-Server'), 'gộp cả máy chủ thiếu trong danh sách bản web');
-  for (const [k, name, count] of [['vt', 'VT Markets', 11], ['hotforex', 'HFM (HotForex)', 69], ['xm', 'XM', 49], ['vantage', 'Vantage', 68], ['Exness', 'Exness', 238]]) {
+  assert(!gtc.includes('GTCGlobalSA-Server'), 'không hiện tên máy chủ không có trong MT5');
+  assert.strictEqual(gtc[0], 'GTCGlobalTrade-Demo', 'máy chủ demo nằm đầu tiên');
+  for (const [k, name, count] of [['vt', 'VT Markets', 10], ['hotforex', 'HFM (HotForex)', 67], ['xm', 'XM', 49], ['vantage', 'Vantage', 33], ['Exness', 'Exness', 192]]) {
     const top = (await C.searchServers(k)).brokers[0];
     assert.strictEqual(top.broker, name);
     assert.strictEqual(top.count, count, `gõ ${k} phải ra đủ máy chủ`);
   }
-  assert((await all('vantage')).includes('VantageInternational-Live 9'));
+  assert((await all('ic markets')).includes('ICMENA-MT5-Demo'));
   assert((await all('ic markets')).includes('ICMarketsSC-Demo'), 'gõ có dấu cách vẫn ra');
   assert((await all('exness')).length > 150, 'không cắt bớt máy chủ của một sàn');
   assert((await all('exness real10')).includes('Exness-MT5Real10') && (await all('exness real10')).length < 12);

@@ -56,18 +56,29 @@ async function compileExpert() {
 }
 
 // ---------------------------------------------------------------- danh bạ máy chủ của các sàn
+const COMPANIES = require('./companies.json'); // tiền tố máy chủ → tên công ty đúng như trong MT5
 const brokersFile = () => p('brokers.json');
 const readBrokers = () => { try { return JSON.parse(fs.readFileSync(brokersFile(), 'utf8')); } catch { return {}; } };
+// Danh bạ địa chỉ quét sẵn (library/index.json: tiền tố → tệp .dat): khỏi hỏi MetaQuotes, họ chặn tạm nếu hỏi dồn dập
+const libraryFile = () => p('library', 'index.json');
+const readLibrary = () => { try { return JSON.parse(fs.readFileSync(libraryFile(), 'utf8')); } catch { return {}; } };
+const prefix = server => server.split('-')[0].trim().toLowerCase();
+function addressBook(server) {
+  const hit = readLibrary()[prefix(server)];
+  const file = /^[\w-]+\.dat$/.test(hit || '') ? p('library', hit) : p('finder', 'Config', 'servers.dat');
+  return fs.existsSync(file) ? file : p('finder', 'Config', 'servers.dat');
+}
 let finding = Promise.resolve();
 function learnBroker(server, broker) {
   const key = server.split('-')[0].trim();
   const run = finding.then(async () => {
+    if (readLibrary()[prefix(server)]) return false;
     const known = readBrokers();
     if (known[key.toLowerCase()]) return false; // đã học từ trước
     prepareCopy(p('finder'));
     // "ICMarketsSC" → thêm "IC Markets SC": MT5 tìm theo tên công ty lẫn tên máy chủ
     const words = key.replace(/([a-z])([A-Z])/g, '$1 $2');
-    const queries = [...new Set([key, words, broker].map(x => String(x || '').replace(/[^\p{L}\p{N} .&()-]/gu, '').trim()).filter(x => x.length >= 2))];
+    const queries = [...new Set([COMPANIES[key.toLowerCase()], key, words, broker].map(x => String(x || '').replace(/[^\p{L}\p{N} .&()-]/gu, '').trim()).filter(x => x.length >= 2))];
     const out = await ps(['-File', path.join(__dirname, 'find-broker.ps1'), '-Dir', p('finder'), '-Queries', queries.join('|')]);
     const found = Number(/found=(\d+)/.exec(out)?.[1]) || 0;
     console.log(`[mt5] tìm sàn ${key}: thêm ${found} công ty`);
@@ -129,7 +140,7 @@ async function launchOnce(acc, password, chart, waitMs) {
   const skip = readLog(acc.id).length;
   prepareCopy(dir);
   fs.copyFileSync(p('build', `${EXPERT}.ex5`), path.join(dir, 'MQL5', 'Experts', `${EXPERT}.ex5`));
-  const dat = p('finder', 'Config', 'servers.dat');
+  const dat = addressBook(acc.server);
   if (fs.existsSync(dat)) fs.copyFileSync(dat, path.join(dir, 'Config', 'servers.dat'));
   rm(commOf(acc.id));
   fs.writeFileSync(ini, ['[Common]', `Login=${acc.login}`, `Password=${password}`, `Server=${acc.server}`, 'KeepPrivate=0', 'NewsEnable=0', 'CertInstall=0',
@@ -159,14 +170,15 @@ const launch = (acc, password, justSearched = false) => withSlot(async () => {
   const charts = [...new Set([acc.chart, ...CHARTS].filter(Boolean))];
   let retried = 0;
   for (let i = 0; i < charts.length;) {
-    const r = await launchOnce(acc, password, charts[i], 25000);
+    const r = await launchOnce(acc, password, charts[i], retried ? 50000 : 25000);
     console.log(`[mt5] ${acc.id}: ${r.kind}${r.code ? ` ${r.code}` : ''}`); // không ghi số tài khoản hay mật khẩu
     if (r.kind === 'ok') { acc.chart = charts[i]; return; }
     if (r.kind === 'removed') throw new RunnerError(404, 'NotFoundError');
     if (r.kind === 'error') throw new RunnerError(400, r.code);
     if (r.kind === 'no-chart') { i += 1; continue; }
     if (retried++ >= 1 || (r.kind === 'no-server' && justSearched)) throw new RunnerError(400, r.kind === 'no-server' ? 'E_SRV_NOT_FOUND' : 'E_NO_CONNECTION');
-    if (r.kind === 'no-server') { forgetBroker(acc.server); await learnBroker(acc.server, acc.broker).catch(err => console.error('[mt5] tìm sàn:', err.message)); }
+    // có sẵn trong danh bạ thì chỉ là sàn trả lời chậm: thử lại lâu hơn, không đi tìm lại
+    if (r.kind === 'no-server' && !readLibrary()[prefix(acc.server)]) { forgetBroker(acc.server); await learnBroker(acc.server, acc.broker).catch(err => console.error('[mt5] tìm sàn:', err.message)); }
   }
   throw new RunnerError(400, 'E_NO_SYMBOLS');
 });

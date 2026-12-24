@@ -501,7 +501,7 @@ function loginHtml() {
       <p class="m5-att">${RISK_LINE}</p>
       <p class="m5-att">Chỉ nhận tài khoản demo. Mật khẩu được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối cho bạn, xoá ngay khi bạn ngắt kết nối.</p></div>`;
 }
-const pickBtn = (s, broker) => `<button type="button" data-trade="pick-server" data-server="${esc(s)}" data-broker="${esc(broker)}">${esc(s)}</button>`;
+const pickBtn = (s, broker) => `<button type="button" data-trade="pick-server" data-server="${esc(s)}" data-broker="${esc(broker)}">${esc(s)}${/demo|trial/i.test(s) ? '<i class="m5-demo">Demo</i>' : ''}</button>`;
 // Sàn → công ty con → máy chủ. Nhiều máy chủ thì gập lại, chạm để mở, khỏi phải cuộn qua hàng trăm dòng.
 function brokersHtml(list, open) {
   return list.map(({ broker, count, groups }) => {

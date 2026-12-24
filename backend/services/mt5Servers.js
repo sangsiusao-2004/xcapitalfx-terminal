@@ -4,7 +4,7 @@ const URL_DEFAULT = 'https://metatraderweb.app/trade/servers?version=5';
 const DAY = 86400000;
 const NAME = /^[\p{L}\p{N} ._\-()&]{3,60}$/u; // cùng quy tắc với lúc kết nối
 
-// 10 sàn phổ biến tại Việt Nam: gom mọi công ty con về một mục; extra = máy chủ có thật nhưng thiếu trong danh sách bản web
+// 10 sàn phổ biến tại Việt Nam: gom mọi công ty con về một mục. Không tự thêm tên máy chủ nào ngoài danh sách của MetaQuotes
 const BRANDS = require('../utils/mt5Brands.json').map(b => ({ ...b, re: new RegExp(b.match, 'i') }));
 
 let names = require('../utils/mt5Servers.json');
@@ -32,10 +32,8 @@ async function refresh() {
 // Mỗi sàn: { broker, key, alias, popular, groups: [{ name, servers }] } — groups là từng công ty con của sàn.
 function catalog() {
   if (index) return index;
-  const known = new Set(names.map(s => s.toLowerCase()));
-  const all = [...names, ...BRANDS.flatMap(b => b.extra).filter(s => !known.has(s.toLowerCase()))];
   const by = new Map();
-  for (const s of all) {
+  for (const s of names) {
     const brand = BRANDS.find(b => b.re.test(s));
     const unit = brokerOf(s);
     const key = brand ? squash(brand.name) : squash(unit);
@@ -45,7 +43,7 @@ function catalog() {
     g.units.get(squash(unit)).servers.push(s);
   }
   const list = [...by.values()].map(({ units, ...b }) => ({
-    ...b, groups: [...units.values()].map(u => ({ ...u, servers: u.servers.sort(byName) })).sort((a, c) => c.servers.length - a.servers.length || a.name.localeCompare(c.name)),
+    ...b, groups: [...units.values()].map(u => ({ ...u, servers: u.servers.sort(byName) })).sort((a, c) => c.servers.some(isDemo) - a.servers.some(isDemo) || c.servers.length - a.servers.length || a.name.localeCompare(c.name)),
   }));
   index = list;
   return index;

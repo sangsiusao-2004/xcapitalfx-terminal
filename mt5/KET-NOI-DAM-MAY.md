@@ -24,7 +24,10 @@ Web không bao giờ tự gửi lại. Lệnh chuyển sang "Đang kiểm tra v�
 Lấy từ danh sách công khai của MetaQuotes dùng cho MT5 bản web (hơn 2 800 máy chủ), làm mới mỗi ngày, có bản lưu sẵn trong `backend/utils/mt5Servers.json`.
 Sàn nào không nằm trong danh sách này thì khách gõ đúng tên máy chủ ghi trong MT5.
 10 sàn phổ biến tại Việt Nam (chọn theo bảng tìm kiếm WikiFX tháng 10/2026 và các bài xếp hạng) nằm ở `backend/utils/mt5Brands.json`:
-gom mọi công ty con của một sàn về một mục, `extra` là các máy chủ thiếu trong danh sách bản web, đối chiếu từ danh bạ công khai mtbridge.in/brokers.
+gom mọi công ty con của một sàn về một mục.
+Ngày 24/12/2026 đã đối chiếu với ô "Server" trong MT5 thật: GTCFX, Exness, VT Markets, DBG Markets, XM, IC Markets, Vantage khớp hoàn toàn.
+85 tên lấy từ mtbridge.in trước đây không có trong MT5 nên đã xoá. HFM, JustMarkets và các công ty con của FBS chưa đối chiếu được (MetaQuotes chặn tạm khi tìm dồn dập).
+Không thêm tên máy chủ từ nguồn ngoài MetaQuotes.
 
 ## Lệnh gửi đi đúng như khách thấy
 Máy chủ giữ bản xem trước khách đang nhìn (2 phút) và gửi đúng các mức đó. Giá lệch quá 0,5 hoặc 10% khoảng SL thì từ chối và bắt xem lại.
