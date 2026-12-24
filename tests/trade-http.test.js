@@ -210,6 +210,24 @@ test('điều khoản tín hiệu: phải bấm đồng ý, máy chủ ghi lại
   assert.strictEqual((await status(A)).termsAccepted, true); assert(T.userOf(A).terms.at);
 });
 
+test('đặt thêm cùng tín hiệu: phải tích chọn, bấm trùng không dư lệnh, báo tổng rủi ro', async () => {
+  const req = { signalId: T.recordSignal(A, signal()), connectionId: connA.id, tpChoice: '1', lot: 0.01 };
+  const mine = () => store.load().orders.filter(o => o.signalId === req.signalId).length;
+  assert.strictEqual(ok(await post(A, 'preview', req)).duplicate, null);
+  const first = ok(await post(A, 'orders', req));
+  const seen = ok(await post(A, 'preview', req));
+  assert.deepStrictEqual(seen.duplicate, { count: 1, open: 1, lot: 0.01, lossAtSl: first.lossAtSl });
+  for (const again of [undefined, true, '1', 2, 0]) assert.strictEqual((await post(A, 'orders', { ...req, again })).status, 409, String(again));
+  assert.strictEqual(mine(), 1);
+  const all = await Promise.all(Array.from({ length: 5 }, () => post(A, 'orders', { ...req, again: 1, quoteId: seen.quoteId })));
+  assert.deepStrictEqual(all.map(r => r.status).sort(), [200, 409, 409, 409, 409]); assert.strictEqual(mine(), 2);
+  const two = all.find(r => r.status === 200).data; assert.notStrictEqual(two.ticket, first.ticket);
+  assert.strictEqual(ok(await post(A, 'preview', req)).duplicate.count, 2);
+  T.userOf(A).connections.find(c => c.id === connA.id).info.hedging = false;
+  assert.throws(() => T.preview(A, req, { price: 3715, marketStatus: 'live' }), /Netting/);
+  T.userOf(A).connections.find(c => c.id === connA.id).info.hedging = true;
+});
+
 test('đặt lệnh phải có bước xác nhận, máy chủ ghi lại', async () => {
   const req = { signalId: T.recordSignal(A, signal()), connectionId: connA.id, tpChoice: '1', lot: 0.01 };
   const n = store.load().orders.length;

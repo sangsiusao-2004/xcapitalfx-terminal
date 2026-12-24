@@ -239,7 +239,7 @@ async function openOrder(signalId) {
   }
   const c = online.find(x => x.type === 'cloud') || online[0];
   if (c.blockedWhy) { ask({ title: 'Chưa đặt được lệnh', ok: 'Đã hiểu', cancel: '', html: `<p>${esc(c.blockedWhy)}</p>` }); return; }
-  openSheet({ type: 'order', signalId, connectionId: c.id, tp: '1', risk: Math.min(1, data.limits.maxRiskPercent), lot: null, preview: null, error: '' });
+  openSheet({ type: 'order', signalId, connectionId: c.id, tp: '1', risk: Math.min(1, data.limits.maxRiskPercent), lot: null, preview: null, error: '', again: 0 });
   loadPreview();
 }
 function orderSheet() {
@@ -266,6 +266,7 @@ function orderSheet() {
       <div class="m5-chips"><span>Chốt lời</span>${['1', '2', '3'].map(n => `<button type="button" data-trade="tp" data-tp="${n}" aria-pressed="${sheet.tp === n}">TP${n}</button>`).join('')}<em id="m5-rr"></em></div>
       ${pending ? `<div class="m5-line"><span>Hết hạn</span><b>${esc(stamp(s.validUntil).slice(0, 16))}</b></div>` : ''}
       <p class="m5-att">${pending ? 'Lệnh chờ tự xoá khi hết hạn. ' : 'Lệnh khớp theo giá thị trường của sàn, giá khớp có thể khác giá đang hiện. '}SL và TP luôn được gửi kèm.</p>
+      <div class="m5-again" id="m5-again" hidden><p id="m5-again-note"></p><label><input type="checkbox" id="m5-again-box" data-trade="again"><span>Tôi muốn đặt thêm một lệnh theo tín hiệu này</span></label></div>
       <div class="tm-error" id="tm-error" role="alert"></div>
       <button class="m5-main ${side}" type="button" data-trade="submit" disabled>${pending ? `Đặt ${side === 'buy' ? 'Buy' : 'Sell'} Limit` : `${side === 'buy' ? 'Buy' : 'Sell'} theo thị trường`}</button>`,
     after: paintPreview,
@@ -293,13 +294,18 @@ function paintPreview() {
   // thông số sai: xoá số tiền cũ để không bị hiểu nhầm là của khối lượng vừa gõ
   if (sheet.error) ['#m5-risk', '#m5-rr', '#m5-sl-note', '#m5-tp-note'].forEach(k => setText(k, ''));
   setText('#tm-error', sheet.error);
-  btn.disabled = Boolean(sheet.busy || sheet.error || !p || sheet.stale);
+  const dup = p?.duplicate; const agreed = Boolean(dup) && sheet.again === dup.count;
+  $('#m5-again').hidden = !dup;
+  if (dup) { setText('#m5-again-note', dupText(dup)); $('#m5-again-box').checked = agreed; }
+  btn.disabled = Boolean(sheet.busy || sheet.error || !p || sheet.stale || (dup && !agreed));
 }
+const dupText = d => `Bạn đã đặt ${d.count} lệnh từ tín hiệu này${d.open ? `, đang mở ${lots(d.lot)} lot` : ''}.`;
 const orderInput = quoteId => ({
   ...(quoteId ? { quoteId } : {}),
   signalId: sheet.signalId, connectionId: sheet.connectionId, accept: true,
   tpChoice: sheet.tp, ...(sheet.tp === 'custom' ? { customTp: numIn('m5-tp'), tpIsBroker: true } : {}),
   ...(sheet.lot === null ? { riskPercent: sheet.risk } : { lot: sheet.lot }),
+  ...(sheet.again ? { again: sheet.again } : {}),
 });
 let previewSeq = 0;
 function loadPreview(wait = 0) {
@@ -321,7 +327,7 @@ function confirmOrder(p) {
   const answer = ask({
     title: 'Xác nhận đặt lệnh', ok: 'Đồng ý, đặt lệnh', cancel: 'Xem lại',
     html: `<div class="m5-confirm"><strong class="${buy ? 'm5-buy' : 'm5-sell'}">${buy ? 'Buy' : 'Sell'}${p.pending ? ' Limit' : ''} ${lots(p.lot)} ${esc(p.symbol || 'XAUUSD')}</strong>
-      ${line(p.pending ? 'Giá vào' : 'Giá hiện tại', px(p.broker?.price ?? p.entry, d))}${line('SL', px(p.broker?.stopLoss ?? p.stopLoss, d), `−${money(p.lossAtSl)} ${esc(p.currency)}`)}${line('TP', px(p.broker?.takeProfit ?? p.takeProfit, d), `+${money(p.gainAtTp)} ${esc(p.currency)}`)}</div>
+      ${line(p.pending ? 'Giá vào' : 'Giá hiện tại', px(p.broker?.price ?? p.entry, d))}${line('SL', px(p.broker?.stopLoss ?? p.stopLoss, d), `−${money(p.lossAtSl)} ${esc(p.currency)}`)}${line('TP', px(p.broker?.takeProfit ?? p.takeProfit, d), `+${money(p.gainAtTp)} ${esc(p.currency)}`)}${p.duplicate?.open ? line('Tổng rủi ro', `−${money(p.duplicate.lossAtSl + p.lossAtSl)} ${esc(p.currency)}`, `${p.duplicate.open + 1} lệnh`) : ''}</div>
       <p>Tín hiệu chỉ để tham khảo, không phải lời khuyên đầu tư. Bạn tự quyết định đặt lệnh này và chịu trách nhiệm về kết quả.</p>`,
   });
   $('[data-trade="dialog-cancel"]').focus(); // lỡ nhấn Enter hai lần thì không thành đặt lệnh
@@ -329,6 +335,7 @@ function confirmOrder(p) {
 }
 async function submitOrder() {
   const mine = sheet; const seen = mine.preview;
+  const before = new Set(data.orders.map(o => o.id)); // rớt mạng thì chỉ tìm lệnh MỚI, không nhầm với lệnh cũ cùng tín hiệu
   const input = { ...orderInput(seen.quoteId), confirm: true }; // đúng bản khách đang nhìn lúc bấm, giá đổi trong lúc hỏi cũng không đổi theo
   if (!(await needConsent()) || !(await needPin()) || sheet !== mine || !(await confirmOrder(seen)) || sheet !== mine) return;
   mine.busy = true;
@@ -336,19 +343,19 @@ async function submitOrder() {
   btn.disabled = true; btn.textContent = 'Đang gửi tới sàn...';
   try {
     mine.result = await postJson('/api/trade/orders', input);
-  } catch (err) { mine.result = err.answered ? { error: err.message } : await findSent(mine.signalId, mine.connectionId); }
+  } catch (err) { mine.result = err.answered ? { error: err.message } : await findSent(mine.signalId, mine.connectionId, before); }
   mine.busy = false;
   if (sheet === mine) drawSheet(true);
   refreshTrade();
 }
 // Rớt mạng sau khi bấm đặt: máy chủ có thể đã gửi lệnh. Hỏi lại máy chủ rồi mới kết luận, không bao giờ tự gửi lại.
-async function findSent(signalId, connectionId) {
+async function findSent(signalId, connectionId, before) {
   for (let i = 0; i < 6; i += 1) {
     await new Promise(r => { setTimeout(r, 2500); });
     try {
       data = await getJson('/api/trade/status?watch=1');
       updatedAt = Date.now();
-      const o = data.orders.find(x => x.signalId === signalId && x.connectionId === connectionId);
+      const o = data.orders.find(x => x.signalId === signalId && x.connectionId === connectionId && !before.has(x.id));
       if (o && !['queued', 'sent'].includes(o.status)) return o;
       if (!o && i > 1) return { error: 'Mất mạng khi gửi và máy chủ chưa nhận được lệnh này. Bạn có thể đặt lại.' };
     } catch { /* mạng chưa có lại, hỏi tiếp */ }
@@ -733,6 +740,16 @@ const ACTIONS = {
   reload: () => syncNow(),
   risk: el => { sheet.risk = Number(el.dataset.risk); sheet.lot = null; loadPreview(1); paintPreview(); },
   tp: el => { sheet.tp = el.dataset.tp; loadPreview(1); paintPreview(); },
+  again: async el => {
+    const mine = sheet; const p = mine.preview; const d = p.duplicate;
+    if (!el.checked) { mine.again = 0; paintPreview(); return; }
+    el.checked = false; // chỉ được tích khi khách đồng ý trong bảng nhắc
+    const sum = d.open ? `<p>Rủi ro sẽ cộng dồn: nếu tất cả cùng chạm SL, bạn có thể mất khoảng <b>${money(d.lossAtSl + p.lossAtSl)} ${esc(p.currency)}</b>.</p>` : '';
+    const ok = ask({ title: 'Đặt thêm lệnh cùng tín hiệu?', ok: 'Đồng ý, đặt thêm', cancel: 'Không', html: `<p>${dupText(d)} Bạn có muốn đặt thêm một lệnh nữa không?</p>${sum}` });
+    $('[data-trade="dialog-cancel"]').focus();
+    if (await ok && sheet === mine) mine.again = d.count;
+    if (sheet === mine) paintPreview();
+  },
   step: el => {
     const box = $(`#${el.dataset.for}`); const by = Number(el.dataset.by);
     box.value = Math.max(0, (Number(String(box.value).replace(',', '.')) || 0) + by).toFixed(2);
@@ -818,7 +835,7 @@ const ACTIONS = {
   },
 };
 // các thao tác chỉ đổi giao diện, không cần tải lại trạng thái
-const LOCAL = new Set(['open-mt5', 'risk-info', 'open', 'close', 'dialog-ok', 'dialog-cancel', 'submit', 'retry', 'to-trade', 'tab', 'hist', 'period', 'frame', 'detail', 'outside', 'to-close', 'to-modify', 'to-bulk', 'to-chart', 'risk', 'tp', 'step', 'new', 'do-close', 'do-modify', 'pick-server', 'show-pass', 'forgot', 'reload', 'change-server']);
+const LOCAL = new Set(['open-mt5', 'again', 'risk-info', 'open', 'close', 'dialog-ok', 'dialog-cancel', 'submit', 'retry', 'to-trade', 'tab', 'hist', 'period', 'frame', 'detail', 'outside', 'to-close', 'to-modify', 'to-bulk', 'to-chart', 'risk', 'tp', 'step', 'new', 'do-close', 'do-modify', 'pick-server', 'show-pass', 'forgot', 'reload', 'change-server']);
 const SLOW = new Set(['connect', 'get-link', 'change-server']);
 
 async function act(name, el) {

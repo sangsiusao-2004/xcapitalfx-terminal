@@ -252,7 +252,7 @@ function quoteOf(email, input) {
 }
 
 // Kiểm tra mọi điều kiện và tính lot; dùng chung cho xem trước và đặt thật.
-function evaluate(email, input, { price, marketStatus, now }) {
+function evaluate(email, input, { price, marketStatus, now, previewing = false }) {
   const cfg = limits();
   const db = store.load();
   const u = userOf(email);
@@ -317,14 +317,21 @@ function evaluate(email, input, { price, marketStatus, now }) {
     throw bad(`Vốn và mức rủi ro này nhỏ hơn lot tối thiểu ${minLot}. Ở lot ${minLot}, chạm SL sẽ mất khoảng ${atMin} ${info.currency || ''} (${Math.round(1000 * atMin / equity) / 10}% vốn).`);
   }
 
-  if (db.orders.some(o => o.email === email && o.signalId === input.signalId && o.connectionId === conn.id && !DEAD_STATUS.has(o.status))) {
-    throw bad('Tín hiệu này đã được đặt lệnh trên kết nối này rồi.', 409);
+  // Đặt thêm từ cùng một tín hiệu: khách phải tích chọn, và gửi kèm đúng số lệnh đã có mà khách nhìn thấy.
+  // Bấm trùng hoặc gửi lại do rớt mạng thì số này không còn khớp, nên không bao giờ dư lệnh ngoài ý muốn.
+  const same = db.orders.filter(o => o.email === email && o.signalId === input.signalId && o.connectionId === conn.id && !DEAD_STATUS.has(o.status));
+  if (same.length) {
+    if (info.hedging === false) throw bad('Tín hiệu này đã được đặt lệnh rồi. Tài khoản Netting gộp chung vị thế nên không đặt thêm được từ cùng tín hiệu.', 409);
+    if (!previewing && input.again !== same.length) throw bad(input.again ? 'Số lệnh của tín hiệu này vừa thay đổi. Hãy xem lại tab Giao dịch rồi chọn đặt thêm lần nữa.' : 'Tín hiệu này đã được đặt lệnh rồi. Hãy tích chọn đặt thêm nếu bạn vẫn muốn.', 409);
   }
+  const open = same.filter(o => !String(o.status).startsWith('closed'));
+  const total = k => Math.round(100 * open.reduce((s, o) => s + (Number(o[k]) || 0), 0)) / 100;
   const today = dayOf(now);
   if (db.orders.filter(o => o.email === email && dayOf(o.createdAt) === today && !DEAD_STATUS.has(o.status)).length >= cfg.maxOrdersPerDay) {
     throw bad(`Đã đủ ${cfg.maxOrdersPerDay} lệnh hôm nay.`);
   }
   return {
+    duplicate: same.length ? { count: same.length, open: open.length, lot: total('lot'), lossAtSl: total('lossAtSl') } : null,
     sig, conn, rawTp: tp, tp: Math.round(tp * 100) / 100, lot, risk: byLot ? risk : Math.round(10000 * lot * lossPerLot / equity) / 100, broker,
     rr: broker ? Math.round(100 * gainDistance / lossDistance) / 100 : rr,
     lossAtSl: Math.round(lossPerLot * lot * 100) / 100,
@@ -333,10 +340,10 @@ function evaluate(email, input, { price, marketStatus, now }) {
   };
 }
 
-const previewOut = e => ({ direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server, broker: e.broker, symbol: e.conn.info.symbol, bid: e.conn.info.bid, ask: e.conn.info.ask, minLot: e.conn.info.minLot, lotStep: e.conn.info.lotStep });
+const previewOut = e => ({ duplicate: e.duplicate, direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server, broker: e.broker, symbol: e.conn.info.symbol, bid: e.conn.info.bid, ask: e.conn.info.ask, minLot: e.conn.info.minLot, lotStep: e.conn.info.lotStep });
 
 function preview(email, input, ctx) {
-  const e = evaluate(email, { ...input, quoteId: undefined }, { now: Date.now(), ...ctx });
+  const e = evaluate(email, { ...input, quoteId: undefined }, { now: Date.now(), ...ctx, previewing: true });
   return { ...previewOut(e), quoteId: keepQuote(email, input, e) };
 }
 
@@ -387,7 +394,7 @@ function createOrder(email, token, input, ctx) {
   const db = store.load();
   db.orders.push(order);
   if (db.orders.length > 5000) db.orders.splice(0, db.orders.length - 5000);
-  audit(email, 'order_created', { orderId: order.id, consent: CONSENT_VERSION, lossAtSl: order.lossAtSl, lot: order.lot });
+  audit(email, 'order_created', { orderId: order.id, consent: CONSENT_VERSION, lossAtSl: order.lossAtSl, lot: order.lot, ...(e.duplicate ? { again: e.duplicate.count } : {}) });
   store.save();
   return order;
 }
