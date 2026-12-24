@@ -1,10 +1,18 @@
 const { HttpError } = require('./jsonResponse');
 
+// Số tầng proxy tin cậy trước máy chủ (0 = không có; sau Caddy/Nginx đặt 1). Chỉ đọc một lần khi khởi động.
+const TRUST_HOPS = Math.max(0, Math.floor(Number(process.env.TRUST_PROXY_HOPS) || 0));
+
 const buckets = new Map();
 
+// IP thật của client. Mặc định dùng địa chỉ kết nối trực tiếp (không thể giả). X-Forwarded-For do client gửi
+// nên chỉ tin đúng số tầng proxy đã khai báo: lấy phần tử cách bên phải TRUST_HOPS vị trí (phần do proxy ngoài
+// cùng của mình ghi), các phần bên trái có thể do client bịa nên bỏ qua.
 function clientIp(req) {
-  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return forwarded || (req.socket && req.socket.remoteAddress) || 'unknown';
+  const direct = (req.socket && req.socket.remoteAddress) || 'unknown';
+  if (!TRUST_HOPS) return direct;
+  const chain = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+  return chain[chain.length - TRUST_HOPS] || direct;
 }
 
 // Cửa sổ trượt đơn giản trong bộ nhớ: tối đa `limit` lần / `windowMs` cho mỗi key.

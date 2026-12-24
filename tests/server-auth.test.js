@@ -331,6 +331,25 @@ test('Tên đăng nhập không hợp lệ bị từ chối 400: khoảng trắn
   }
 });
 
+test('Giả X-Forwarded-For KHÔNG vượt được giới hạn theo IP (mặc định không tin proxy)', async () => {
+  // Mỗi lần một IP giả khác nhau; vì máy chủ bỏ qua X-Forwarded-For nên vẫn tính chung một IP -> phải bị 429.
+  let limited = false;
+  for (let i = 0; i < 40 && !limited; i++) {
+    const res = await request('/api/auth/login', { method: 'POST', headers: { 'X-Forwarded-For': `${i}.${i}.${i}.${i}` }, body: { email: `do-mat-khau-${i}@x.com`, password: 'sai' } });
+    if (res.status === 429) limited = true;
+  }
+  assert(limited, 'đổi IP giả liên tục vẫn phải bị chặn 429');
+});
+
+test('Mọi phản hồi có Content-Security-Policy chặn khung ngoài và nguồn script lạ', async () => {
+  for (const p of ['/admin', '/js/terminal.js']) {
+    const res = await request(p);
+    const csp = res.headers['content-security-policy'] || '';
+    assert(/frame-ancestors 'none'/.test(csp), `${p} thiếu frame-ancestors`);
+    assert(/object-src 'none'/.test(csp) && /base-uri 'self'/.test(csp), `${p} CSP thiếu object-src/base-uri`);
+  }
+});
+
 test('Trang /admin kèm header chống nhúng khung (X-Frame-Options: DENY) và noindex', async () => {
   const res = await request('/admin');
   assert.strictEqual(res.status, 200);

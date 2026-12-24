@@ -74,10 +74,28 @@ const MIN = 60 * 1000;
 
 // Header an toàn cho mọi trang tĩnh: không cho nhúng vào iframe của trang khác
 // (chống clickjacking, quan trọng với /admin), không đoán MIME, không rò Referer.
+// CSP: cho phép đúng nguồn web cần (biểu đồ TradingView, phông, ảnh); chặn khung ngoài nhúng trang này.
+// 'unsafe-inline' cho script vì trang chèn một đoạn bootstrap nội tuyến; style cũng nội tuyến nhiều chỗ.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://s3.tradingview.com https://www.tradingview.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: https:",
+  "connect-src 'self' https: wss:",
+  "frame-src 'self' https://www.tradingview.com https://s.tradingview.com",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
 const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
+  'Content-Security-Policy': CSP,
+  // Bật HSTS khi chạy sau HTTPS (sau proxy): trình duyệt luôn dùng https về sau.
+  ...(process.env.TRUST_PROXY_HOPS ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
 };
 
 // Giới hạn theo IP và theo email/tài khoản để chống dò mật khẩu & OTP.
