@@ -840,8 +840,8 @@ button, a, select, input { touch-action: manipulation; }
 .m5-main:disabled { background: #232a35; color: #7b8798; cursor: not-allowed; }
 .mt-warn { margin: 12px 16px; padding: 12px 14px; border-radius: 10px; background: #3b2a06; color: #fde68a; line-height: 1.55; font-size: 14px; }
 #m5.simulated::before { content: 'BẢN XEM THỬ: sàn giả lập, số dư và lệnh không có thật. Đừng nhập mật khẩu MT5 thật.'; display: block; padding: 10px 16px; background: #7f1d1d; color: #fff; font-size: 14px; font-weight: 700; line-height: 1.45; }
-.ref-note { padding: 10px 12px; border: 1px solid #7c5a10; border-radius: 10px; background: #2a1f07; color: #fde68a; font-size: 13px; line-height: 1.5; }
-.ref-note b { color: #fff3c4; }
+.ref-note { padding: 9px 12px; border: 1px solid #1d222b; border-radius: 10px; background: #0c0e12; color: #8b93a1; font-size: 12.5px; line-height: 1.5; }
+.ref-note b { color: #aab1bd; font-weight: 600; }
 .ref-note button, .legal-foot button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .sig-actions .ref-note { margin: 10px 0; }
 .m5-pane > .ref-note { margin: 16px 18px 18px; }
