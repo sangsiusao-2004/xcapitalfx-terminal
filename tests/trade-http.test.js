@@ -42,7 +42,7 @@ function call(who, method, p, body, headers = {}) {
     r.on('error', reject); if (payload) r.write(payload); r.end();
   });
 }
-const post = (who, p, body = {}, h) => call(who, 'POST', `/api/trade/${p}`, body, h);
+const post = (who, p, body = {}, h) => call(who, 'POST', `/api/trade/${p}`, p === 'orders' && body && typeof body === 'object' ? { confirm: true, ...body } : body, h);
 const status = async who => (await call(who, 'GET', '/api/trade/status?watch=1')).data;
 const ok = r => { assert.strictEqual(r.status, 200, r.message); return r.data; };
 const signal = (x = {}) => ({ direction: 'BUY', symbol: 'XAUUSD', orderType: 'BUY', entry: 3715, stopLoss: 3709, takeProfit1: 3723, takeProfit2: 3728, takeProfit3: 3735, confidence: 80, validUntil: Date.now() + 1800000, timeframe: '5m', quality: [], ...x });
@@ -208,6 +208,14 @@ test('điều khoản tín hiệu: phải bấm đồng ý, máy chủ ghi lại
   assert.strictEqual((await post(A, 'terms', {})).status, 400);
   ok(await post(A, 'terms', { agree: true }));
   assert.strictEqual((await status(A)).termsAccepted, true); assert(T.userOf(A).terms.at);
+});
+
+test('đặt lệnh phải có bước xác nhận, máy chủ ghi lại', async () => {
+  const req = { signalId: T.recordSignal(A, signal()), connectionId: connA.id, tpChoice: '1', lot: 0.01 };
+  const n = store.load().orders.length;
+  for (const confirm of [false, 'true', null]) { const r = await post(A, 'orders', { ...req, confirm }); assert.strictEqual(r.status, 400); assert.match(r.message, /xác nhận/); }
+  assert.strictEqual(store.load().orders.length, n, 'chưa xác nhận thì không có lệnh nào được tạo');
+  assert(store.load().audit.some(x => x.action === 'order_confirmed' && x.orderId), 'các lệnh trước đã được ghi lần xác nhận');
 });
 
 test('khoá lại và đăng xuất đều tắt quyền giao dịch ngay', async () => {

@@ -151,8 +151,10 @@ async function route(req, res, url, { requireSession, readBody }) {
       return sendSuccess(res, trade.preview(email, body, ctx));
     }
     case 'POST orders': {
+      if (body.confirm !== true) throw new HttpError(400, 'Hãy bấm xác nhận trước khi đặt lệnh.');
       const [ctx] = await Promise.all([marketContext(), cloud.refresh(email, body.connectionId, 2000)]);
       const { id } = trade.createOrder(email, token, { ...body, accept: false }, ctx); // phải đồng ý cảnh báo từ trước, không nhận kèm trong lệnh
+      trade.audit(email, 'order_confirmed', { orderId: id, text: 'c1' }); // khách đã xem lại lệnh và tự nhận trách nhiệm
       const { email: _, ...order } = await cloud.dispatch(email, id);
       return sendSuccess(res, order);
     }
