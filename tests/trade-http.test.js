@@ -48,7 +48,7 @@ const ok = r => { assert.strictEqual(r.status, 200, r.message); return r.data; }
 const signal = (x = {}) => ({ direction: 'BUY', symbol: 'XAUUSD', orderType: 'BUY', entry: 3715, stopLoss: 3709, takeProfit1: 3723, takeProfit2: 3728, takeProfit3: 3735, confidence: 80, validUntil: Date.now() + 1800000, timeframe: '5m', quality: [], ...x });
 const A = 'khach-a@vidu.com'; const B = 'khach-b@vidu.com';
 const tests = []; const test = (name, fn) => tests.push({ name, fn });
-const ROUTES = ['cloud/connect', 'cloud/link', 'consent', 'lock', 'pin/set', 'pin/change', 'pin/reset', 'unlock', 'revoke', 'preview', 'orders', 'orders/close', 'orders/modify', 'orders/bulk', 'sync', 'stop', 'resume'];
+const ROUTES = ['terms', 'cloud/connect', 'cloud/link', 'consent', 'lock', 'pin/set', 'pin/change', 'pin/reset', 'unlock', 'revoke', 'preview', 'orders', 'orders/close', 'orders/modify', 'orders/bulk', 'sync', 'stop', 'resume'];
 let connA; let orderId;
 const settle = async who => { for (let i = 0; i < 4; i++) { const u = T.userOf(who); const c = u.connections.find(x => !x.revoked); await C.step(who, c); } };
 
@@ -183,6 +183,31 @@ test('sửa, đóng một phần, đóng hết: MT5 làm đúng theo web', async
   ok(await post(A, 'orders/close', { orderId }));
   assert.strictEqual(pos(), undefined);
   assert.strictEqual((await status(A)).orders.find(x => x.id === orderId).status, 'closed');
+});
+
+test('trang MT5 khoá bằng PIN: chưa nhập thì máy chủ không trả số tài khoản, số dư hay lệnh', async () => {
+  const open = await status(A); assert(open.connections.length && open.orders.length && !open.locked);
+  const own = jar[A].xc_trade;
+  for (const bad of [undefined, 'sai', 'x'.repeat(48)]) {
+    if (bad) jar[A].xc_trade = bad; else delete jar[A].xc_trade;
+    const r = await call(A, 'GET', '/api/trade/status?watch=1');
+    assert.strictEqual(r.data.locked, true); assert.deepStrictEqual([r.data.connections, r.data.orders], [[], []]);
+    for (const secret of ['900123', 'GTCGlobalTrade', 'balance']) assert(!r.raw.includes(secret), secret);
+    assert.strictEqual((await call(A, 'GET', `/api/trade/candles?connectionId=${connA.id}&tf=5m`)).status, 403);
+    for (const p of ['sync', 'preview', 'orders', 'orders/close', 'orders/modify']) assert((await post(A, p, { connectionId: connA.id, orderId: 'x' })).status >= 400, p);
+  }
+  jar[A].xc_trade = own; assert(!(await status(A)).locked);
+  // hết 15 phút: vẫn xem được, nhưng đặt lệnh phải nhập lại PIN; hết 60 phút thì khoá hẳn
+  const later = Date.now() + 16 * 60000;
+  assert.strictEqual(T.canView(A, own, later), true); assert.throws(() => T.requireUnlocked(A, own, later), /PIN/);
+  assert.strictEqual(T.canView(A, own, Date.now() + 61 * 60000), false);
+});
+
+test('điều khoản tín hiệu: phải bấm đồng ý, máy chủ ghi lại', async () => {
+  assert.strictEqual((await status(A)).termsAccepted, false);
+  assert.strictEqual((await post(A, 'terms', {})).status, 400);
+  ok(await post(A, 'terms', { agree: true }));
+  assert.strictEqual((await status(A)).termsAccepted, true); assert(T.userOf(A).terms.at);
 });
 
 test('khoá lại và đăng xuất đều tắt quyền giao dịch ngay', async () => {

@@ -846,7 +846,8 @@ function showResult(id) {
     ${s.mtf?.reason ? `<div class="k" style="margin-top:12px">Đa khung (MTF)</div><div class="detail-text">${esc(s.mtf.reason)}</div>` : ''}
     ${s.conclusion ? `<div class="k" style="margin-top:12px">Nhận định AI</div><div class="detail-text">${esc(s.conclusion)}</div>` : ''}
     ${s.liquidity ? `<div class="k" style="margin-top:12px">Thanh khoản</div><div class="detail-text">${esc(s.liquidity)}</div>` : ''}
-    <div class="hint" style="margin-top:12px">Tín hiệu chỉ mang tính tham khảo, không phải lời khuyên đầu tư. Trạng thái TP/SL được theo dõi khi trang đang mở.</div>`;
+    <div class="ref-note" role="note" style="margin-top:12px"><b>Tín hiệu chỉ để tham khảo.</b> Không phải lời khuyên đầu tư, bạn tự chịu trách nhiệm. <button type="button" data-trade="risk-info">Miễn trừ trách nhiệm</button></div>
+    <div class="hint" style="margin-top:8px">Trạng thái TP/SL được theo dõi khi trang đang mở.</div>`;
   openModal('result-modal');
 }
 

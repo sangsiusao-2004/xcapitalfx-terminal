@@ -840,6 +840,13 @@ button, a, select, input { touch-action: manipulation; }
 .m5-main:disabled { background: #232a35; color: #7b8798; cursor: not-allowed; }
 .mt-warn { margin: 12px 16px; padding: 12px 14px; border-radius: 10px; background: #3b2a06; color: #fde68a; line-height: 1.55; font-size: 14px; }
 #m5.simulated::before { content: 'BẢN XEM THỬ: sàn giả lập, số dư và lệnh không có thật. Đừng nhập mật khẩu MT5 thật.'; display: block; padding: 10px 16px; background: #7f1d1d; color: #fff; font-size: 14px; font-weight: 700; line-height: 1.45; }
+.ref-note { padding: 10px 12px; border: 1px solid #7c5a10; border-radius: 10px; background: #2a1f07; color: #fde68a; font-size: 13px; line-height: 1.5; }
+.ref-note b { color: #fff3c4; }
+.ref-note button, .legal-foot button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.sig-actions .ref-note { margin: 10px 0; }
+.m5-pane > .ref-note { margin: 16px 18px 18px; }
+.legal-foot { margin-top: 28px; padding: 14px 4px 4px; border-top: 1px solid var(--line, #1d222b); color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.m5-lock { max-width: 360px; margin: 0 auto; text-align: center; } .m5-lock > .ico { width: 34px; height: 34px; margin: 6px auto 0; color: var(--gold, #d4a73a); } .m5-lock .m5-pin { text-align: left; } .m5-link.danger { color: #f87171; }
 .mt-warn.err { background: #3a0f16; color: #fecdd3; }
 .mt-wait { display: flex; align-items: center; gap: 12px; color: var(--label); line-height: 1.5; }
 .mt-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: #60a5fa; animation: mtSpin .8s linear infinite; flex: none; }

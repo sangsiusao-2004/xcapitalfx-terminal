@@ -68,7 +68,8 @@ export async function refreshTrade() {
 }
 function applied(first) {
   updatedAt = Date.now();
-  if (first) ui.onData();
+  if (first) { ui.onData(); askTerms(); }
+  if (data.locked && sheet) closeSheet();
   const phase = cloudConn()?.phase || '';
   if (phase === 'ready' && hintedPhase === 'connecting') { tab = 'live'; picked = null; draftLogin = ''; ui.toast('Đã kết nối tài khoản MT5.'); }
   hintedPhase = phase;
@@ -90,10 +91,10 @@ function setHtml(el, html, force) {
 }
 
 // ---------- hộp thoại nhỏ: PIN, đồng ý, xác nhận ----------
-function ask({ title, html, ok, danger, run, cancel = 'Huỷ' }) {
+function ask({ title, html, ok, danger, run, cancel = 'Huỷ', must = false }) {
   closeDialog(false);
   return new Promise(resolve => {
-    dialog = { resolve, run, back: document.activeElement };
+    dialog = { resolve, run, must, back: document.activeElement };
     const box = $('#trade-dialog');
     box.innerHTML = `<div class="m5-dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${html}
       <div class="tm-error" id="dlg-error" role="alert"></div>
@@ -129,8 +130,8 @@ async function needPin() {
   if (unlockedLeft()) return true;
   if (!data.pinSet) {
     return ask({
-      title: 'Tạo mã PIN giao dịch', ok: 'Tạo mã PIN',
-      html: `<p>Mã PIN 6 số bảo vệ việc đặt lệnh. Người biết mật khẩu web vẫn không đặt lệnh được nếu không có mã này.</p>${pinInput('tm-pin1', 'Mã PIN mới')}${pinInput('tm-pin2', 'Nhập lại mã PIN')}`,
+      title: 'Tạo mật khẩu MT5 (mã PIN 6 số)', ok: 'Tạo mã PIN',
+      html: `<p>Đây là mật khẩu riêng của trang MT5, khác mật khẩu web và khác mật khẩu sàn. Người biết mật khẩu web vẫn không xem được tài khoản hay đặt lệnh nếu không có mã này.</p>${pinInput('tm-pin1', 'Mã PIN mới')}${pinInput('tm-pin2', 'Nhập lại mã PIN')}`,
       run: async () => {
         if ($('#tm-pin1').value !== $('#tm-pin2').value) throw new Error('Hai lần nhập chưa giống nhau.');
         data.unlockedUntil = (await postJson('/api/trade/pin/set', { pin: $('#tm-pin1').value })).unlockedUntil;
@@ -139,7 +140,7 @@ async function needPin() {
     });
   }
   return ask({
-    title: 'Nhập mã PIN giao dịch', ok: 'Tiếp tục',
+    title: 'Nhập mã PIN MT5', ok: 'Tiếp tục',
     html: `<p>Mở quyền giao dịch 15 phút trên thiết bị này.</p>${pinInput('tm-pin1', 'Mã PIN')}`,
     run: async () => { data.unlockedUntil = (await postJson('/api/trade/unlock', { pin: $('#tm-pin1').value })).unlockedUntil; },
   });
@@ -147,11 +148,21 @@ async function needPin() {
 // Cảnh báo rủi ro: phải đồng ý trước khi nối tài khoản hoặc đặt lệnh, máy chủ ghi lại ngày giờ.
 const RISK_HTML = `<ul class="m5-risk"><li>Web là <b>công cụ hỗ trợ phân tích và nhắc nhở</b>, không phải lời khuyên đầu tư, không cam kết lợi nhuận.</li>
   <li>Giao dịch ký quỹ rủi ro cao, bạn có thể mất toàn bộ số vốn. Kết quả trước đây không bảo đảm cho tương lai.</li>
-  <li>Bạn tự quyết định và tự chịu trách nhiệm về mọi lệnh, kể cả lệnh đặt qua nút "Trade ngay".</li>
+  <li>Bạn tự quyết định và tự chịu trách nhiệm về mọi lệnh, kể cả lệnh đặt qua nút "Trade ngay". X Capital không chịu trách nhiệm cho khoản lỗ phát sinh.</li>
   <li>Lệnh phụ thuộc mạng, máy chạy MT5 của X Capital và sàn: có thể chậm, trượt giá hoặc bị từ chối. Hãy luôn kiểm tra lại trong ứng dụng MT5.</li>
   <li>Mật khẩu MT5 của bạn được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối. Ngắt kết nối là xoá ngay.</li>
   <li>Hiện chỉ dùng cho <b>tài khoản demo</b>.</li></ul>`;
 const RISK_LINE = 'Công cụ hỗ trợ phân tích và nhắc nhở, không phải lời khuyên đầu tư. Bạn tự quyết định và tự chịu trách nhiệm về lệnh của mình.';
+const refBox = extra => `<div class="ref-note" role="note"><b>Chỉ để tham khảo.</b> ${extra} <button type="button" data-trade="risk-info">Xem miễn trừ trách nhiệm</button></div>`;
+// Vào web lần đầu: phải đồng ý rằng tín hiệu chỉ để tham khảo. Máy chủ ghi lại, không hỏi lại.
+const TERMS_HTML = `<ul class="m5-risk"><li>Mọi tín hiệu, mức giá vào, SL, TP, điểm Trade Quality và nhận định AI trên web <b>chỉ để tham khảo</b>, không phải lời khuyên đầu tư và có thể sai.</li>
+  <li>X Capital <b>không cam kết lợi nhuận</b>. Giao dịch vàng, forex, crypto có ký quỹ rủi ro cao, bạn có thể mất toàn bộ số vốn.</li>
+  <li>Bạn tự quyết định và <b>tự chịu trách nhiệm</b> về mọi giao dịch. X Capital không chịu trách nhiệm cho khoản lỗ phát sinh khi dùng thông tin trên web.</li>
+  <li>Giá và dữ liệu có thể chậm hoặc khác giá trên sàn của bạn.</li></ul>`;
+function askTerms() {
+  if (data.termsAccepted || dialog) return;
+  ask({ title: 'Miễn trừ trách nhiệm', ok: 'Tôi đã đọc và đồng ý', cancel: '', must: true, html: TERMS_HTML, run: async () => { await postJson('/api/trade/terms', { agree: true }); data.termsAccepted = true; } });
+}
 async function needConsent() {
   if (data.consented) return true;
   return ask({
@@ -218,6 +229,7 @@ const numIn = id => Number(String($(`#${id}`)?.value ?? '').replace(',', '.').tr
 async function openOrder(signalId) {
   await refreshTrade();
   if (!data) { ui.toast('Không tải được trạng thái MT5.', true); return; }
+  if (data.locked) { if (!(await needPin())) return; await refreshTrade(); }
   const online = data.connections.filter(c => c.online);
   if (!online.length) {
     const c = cloudConn();
@@ -253,7 +265,8 @@ function orderSheet() {
         ${stepper('m5-tp', px(p?.broker?.takeProfit ?? s.takeProfit1, d), 0.1, 'tp', 'TP')}</div>
       <div class="m5-chips"><span>Chốt lời</span>${['1', '2', '3'].map(n => `<button type="button" data-trade="tp" data-tp="${n}" aria-pressed="${sheet.tp === n}">TP${n}</button>`).join('')}<em id="m5-rr"></em></div>
       ${pending ? `<div class="m5-line"><span>Hết hạn</span><b>${esc(stamp(s.validUntil).slice(0, 16))}</b></div>` : ''}
-      <p class="m5-att">${pending ? 'Lệnh chờ tự xoá khi hết hạn. ' : 'Lệnh khớp theo giá thị trường của sàn, giá khớp có thể khác giá đang hiện. '}SL và TP luôn được gửi kèm. ${RISK_LINE}</p>
+      <p class="m5-att">${pending ? 'Lệnh chờ tự xoá khi hết hạn. ' : 'Lệnh khớp theo giá thị trường của sàn, giá khớp có thể khác giá đang hiện. '}SL và TP luôn được gửi kèm.</p>
+      ${refBox('Tín hiệu có thể sai. Bạn tự quyết định và tự chịu trách nhiệm về lệnh này.')}
       <div class="tm-error" id="tm-error" role="alert"></div>
       <button class="m5-main ${side}" type="button" data-trade="submit" disabled>${pending ? `Đặt ${side === 'buy' ? 'Buy' : 'Sell'} Limit` : `${side === 'buy' ? 'Buy' : 'Sell'} theo thị trường`}</button>`,
     after: paintPreview,
@@ -471,6 +484,12 @@ const waiting = text => `<div class="mt-wait" role="status"><i class="mt-spin"><
 const row = (k, v, cls = '') => `<div><span>${k}</span><b class="${cls}">${v}</b></div>`;
 
 // Bước 1: chọn sàn. Bước 2: số tài khoản và mật khẩu.
+function lockHtml() {
+  return `<div class="m5-pad m5-lock"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><h3>Trang MT5 đang khoá</h3><p class="m5-att">Nhập mã PIN 6 số để xem tài khoản và đặt lệnh trên thiết bị này.</p>
+    ${pinInput('mt-pin', 'Mã PIN MT5')}<div class="tm-error" id="mt-pin-error" role="alert"></div>
+    <button class="m5-main" type="button" data-trade="open-mt5">Mở khoá</button><button class="m5-link" type="button" data-trade="pin-forgot">Quên mã PIN?</button>
+    ${data.stopped ? '' : '<button class="m5-link danger" type="button" data-trade="stop">Dừng khẩn cấp</button>'}</div>`;
+}
 function loginHtml() {
   const c = cloudConn();
   if (!c && !data.cloud.enabled) return '<div class="m5-pad"><h3>Kết nối tự động chưa mở</h3><p class="m5-att">Tính năng này chưa được bật trên máy chủ. Hãy liên hệ quản trị viên.</p></div>';
@@ -498,7 +517,7 @@ function loginHtml() {
       <button type="button" class="m5-pick" data-trade="change-server"><span>Máy chủ</span><b>${esc(chosen.server)}</b><i aria-hidden="true">⌄</i></button></div>
     <div class="m5-pad"><button class="m5-link" type="button" data-trade="forgot">Quên mật khẩu?</button>
       <button class="m5-main" type="button" data-trade="connect" disabled>Đăng nhập</button>
-      <p class="m5-att">${RISK_LINE}</p>
+      ${refBox('Tín hiệu và công cụ trên web không phải lời khuyên đầu tư. Bạn tự chịu trách nhiệm về lệnh của mình.')}
       <p class="m5-att">Chỉ nhận tài khoản demo. Mật khẩu được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối cho bạn, xoá ngay khi bạn ngắt kết nối.</p></div>`;
 }
 const pickBtn = (s, broker) => `<button type="button" data-trade="pick-server" data-server="${esc(s)}" data-broker="${esc(broker)}">${esc(s)}${/demo|trial/i.test(s) ? '<i class="m5-demo">Demo</i>' : ''}</button>`;
@@ -532,7 +551,7 @@ function liveHtml() {
   const rows = c ? `<div class="m5-sum">${row('Số dư:', money(c.balance))}${row('Vốn:', money(c.equity))}${c.type === 'cloud' ? `${row('Ký quỹ:', money(c.margin))}${row('Ký quỹ còn lại:', money(c.freeMargin))}${c.margin > 0 ? row('Mức ký quỹ (%):', money(c.marginLevel), c.marginLevel < 100 ? 'm5-sell' : '') : ''}` : ''}</div>` : '';
   return `${rows}${c?.trouble ? `<div class="mt-warn">${esc(c.message)}</div>` : ''}${c?.blockedWhy ? `<div class="mt-warn">${esc(c.blockedWhy)}</div>` : ''}${data.stopped ? '<div class="mt-warn err">Đang dừng khẩn cấp: web không nhận lệnh mới. Mở lại ở tab Tài khoản.</div>' : ''}
     ${section('Vị thế', 'positions', pos, ext.filter(x => !x.pending))}${section('Lệnh', 'orders', pend, ext.filter(x => x.pending))}
-    ${open.length + ext.length ? '' : '<div class="m5-empty">Chưa có vị thế hay lệnh chờ.<br>Bấm dấu + để đặt lệnh theo tín hiệu mới nhất.</div>'}<p class="m5-att m5-legal">${RISK_LINE} <button type="button" data-trade="risk-info">Cảnh báo rủi ro</button></p>`;
+    ${open.length + ext.length ? '' : '<div class="m5-empty">Chưa có vị thế hay lệnh chờ.<br>Bấm dấu + để đặt lệnh theo tín hiệu mới nhất.</div>'}${refBox('Bạn tự quyết định và tự chịu trách nhiệm về mọi lệnh.')}`;
 }
 
 // ----- tab Lịch sử
@@ -559,7 +578,7 @@ function historyHtml() {
 function accountHtml() {
   const c = mainConn(); const left = unlockedLeft();
   const set = [
-    left ? ['lock', 'Khoá lại quyền giao dịch', `đang mở tới ${clock(data.unlockedUntil).slice(0, 5)}`] : data.pinSet ? ['unlock', 'Quyền giao dịch', 'đang khoá'] : null,
+    left ? ['lock', 'Khoá trang MT5 ngay', `đang mở tới ${clock(data.unlockedUntil).slice(0, 5)}`] : data.pinSet ? ['unlock', 'Quyền giao dịch', 'đang khoá'] : null,
     data.pinSet && ['pin-change', 'Đổi mã PIN'], data.pinSet && ['pin-forgot', 'Quên mã PIN'],
     ['risk-info', 'Cảnh báo rủi ro và miễn trừ trách nhiệm'],
     data.stopped ? ['resume', 'Cho đặt lệnh lại', 'đang dừng'] : ['stop', 'Dừng khẩn cấp', '', 'danger'],
@@ -611,10 +630,11 @@ function renderView() {
   // chưa đăng nhập thì chỉ có màn đăng nhập, như MT5
   $('#mt-login-view').hidden = connected && cloud?.phase === 'ready' || (Boolean(c) && !cloud);
   if (!$('#mt-login-view').hidden) {
-    if (cloud?.phase === 'sleeping') setHtml($('#mt-login-view'), `<div class="m5-pad">${waiting(esc(cloud.message))}</div>`);
+    if (data.locked) { setHtml($('#mt-login-view'), lockHtml()); loginDrawn = 'locked'; }
+    else if (cloud?.phase === 'sleeping') setHtml($('#mt-login-view'), `<div class="m5-pad">${waiting(esc(cloud.message))}</div>`);
     else {
       // đổi bước (đang nối → lỗi) thì phải vẽ lại dù ô mật khẩu đang được chọn, nếu không khách không thấy câu báo lỗi
-      const now = `${picked?.server || ''}|${cloud?.id || ''}|${cloud?.phase || ''}|${cloud?.message || ''}`;
+      const now = `mo|${picked?.server || ''}|${cloud?.id || ''}|${cloud?.phase || ''}|${cloud?.message || ''}`;
       setHtml($('#mt-login-view'), loginHtml(), now !== loginDrawn);
       loginDrawn = now;
       checkLoginForm();
@@ -743,8 +763,15 @@ const ACTIONS = {
   connect: () => connect(true),
   'get-link': async () => { data.cloud.link = (await postJson('/api/trade/cloud/link', { connectionId: cloudConn().id })).link; },
   unlock: () => needPin(),
-  lock: async () => { await postJson('/api/trade/lock', {}); ui.toast('Đã khoá quyền giao dịch trên mọi thiết bị.'); },
-  'risk-info': () => ask({ title: 'Cảnh báo rủi ro', ok: 'Đã hiểu', cancel: '', html: RISK_HTML }),
+  'open-mt5': async el => {
+    const box = $('#mt-pin'); setText('#mt-pin-error', '');
+    if (!/^\d{6}$/.test(box.value)) { setText('#mt-pin-error', 'Mã PIN gồm 6 chữ số.'); box.focus(); return; }
+    el.disabled = true;
+    try { await postJson('/api/trade/unlock', { pin: box.value }); box.blur(); } catch (err) { box.value = ''; setText('#mt-pin-error', err.answered ? err.message : 'Mất kết nối tới máy chủ. Thử lại.'); el.disabled = false; box.focus(); return; }
+    await refreshTrade();
+  },
+  lock: async () => { await postJson('/api/trade/lock', {}); ui.toast('Đã khoá trang MT5 trên mọi thiết bị.'); },
+  'risk-info': () => ask({ title: 'Miễn trừ trách nhiệm', ok: 'Đã hiểu', cancel: '', html: TERMS_HTML + RISK_HTML }),
   resume: async () => { if (await needPin()) await postJson('/api/trade/resume', {}); },
   stop: async () => {
     if (!(await ask({ title: 'Dừng khẩn cấp', ok: 'Dừng ngay', danger: true, html: '<p>Xoá mọi lệnh chờ và chặn lệnh mới. Vị thế đang chạy vẫn giữ nguyên với SL và TP đã đặt.</p>' }))) return;
@@ -778,7 +805,7 @@ const ACTIONS = {
   },
 };
 // các thao tác chỉ đổi giao diện, không cần tải lại trạng thái
-const LOCAL = new Set(['risk-info', 'open', 'close', 'dialog-ok', 'dialog-cancel', 'submit', 'retry', 'to-trade', 'tab', 'hist', 'period', 'frame', 'detail', 'outside', 'to-close', 'to-modify', 'to-bulk', 'to-chart', 'risk', 'tp', 'step', 'new', 'do-close', 'do-modify', 'pick-server', 'show-pass', 'forgot', 'reload', 'change-server']);
+const LOCAL = new Set(['open-mt5', 'risk-info', 'open', 'close', 'dialog-ok', 'dialog-cancel', 'submit', 'retry', 'to-trade', 'tab', 'hist', 'period', 'frame', 'detail', 'outside', 'to-close', 'to-modify', 'to-bulk', 'to-chart', 'risk', 'tp', 'step', 'new', 'do-close', 'do-modify', 'pick-server', 'show-pass', 'forgot', 'reload', 'change-server']);
 const SLOW = new Set(['connect', 'get-link', 'change-server']);
 
 async function act(name, el) {
@@ -811,9 +838,10 @@ export function initTrade(helpers) {
     if (event.target.id === 'm5-conn' && sheet) { sheet.connectionId = event.target.value; sheet.preview = null; drawSheet(true); loadPreview(); }
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { if (dialog) closeDialog(false); else if (sheet && !sheet.busy) closeSheet(); }
+    if (event.key === 'Escape') { if (dialog) { if (!dialog.must) closeDialog(false); } else if (sheet && !sheet.busy) closeSheet(); }
     if (event.key !== 'Enter' || !event.target.matches?.('input')) return;
     if (dialog) $('[data-trade="dialog-ok"]').click();
+    else if (event.target.id === 'mt-pin') $('[data-trade="open-mt5"]').click();
     else if (['mt-login', 'mt-pass'].includes(event.target.id)) $('[data-trade="connect"]').click();
   });
   // quay lại từ trang đăng nhập MT5: cập nhật ngay

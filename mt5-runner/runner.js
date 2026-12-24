@@ -183,6 +183,7 @@ async function main() {
   if (process.platform !== 'win32') throw new Error('Máy chạy MT5 chỉ chạy trên Windows.');
   if (!fs.existsSync(path.join(T.MT5_HOME, 'terminal64.exe'))) throw new Error(`Chưa thấy MT5 ở ${T.MT5_HOME}. Hãy cài MetaTrader 5 hoặc đặt MT5_HOME.`);
   fs.mkdirSync(DATA, { recursive: true });
+  await T.lockFolder();
   const token = crypto.createHash('sha256').update(loadToken()).digest();
   const server = http.createServer((req, res) => handle(req, res, token));
   // chiếm cổng trước: lỡ mở hai runner thì bản thứ hai dừng ngay, không đụng vào MT5 của bản đầu

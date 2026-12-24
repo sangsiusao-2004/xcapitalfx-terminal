@@ -85,7 +85,7 @@ async function route(req, res, url, { requireSession, readBody }) {
   const path = `${req.method} ${url.pathname.slice('/api/trade/'.length)}`;
   const body = req.method === 'POST' ? await readBody(req) : {};
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Dữ liệu gửi lên không hợp lệ.');
-  const withUnlock = out => { setUnlockCookie(req, res, out.token, out.until); return sendSuccess(res, { unlockedUntil: out.until }); };
+  const withUnlock = out => { setUnlockCookie(req, res, out.token, out.viewUntil); return sendSuccess(res, { unlockedUntil: out.until }); };
 
   if (path === 'GET ea-file' && eaEnabled()) {
     const file = fs.readFileSync(`${__dirname}/../mt5/XCapitalBridge.mq5`);
@@ -93,10 +93,18 @@ async function route(req, res, url, { requireSession, readBody }) {
     return res.end(file);
   }
 
+  // Có PIN mà chưa nhập trên thiết bị này: không trả số tài khoản, số dư hay lệnh nào
+  const locked = !trade.canView(email, token);
+  if (locked && ['GET candles', 'POST sync', 'POST preview', 'POST cloud/link'].includes(path)) throw new HttpError(403, 'Hãy nhập mã PIN để mở trang MT5.');
+  const view = () => {
+    const s = trade.status(email, token); const c = cloud.statusExtra(email);
+    return locked ? { locked: true, pinSet: true, consented: s.consented, termsAccepted: s.termsAccepted, stopped: s.stopped, limits: s.limits, unlockedUntil: 0, connections: [], orders: [], cloud: { enabled: c.enabled, simulated: c.simulated, limits: c.limits, link: '', suggestions: [] } } : { ...s, cloud: c };
+  };
+
   switch (path) {
     case 'GET status':
       if (url.searchParams.get('watch') === '1') cloud.watch(email);
-      return sendSuccess(res, { ...trade.status(email, token), cloud: cloud.statusExtra(email) });
+      return sendSuccess(res, view());
     case 'GET candles': {
       const id = url.searchParams.get('connectionId');
       return sendSuccess(res, isCloud(email, id) ? await cloud.candles(email, id, url.searchParams.get('tf')) : trade.candles(email, id));
@@ -112,6 +120,10 @@ async function route(req, res, url, { requireSession, readBody }) {
     case 'POST consent':
       if (body.agree !== true) throw new HttpError(400, 'Bạn cần đồng ý cảnh báo rủi ro.');
       trade.giveConsent(email);
+      return sendSuccess(res, {});
+    case 'POST terms':
+      if (body.agree !== true) throw new HttpError(400, 'Bạn cần đồng ý điều khoản sử dụng tín hiệu.');
+      trade.acceptTerms(email);
       return sendSuccess(res, {});
     case 'POST lock': trade.lock(email); return sendSuccess(res, {});
     case 'POST pin/set': return withUnlock(trade.setPin(email, body.pin));
@@ -153,7 +165,7 @@ async function route(req, res, url, { requireSession, readBody }) {
     case 'POST orders/bulk': return sendSuccess(res, await cloud.bulk(email, token, body.kind));
     case 'POST sync':
       await cloud.syncNow(email);
-      return sendSuccess(res, { ...trade.status(email, token), cloud: cloud.statusExtra(email) });
+      return sendSuccess(res, view());
     case 'POST stop':
       trade.stopAll(email);
       return sendSuccess(res, { notCancelled: await cloud.flushCancels(email) });

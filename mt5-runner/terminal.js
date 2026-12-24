@@ -41,6 +41,14 @@ function prepareCopy(dir) {
   }
 }
 
+// Chỉ người dùng Windows đang chạy và hệ thống được đọc thư mục này (khoá kết nối, mật khẩu đã mã hoá).
+function lockFolder() {
+  return new Promise((resolve, reject) => {
+    const me = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
+    execFile('icacls', [DATA, '/inheritance:r', '/grant:r', `${me}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F'], { windowsHide: true, timeout: 60000 }, err => (err ? reject(new Error('không đặt được quyền thư mục dữ liệu')) : resolve()));
+  });
+}
+
 // Biên dịch công cụ bằng MetaEditor có sẵn trong MT5; chỉ làm lại khi mã nguồn đổi.
 async function compileExpert() {
   const src = path.join(__dirname, `${EXPERT}.mq5`);
@@ -143,6 +151,8 @@ async function launchOnce(acc, password, chart, waitMs) {
   const dat = addressBook(acc.server);
   if (fs.existsSync(dat)) fs.copyFileSync(dat, path.join(dir, 'Config', 'servers.dat'));
   rm(commOf(acc.id));
+  // MT5 bản mới tự mở một cổng điều khiển trên máy (MCP); ta không dùng nên tắt
+  fs.writeFileSync(path.join(dir, 'Config', 'assistant.ini'), '\ufeff[MCP.MetaEditor]\r\nEnable=0\r\n[MCP.MetaTrader]\r\nEnable=0\r\n', 'utf16le');
   fs.writeFileSync(ini, ['[Common]', `Login=${acc.login}`, `Password=${password}`, `Server=${acc.server}`, 'KeepPrivate=0', 'NewsEnable=0', 'CertInstall=0',
     '[Experts]', 'AllowLiveTrading=1', 'AllowDllImport=0', 'Enabled=1', 'Account=0', 'Profile=0', '[StartUp]', `Expert=${EXPERT}`, `Symbol=${chart}`, 'Period=M5', ''].join('\r\n'), /[^\x20-\x7e]/.test(password) ? 'utf16le' : 'latin1');
   const child = spawn(path.join(dir, 'terminal64.exe'), ['/portable', `/config:${ini}`], { cwd: dir, stdio: 'ignore', windowsHide: true });
@@ -209,4 +219,4 @@ async function ask(id, fields, timeoutMs = 10000) {
   throw new RunnerError(503, 'NOT_RUN', 'MT5 chưa nhận yêu cầu');
 }
 
-module.exports = { DATA, MT5_HOME, RunnerError, sleep, seal, unseal, compileExpert, learnBroker, launch, stop, closeLeftovers, beat, ask, dirOf, rm, isRunning: id => isAlive(running.get(id)), verdict };
+module.exports = { DATA, MT5_HOME, RunnerError, sleep, seal, unseal, compileExpert, lockFolder, learnBroker, launch, stop, closeLeftovers, beat, ask, dirOf, rm, isRunning: id => isAlive(running.get(id)), verdict };

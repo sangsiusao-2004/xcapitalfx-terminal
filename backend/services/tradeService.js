@@ -17,6 +17,7 @@ const limits = () => ({
 });
 
 const UNLOCK_MS = 15 * 60 * 1000;
+const VIEW_MS = 60 * 60 * 1000; // sau khi nhập PIN: xem tài khoản 60 phút, đặt lệnh 15 phút
 const PIN_TRIES = 5;
 const PIN_LOCK_MS = 15 * 60 * 1000;
 const PAIR_CODE_MS = 10 * 60 * 1000;
@@ -80,8 +81,8 @@ function checkPin(email, pin, now) {
 
 function issueUnlock(u, now) {
   const token = randomId(24);
-  u.unlocks = [...u.unlocks.filter(x => x.until > now).slice(-4), { hash: sha(token), until: now + UNLOCK_MS }];
-  return { token, until: now + UNLOCK_MS };
+  u.unlocks = [...u.unlocks.filter(x => (x.viewUntil || x.until) > now).slice(-4), { hash: sha(token), until: now + UNLOCK_MS, viewUntil: now + VIEW_MS }];
+  return { token, until: now + UNLOCK_MS, viewUntil: now + VIEW_MS };
 }
 
 function setPin(email, pin, now = Date.now()) {
@@ -126,6 +127,12 @@ function unlockedUntil(email, token, now = Date.now()) {
   if (!token) return 0;
   const hit = userOf(email).unlocks.find(x => x.hash === sha(token) && x.until > now);
   return hit ? hit.until : 0;
+}
+
+// Xem số dư, lệnh, biểu đồ của tài khoản MT5: đã tạo PIN thì phải nhập PIN trên đúng thiết bị này.
+function canView(email, token, now = Date.now()) {
+  const u = userOf(email);
+  return !u.pin || Boolean(token && u.unlocks.some(x => x.hash === sha(token) && (x.viewUntil || x.until) > now));
 }
 
 function requireUnlocked(email, token, now) {
@@ -341,6 +348,15 @@ function giveConsent(email, now = Date.now()) {
   audit(email, 'consent', { version: CONSENT_VERSION });
   store.save();
 }
+// Đồng ý rằng tín hiệu chỉ để tham khảo: hỏi một lần khi vào web, ghi lại ngày giờ.
+const TERMS_VERSION = 't1';
+function acceptTerms(email, now = Date.now()) {
+  const u = userOf(email);
+  if (u.terms?.version === TERMS_VERSION) return;
+  u.terms = { version: TERMS_VERSION, at: new Date(now).toISOString() };
+  audit(email, 'terms', { version: TERMS_VERSION });
+  store.save();
+}
 function requireConsent(email) {
   if (userOf(email).consent?.version !== CONSENT_VERSION) throw bad('Bạn cần đọc và đồng ý cảnh báo rủi ro trước.');
 }
@@ -448,6 +464,7 @@ function status(email, token, now = Date.now()) {
   return {
     pinSet: Boolean(u.pin),
     consented: u.consent?.version === CONSENT_VERSION,
+    termsAccepted: u.terms?.version === TERMS_VERSION,
     unlockedUntil: unlockedUntil(email, token, now),
     stopped: u.stopped,
     limits: limits(),
@@ -467,7 +484,7 @@ function candles(email, connectionId) {
 }
 
 module.exports = {
-  setPin, changePin, clearPin, unlock, unlockedUntil, requireUnlocked, createPairing, pairEa, revokeConnection,
-  recordSignal, preview, createOrder, giveConsent, requireConsent, lock, stopAll, resume, heartbeat, report, status, candles, limits,
+  setPin, changePin, clearPin, unlock, unlockedUntil, canView, requireUnlocked, createPairing, pairEa, revokeConnection,
+  recordSignal, preview, createOrder, giveConsent, acceptTerms, requireConsent, lock, stopAll, resume, heartbeat, report, status, candles, limits,
   userOf, audit, setStatus, clean, randomId,
 };

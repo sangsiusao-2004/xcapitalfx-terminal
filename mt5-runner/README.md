@@ -28,3 +28,4 @@ vì mật khẩu của khách đi qua đường này. Không đưa khoá lên Gi
 - `find-broker.ps1`: bản MT5 mới chưa biết địa chỉ các sàn; tệp này gõ tên sàn vào cửa sổ tìm sàn của MT5 để lấy địa chỉ.
 - `companies.json`: tiền tố máy chủ → tên công ty trong MT5, để tìm một lần là ra. Danh bạ địa chỉ quét sẵn (nếu có) nằm ở `%LOCALAPPDATA%\XCapitalMT5\library`.
 - MetaQuotes chặn tạm nếu tìm sàn dồn dập: đừng quét hàng loạt, địa chỉ đã học thì được giữ lại.
+- Lúc khởi động, thư mục dữ liệu được siết quyền: chỉ người dùng đang chạy và hệ thống Windows đọc được. Cổng MCP của MT5 bị tắt.
