@@ -14,7 +14,7 @@ const S = { launches: 0, live: new Set(), asked: [], fail: null, launchError: nu
 Object.assign(T, {
   learnBroker: async () => true,
   launch: async a => { S.launches += 1; if (S.launchError) throw new T.RunnerError(400, S.launchError); S.live.add(a.id); },
-  stop: async id => { S.live.delete(id); }, isRunning: id => S.live.has(id), seal: async () => 'HOP-MA-HOA', unseal: async () => SECRET,
+  stop: async id => { S.live.delete(id); }, seal: async () => 'HOP-MA-HOA', unseal: async () => SECRET,
   beat: id => (S.live.has(id) ? { connected: true, login: '900123' } : null),
   ask: async (id, f) => { S.asked.push(f); if (S.fail) throw S.fail; return f.op === 'trade' ? { stringCode: 'TRADE_RETCODE_DONE', orderId: '77', positionId: '77' } : f.op === 'symbols' ? ['XAUUSD'] : []; },
 });

@@ -99,23 +99,25 @@ function learnBroker(server, broker) {
 const forgetBroker = server => { const all = readBrokers(); delete all[server.split('-')[0].trim().toLowerCase()]; fs.writeFileSync(brokersFile(), JSON.stringify(all, null, 1)); };
 
 // ---------------------------------------------------------------- tiến trình
-const running = new Map(); // id → child
-const isAlive = child => Boolean(child && child.exitCode === null && child.signalCode === null);
-
-async function closeWindow(child) {
-  if (!isAlive(child)) return;
-  const gone = new Promise(r => { child.once('exit', r); });
-  // đóng êm để MT5 ghi nốt nhật ký; không chịu tắt thì mới buộc dừng
-  execFile('taskkill', ['/PID', String(child.pid)], { windowsHide: true }, () => {});
-  await Promise.race([gone, sleep(12000)]);
-  if (isAlive(child)) { child.kill(); await Promise.race([gone, sleep(3000)]); }
+// Tìm theo thư mục chứ không theo mã tiến trình: MT5 tự cập nhật thì tắt đi rồi tự mở lại bằng tiến trình khác.
+// Đóng êm để MT5 ghi nốt nhật ký; không chịu tắt thì mới buộc dừng. Chỉ đụng tới MT5 nằm trong đúng thư mục được giao.
+const CLOSE = `$d=[Console]::In.ReadToEnd().Trim()
+if (-not $d.EndsWith('\\')) { exit 2 }
+for ($i=0; $i -lt 4; $i++) {
+  $all=@(Get-Process terminal64 -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) })
+  if ($all.Count -eq 0) { break }
+  foreach ($p in $all) { $null = taskkill /PID $p.Id 2>&1 }
+  foreach ($p in $all) { if (-not $p.WaitForExit(12000)) { $p.Kill(); $null=$p.WaitForExit(3000) } }
+  Start-Sleep -Milliseconds 700
 }
-async function stop(id) { const child = running.get(id); running.delete(id); await closeWindow(child); }
-
-// Runner tắt đột ngột thì MT5 cũ có thể còn chạy: chỉ đóng những bản nằm trong đúng thư mục dữ liệu của runner.
-async function closeLeftovers() {
-  await ps(['-Command', '$d=[Console]::In.ReadToEnd().Trim(); Get-Process terminal64 -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $null=$_.CloseMainWindow(); if (-not $_.WaitForExit(8000)) { $_.Kill() } }; exit 0'], DATA + path.sep);
+exit 0`;
+const closeUnder = dir => ps(['-Command', CLOSE], dir + path.sep);
+async function stop(id) {
+  await closeUnder(dirOf(id));
+  fs.rmSync(path.join(commOf(id), 'beat.json'), { force: true });
 }
+// Runner tắt đột ngột thì MT5 cũ có thể còn chạy
+const closeLeftovers = () => closeUnder(DATA);
 
 function beat(id) {
   try {
@@ -157,10 +159,10 @@ async function launchOnce(acc, password, chart, waitMs) {
     '[Experts]', 'AllowLiveTrading=1', 'AllowDllImport=0', 'Enabled=1', 'Account=0', 'Profile=0', '[StartUp]', `Expert=${EXPERT}`, `Symbol=${chart}`, 'Period=M5', ''].join('\r\n'), /[^\x20-\x7e]/.test(password) ? 'utf16le' : 'latin1');
   const child = spawn(path.join(dir, 'terminal64.exe'), ['/portable', `/config:${ini}`], { cwd: dir, stdio: 'ignore', windowsHide: true });
   child.on('error', () => {});
-  running.set(acc.id, child);
+  child.unref();
   try {
     const end = Date.now() + waitMs;
-    while (Date.now() < end && isAlive(child) && !acc.removed) {
+    while (Date.now() < end && !acc.removed) {
       const b = beat(acc.id);
       if (b?.connected && b.login === acc.login) return { kind: 'ok' };
       await sleep(250);
@@ -219,4 +221,4 @@ async function ask(id, fields, timeoutMs = 10000) {
   throw new RunnerError(503, 'NOT_RUN', 'MT5 chưa nhận yêu cầu');
 }
 
-module.exports = { DATA, MT5_HOME, RunnerError, sleep, seal, unseal, compileExpert, lockFolder, learnBroker, launch, stop, closeLeftovers, beat, ask, dirOf, rm, isRunning: id => isAlive(running.get(id)), verdict };
+module.exports = { DATA, MT5_HOME, RunnerError, sleep, seal, unseal, compileExpert, lockFolder, learnBroker, launch, stop, closeLeftovers, beat, ask, dirOf, rm, verdict };

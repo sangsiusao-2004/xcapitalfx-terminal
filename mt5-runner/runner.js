@@ -27,7 +27,7 @@ const persist = () => {
   fs.renameSync(`${FILE}.tmp`, FILE);
 };
 const find = id => { const a = accounts.find(x => x.id === id); if (!a) throw new RunnerError(404, 'NotFoundError', 'Trading account not found'); return a; };
-const connected = a => { const b = T.beat(a.id); return Boolean(b?.connected && b.login === a.login && T.isRunning(a.id)); };
+const connected = a => { const b = T.beat(a.id); return Boolean(b?.connected && b.login === a.login); };
 const view = a => ({ _id: a.id, name: a.name, login: a.login, server: a.server, region: 'local', state: a.state, connectionStatus: connected(a) ? 'CONNECTED' : a.badLogin ? 'DISCONNECTED_FROM_BROKER' : 'DISCONNECTED' });
 
 const jobs = new Map(); // mã giao dịch → { promise }: web gọi lại cùng mã thì không tạo trùng
