@@ -78,12 +78,12 @@ const MIN = 60 * 1000;
 // 'unsafe-inline' cho script vì trang chèn một đoạn bootstrap nội tuyến; style cũng nội tuyến nhiều chỗ.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://s3.tradingview.com https://www.tradingview.com",
+  "script-src 'self' 'unsafe-inline' https://s3.tradingview.com https://www.tradingview.com https://www.tradingview-widget.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: https:",
   "connect-src 'self' https: wss:",
-  "frame-src 'self' https://www.tradingview.com https://s.tradingview.com",
+  "frame-src 'self' https://www.tradingview.com https://s.tradingview.com https://www.tradingview-widget.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
