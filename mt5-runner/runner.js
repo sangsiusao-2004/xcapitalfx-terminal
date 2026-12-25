@@ -8,6 +8,8 @@ const T = require('./terminal');
 
 const { RunnerError, sleep, DATA } = T;
 const PORT = Number(process.env.MT5_RUNNER_PORT) || 39500;
+// Trong Docker phải nghe 0.0.0.0 của khu riêng đó; cổng ra ngoài vẫn chỉ mở cho 127.0.0.1 của máy chủ
+const HOST = process.env.MT5_RUNNER_HOST || '127.0.0.1';
 const MAX = Number(process.env.MT5_RUNNER_MAX) || 10; // mỗi bản MT5 tốn khoảng 200 MB RAM
 const FILE = path.join(DATA, 'accounts.json');
 const TOKEN_FILE = path.join(DATA, 'token.txt');
@@ -180,16 +182,18 @@ async function handle(req, res, token) {
 }
 
 async function main() {
-  if (process.platform !== 'win32') throw new Error('Máy chạy MT5 chỉ chạy trên Windows.');
+  if (!['win32', 'linux'].includes(process.platform)) throw new Error('Máy chạy MT5 chỉ chạy trên Windows hoặc Ubuntu.');
   if (!fs.existsSync(path.join(T.MT5_HOME, 'terminal64.exe'))) throw new Error(`Chưa thấy MT5 ở ${T.MT5_HOME}. Hãy cài MetaTrader 5 hoặc đặt MT5_HOME.`);
   fs.mkdirSync(DATA, { recursive: true });
   await T.lockFolder();
   const token = crypto.createHash('sha256').update(loadToken()).digest();
   const server = http.createServer((req, res) => handle(req, res, token));
   // chiếm cổng trước: lỡ mở hai runner thì bản thứ hai dừng ngay, không đụng vào MT5 của bản đầu
-  await new Promise((ok, no) => { server.once('error', no); server.listen(PORT, '127.0.0.1', ok); });
+  await new Promise((ok, no) => { server.once('error', no); server.listen(PORT, HOST, ok); });
+  await T.ready();
   await T.closeLeftovers();
   await T.compileExpert();
+  T.seedLibrary();
   try { accounts = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (err) { if (err.code !== 'ENOENT') throw err; }
   const dir = path.join(DATA, 'accounts');
   for (const d of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (/^[0-9a-f]{16}$/.test(d) && !accounts.some(a => a.id === d)) T.rm(path.join(dir, d)); // bản mở dở lần trước
@@ -197,7 +201,7 @@ async function main() {
   setInterval(supervise, 5000);
   // học trước địa chỉ các sàn hay dùng để khách đầu tiên khỏi chờ thêm nửa phút
   for (const s of String(process.env.MT5_WARM_BROKERS ?? 'GTCGlobalSA,GTCGlobalTrade').split(',').map(x => x.trim()).filter(Boolean)) T.learnBroker(s, '').catch(err => console.error('[mt5] tìm sàn:', err.message));
-  console.log(`[mt5] sẵn sàng tại http://127.0.0.1:${PORT}, tối đa ${MAX} tài khoản. Khoá kết nối: ${process.env.MT5_RUNNER_TOKEN ? 'biến MT5_RUNNER_TOKEN' : TOKEN_FILE}`);
+  console.log(`[mt5] sẵn sàng tại http://${HOST}:${PORT}, tối đa ${MAX} tài khoản. Khoá kết nối: ${process.env.MT5_RUNNER_TOKEN ? 'biến MT5_RUNNER_TOKEN' : TOKEN_FILE}`);
 }
 
 module.exports = { handle, supervise, list: () => accounts, file: FILE };

@@ -23,3 +23,7 @@ TradingAgents-CN-main/
 # file sinh ra khi biên dịch EA
 mt5/*.ex5
 mt5/*.log
+
+# goi cai Ubuntu: co phan mem cua MetaQuotes, khong dua len GitHub
+mt5-runner/ubuntu/goi/
+*.exe

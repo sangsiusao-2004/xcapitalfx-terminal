@@ -98,6 +98,7 @@ const SETUP_ERRORS = {
   E_SRV_NOT_FOUND: 'Không tìm thấy máy chủ này. Hãy chép đúng tên máy chủ ghi trong MT5.',
   E_AUTH: 'Sai số tài khoản, mật khẩu hoặc máy chủ. Hãy nhập lại.',
   E_NO_CONNECTION: 'Chưa vào được máy chủ của sàn. Sàn có thể đang bảo trì, hãy thử lại sau ít phút.',
+  E_MT5_OLD: 'Sàn yêu cầu bản MT5 mới hơn. Hãy báo cho quản trị viên.',
   E_SERVER_TIMEZONE: 'Chưa đọc được cấu hình của sàn. Hãy thử lại sau ít phút.',
   E_RESOURCE_SLOTS: 'Tài khoản này cần nhiều tài nguyên hơn mức cho phép. Hãy dùng tài khoản khác hoặc liên hệ hỗ trợ.',
   E_NO_SYMBOLS: 'Tài khoản này chưa được sàn cấp mã giao dịch nào. Hãy dùng tài khoản khác.',

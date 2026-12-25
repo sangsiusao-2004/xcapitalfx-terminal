@@ -1,12 +1,12 @@
-// Điều khiển từng bản MT5 riêng trên máy Windows: chuẩn bị thư mục, tự đăng nhập, đọc lỗi, gửi yêu cầu cho công cụ bên trong.
+// Điều khiển từng bản MT5 riêng (Windows, hoặc Ubuntu qua Wine): chuẩn bị thư mục, tự đăng nhập, đọc lỗi, gửi yêu cầu cho công cụ bên trong.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn, execFile } = require('child_process');
+const OS = require(process.platform === 'win32' ? './os-windows' : './os-linux');
 
 const sleep = ms => new Promise(r => { setTimeout(r, ms); });
-const DATA = path.resolve(process.env.MT5_RUNNER_DATA || path.join(process.env.LOCALAPPDATA || '.', 'XCapitalMT5'));
-const MT5_HOME = process.env.MT5_HOME || 'C:\\Program Files\\MetaTrader 5';
+const DATA = path.resolve(process.env.MT5_RUNNER_DATA || OS.dataDir());
+const MT5_HOME = process.env.MT5_HOME || OS.mt5Home;
 const BEAT_FRESH_MS = 15000;
 const EXPERT = 'XCapitalWorker';
 // Mỗi sàn đặt tên mã khác nhau; công cụ cần một biểu đồ của mã có thật để chạy
@@ -19,37 +19,37 @@ const dirOf = id => p('accounts', id);
 const commOf = id => path.join(dirOf(id), 'MQL5', 'Files', 'xc');
 const rm = f => fs.rmSync(f, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
-function ps(args, input) {
-  return new Promise((resolve, reject) => {
-    const child = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], { windowsHide: true, timeout: 90000 }, (err, out) => (err ? reject(new Error('powershell: ' + (err.killed ? 'quá giờ' : `mã ${err.code}`))) : resolve(out.trim())));
-    child.stdin.end(input || '');
-  });
-}
-// Mật khẩu được Windows mã hoá theo đúng người dùng của máy này (DPAPI); chép tệp sang máy khác không mở được.
-const DPAPI = mode => `Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()); [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${mode}($b,$null,'CurrentUser'))`;
-const seal = async text => ps(['-Command', DPAPI('Protect')], Buffer.from(text, 'utf8').toString('base64'));
-const unseal = async box => Buffer.from(await ps(['-Command', DPAPI('Unprotect')], box), 'base64').toString('utf8');
-
 // ---------------------------------------------------------------- chuẩn bị
+// Trên Ubuntu, bản MT5 mới có thể không chạy được với Wine đang cài. Vì vậy luôn mở đúng bản đã thử:
+// MT5 có tự cập nhật thì lần mở sau được trả về bản cũ. Muốn lên bản mới thì đóng gói lại và thử trước.
+const exeHash = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+let pinnedHash = '';
+function restorePinned(dir) {
+  const exe = path.join(dir, 'terminal64.exe');
+  if (!fs.existsSync(exe)) return;
+  pinnedHash = pinnedHash || exeHash(path.join(MT5_HOME, 'terminal64.exe'));
+  if (exeHash(exe) === pinnedHash) return;
+  console.log('[mt5] MT5 đã tự đổi phiên bản, trả về bản đã thử');
+  rm(exe);
+}
+// Danh bạ địa chỉ các sàn đi kèm gói cài: chép vào lần đầu
+function seedLibrary() {
+  const from = path.join(MT5_HOME, 'library');
+  if (!fs.existsSync(p('library')) && fs.existsSync(from)) fs.cpSync(from, p('library'), { recursive: true });
+}
 function prepareCopy(dir) {
   fs.mkdirSync(path.join(dir, 'Config'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'MQL5', 'Experts'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'MQL5', 'Files'), { recursive: true });
+  if (OS.pinned) restorePinned(dir);
   if (!fs.existsSync(path.join(dir, 'terminal64.exe'))) {
     fs.copyFileSync(path.join(MT5_HOME, 'terminal64.exe'), path.join(dir, 'terminal64.exe'));
     const lic = path.join(MT5_HOME, 'Config', 'terminal.lic');
-    if (fs.existsSync(lic)) fs.copyFileSync(lic, path.join(dir, 'Config', 'terminal.lic'));
+    if (OS.needsLicense && fs.existsSync(lic)) fs.copyFileSync(lic, path.join(dir, 'Config', 'terminal.lic'));
   }
 }
 
-// Chỉ người dùng Windows đang chạy và hệ thống được đọc thư mục này (khoá kết nối, mật khẩu đã mã hoá).
-function lockFolder() {
-  return new Promise((resolve, reject) => {
-    const me = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
-    execFile('icacls', [DATA, '/inheritance:r', '/grant:r', `${me}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F'], { windowsHide: true, timeout: 60000 }, err => (err ? reject(new Error('không đặt được quyền thư mục dữ liệu')) : resolve()));
-  });
-}
-
-// Biên dịch công cụ bằng MetaEditor có sẵn trong MT5; chỉ làm lại khi mã nguồn đổi.
+// Chỉ biên dịch lại công cụ khi mã nguồn đổi.
 async function compileExpert() {
   const src = path.join(__dirname, `${EXPERT}.mq5`);
   const hash = crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex');
@@ -57,8 +57,7 @@ async function compileExpert() {
   if (fs.existsSync(out) && fs.existsSync(mark) && fs.readFileSync(mark, 'utf8') === hash) return;
   fs.mkdirSync(p('build'), { recursive: true });
   rm(out);
-  fs.copyFileSync(src, p('build', `${EXPERT}.mq5`));
-  await new Promise(r => { execFile(path.join(MT5_HOME, 'MetaEditor64.exe'), [`/compile:${p('build', `${EXPERT}.mq5`)}`, `/log:${p('build', 'compile.log')}`], { windowsHide: true, timeout: 90000 }, r); });
+  await OS.compile(MT5_HOME, src, out, p('build', 'compile.log'));
   if (!fs.existsSync(out)) throw new Error(`Không biên dịch được ${EXPERT}. Xem ${p('build', 'compile.log')}`);
   fs.writeFileSync(mark, hash);
 }
@@ -87,7 +86,7 @@ function learnBroker(server, broker) {
     // "ICMarketsSC" → thêm "IC Markets SC": MT5 tìm theo tên công ty lẫn tên máy chủ
     const words = key.replace(/([a-z])([A-Z])/g, '$1 $2');
     const queries = [...new Set([COMPANIES[key.toLowerCase()], key, words, broker].map(x => String(x || '').replace(/[^\p{L}\p{N} .&()-]/gu, '').trim()).filter(x => x.length >= 2))];
-    const out = await ps(['-File', path.join(__dirname, 'find-broker.ps1'), '-Dir', p('finder'), '-Queries', queries.join('|')]);
+    const out = await OS.findBroker(p('finder'), queries);
     const found = Number(/found=(\d+)/.exec(out)?.[1]) || 0;
     console.log(`[mt5] tìm sàn ${key}: thêm ${found} công ty`);
     if (found) fs.writeFileSync(brokersFile(), JSON.stringify({ ...readBrokers(), [key.toLowerCase()]: Date.now() }, null, 1));
@@ -99,25 +98,12 @@ function learnBroker(server, broker) {
 const forgetBroker = server => { const all = readBrokers(); delete all[server.split('-')[0].trim().toLowerCase()]; fs.writeFileSync(brokersFile(), JSON.stringify(all, null, 1)); };
 
 // ---------------------------------------------------------------- tiến trình
-// Tìm theo thư mục chứ không theo mã tiến trình: MT5 tự cập nhật thì tắt đi rồi tự mở lại bằng tiến trình khác.
-// Đóng êm để MT5 ghi nốt nhật ký; không chịu tắt thì mới buộc dừng. Chỉ đụng tới MT5 nằm trong đúng thư mục được giao.
-const CLOSE = `$d=[Console]::In.ReadToEnd().Trim()
-if (-not $d.EndsWith('\\')) { exit 2 }
-for ($i=0; $i -lt 4; $i++) {
-  $all=@(Get-Process terminal64 -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) })
-  if ($all.Count -eq 0) { break }
-  foreach ($p in $all) { $null = taskkill /PID $p.Id 2>&1 }
-  foreach ($p in $all) { if (-not $p.WaitForExit(12000)) { $p.Kill(); $null=$p.WaitForExit(3000) } }
-  Start-Sleep -Milliseconds 700
-}
-exit 0`;
-const closeUnder = dir => ps(['-Command', CLOSE], dir + path.sep);
 async function stop(id) {
-  await closeUnder(dirOf(id));
+  await OS.closeUnder(dirOf(id));
   fs.rmSync(path.join(commOf(id), 'beat.json'), { force: true });
 }
 // Runner tắt đột ngột thì MT5 cũ có thể còn chạy
-const closeLeftovers = () => closeUnder(DATA);
+const closeLeftovers = () => OS.closeUnder(DATA);
 
 function beat(id) {
   try {
@@ -137,6 +123,7 @@ function verdict(lines, login) {
   if (net.some(l => /authorized on/i.test(l))) return { kind: 'no-chart' };
   if (/one.?time|otp/i.test(fail)) return { kind: 'error', code: 'ERR_OTP_REQUIRED' };
   if (/change.*password|password.*change/i.test(fail)) return { kind: 'error', code: 'E_PASSWORD_CHANGE_REQUIRED' };
+  if (/old version|version.*(old|not supported)/i.test(fail)) return { kind: 'error', code: 'E_MT5_OLD' };
   if (/disabled|expired/i.test(fail)) return { kind: 'error', code: 'E_TRADING_ACCOUNT_DISABLED' };
   if (/invalid|password|not found|unknown account/i.test(fail)) return { kind: 'error', code: 'E_AUTH' };
   if (net.length) return { kind: 'no-connection' };
@@ -146,8 +133,8 @@ function verdict(lines, login) {
 // Mở MT5 một lần. Trả về khi công cụ bên trong đã báo đúng tài khoản, hoặc lý do chưa vào được.
 async function launchOnce(acc, password, chart, waitMs) {
   const dir = dirOf(acc.id);
-  const ini = path.join(dir, 'start.ini');
-  const skip = readLog(acc.id).length;
+  const ini = OS.iniPath(dir);
+  const day = logFile(acc.id); const skip = readLog(acc.id).length;
   prepareCopy(dir);
   fs.copyFileSync(p('build', `${EXPERT}.ex5`), path.join(dir, 'MQL5', 'Experts', `${EXPERT}.ex5`));
   const dat = addressBook(acc.server);
@@ -157,22 +144,25 @@ async function launchOnce(acc, password, chart, waitMs) {
   fs.writeFileSync(path.join(dir, 'Config', 'assistant.ini'), '\ufeff[MCP.MetaEditor]\r\nEnable=0\r\n[MCP.MetaTrader]\r\nEnable=0\r\n', 'utf16le');
   fs.writeFileSync(ini, ['[Common]', `Login=${acc.login}`, `Password=${password}`, `Server=${acc.server}`, 'KeepPrivate=0', 'NewsEnable=0', 'CertInstall=0',
     '[Experts]', 'AllowLiveTrading=1', 'AllowDllImport=0', 'Enabled=1', 'Account=0', 'Profile=0', '[StartUp]', `Expert=${EXPERT}`, `Symbol=${chart}`, 'Period=M5', ''].join('\r\n'), /[^\x20-\x7e]/.test(password) ? 'utf16le' : 'latin1');
-  const child = spawn(path.join(dir, 'terminal64.exe'), ['/portable', `/config:${ini}`], { cwd: dir, stdio: 'ignore', windowsHide: true });
-  child.on('error', () => {});
-  child.unref();
+  fs.chmodSync(ini, 0o600);
+  const fresh = () => verdict(readLog(acc.id).slice(logFile(acc.id) === day ? skip : 0), acc.login);
+  OS.open(dir, ini);
+  let nextLook = 0;
   try {
     const end = Date.now() + waitMs;
     while (Date.now() < end && !acc.removed) {
       const b = beat(acc.id);
       if (b?.connected && b.login === acc.login) return { kind: 'ok' };
+      // nhật ký đã ghi rõ sàn từ chối thì báo ngay, không chờ hết giờ
+      if (Date.now() > nextLook) { nextLook = Date.now() + 1500; if (fresh().kind === 'error') break; }
       await sleep(250);
     }
   } finally { rm(ini); } // tệp có mật khẩu chỉ tồn tại trong lúc MT5 khởi động
   await stop(acc.id);
-  return acc.removed ? { kind: 'removed' } : verdict(readLog(acc.id).slice(skip), acc.login);
+  return acc.removed ? { kind: 'removed' } : fresh();
 }
 
-let slots = 2; const queue = []; // mở nhiều bản cùng lúc sẽ nghẽn máy
+let slots = OS.slots; const queue = []; // mở nhiều bản cùng lúc sẽ nghẽn máy
 async function withSlot(fn) {
   if (slots > 0) slots -= 1; else await new Promise(r => { queue.push(r); });
   try { return await fn(); } finally { const next = queue.shift(); if (next) next(); else slots += 1; }
@@ -182,7 +172,7 @@ const launch = (acc, password, justSearched = false) => withSlot(async () => {
   const charts = [...new Set([acc.chart, ...CHARTS].filter(Boolean))];
   let retried = 0;
   for (let i = 0; i < charts.length;) {
-    const r = await launchOnce(acc, password, charts[i], retried ? 50000 : 25000);
+    const r = await launchOnce(acc, password, charts[i], OS.waits[retried ? 1 : 0]);
     console.log(`[mt5] ${acc.id}: ${r.kind}${r.code ? ` ${r.code}` : ''}`); // không ghi số tài khoản hay mật khẩu
     if (r.kind === 'ok') { acc.chart = charts[i]; return; }
     if (r.kind === 'removed') throw new RunnerError(404, 'NotFoundError');
@@ -221,4 +211,4 @@ async function ask(id, fields, timeoutMs = 10000) {
   throw new RunnerError(503, 'NOT_RUN', 'MT5 chưa nhận yêu cầu');
 }
 
-module.exports = { DATA, MT5_HOME, RunnerError, sleep, seal, unseal, compileExpert, lockFolder, learnBroker, launch, stop, closeLeftovers, beat, ask, dirOf, rm, verdict };
+module.exports = { DATA, MT5_HOME, RunnerError, sleep, seal: OS.seal, unseal: OS.unseal, compileExpert, ready: OS.ready, seedLibrary, lockFolder: () => OS.lockFolder(DATA), learnBroker, launch, stop, closeLeftovers, beat, ask, dirOf, rm, verdict };
