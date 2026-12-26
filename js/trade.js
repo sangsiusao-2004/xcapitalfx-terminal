@@ -96,7 +96,7 @@ function ask({ title, html, ok, danger, run, cancel = 'Huỷ', must = false }) {
   return new Promise(resolve => {
     dialog = { resolve, run, must, back: document.activeElement };
     const box = $('#trade-dialog');
-    box.innerHTML = `<div class="m5-dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${html}
+    box.innerHTML = `<div class="m5-dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><div class="m5-dialog-body">${html}</div>
       <div class="tm-error" id="dlg-error" role="alert"></div>
       <div class="m5-dialog-foot">${cancel ? `<button type="button" data-trade="dialog-cancel">${esc(cancel)}</button>` : ''}<button type="button" class="${danger ? 'danger' : 'ok'}" data-trade="dialog-ok">${esc(ok)}</button></div></div>`;
     box.classList.add('open');

@@ -471,12 +471,9 @@ ${analysis.entryReason} ${riskLine} Lệnh sai khi giá chạm SL; chỉ vào kh
 }
 
 // Phần "Lý do thiết lập" của lệnh có hướng: ngắn gọn, mỗi mức giá ghi đúng căn cứ của nó.
-const BAR_MINUTES = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240, '1d': 1440 };
-function durationText(minutes) {
-  if (minutes >= 1440) return `${Math.round(minutes / 1440)} ngày`;
-  if (minutes >= 60) return `${Math.round(minutes / 6) / 10} giờ`;
-  return `${minutes} phút`;
-}
+// Lệnh chỉ có giá trị 10 phút kể từ lúc phân tích (js/terminal.js: PENDING_EXPIRE_MS dùng cùng con số);
+// lệnh chờ đặt sang MT5 cũng lấy hạn này nên sàn và web huỷ cùng lúc.
+const SIGNAL_VALID_MINUTES = 10;
 // Tên mốc nội bộ kiểu "4R" đổi sang chữ dễ hiểu.
 const targetText = name => String(name).replace(/^(\d+(?:\.\d+)?)R\b/, '$1 lần rủi ro');
 const upperFirst = t => String(t).charAt(0).toUpperCase() + String(t).slice(1);
@@ -503,8 +500,7 @@ function buildSetupNote({ context, a, plan, quality, labels }) {
     })),
   ];
 
-  const valid = durationText(st.validBars * (BAR_MINUTES[context.timeframe] || 60));
-  const cancel = `nến ${tf} đóng ${buy ? 'dưới' : 'trên'} ${priceText(st.stopLoss)}, hoặc quá ${valid}${st.entryType === 'pullback' ? ' chưa khớp' : ''}. Chạm TP1 thì dời SL về giá vào.`;
+  const cancel = `nến ${tf} đóng ${buy ? 'dưới' : 'trên'} ${priceText(st.stopLoss)}, hoặc quá ${SIGNAL_VALID_MINUTES} phút ${st.entryType === 'pullback' ? 'chưa khớp' : 'mà chưa vào lệnh'}. Chạm TP1 thì dời SL về giá vào.`;
 
   const warnings = [];
   if (!st.good) warnings.push(`TP1 lãi chỉ bằng ${st.rr[0]} lần rủi ro, cân nhắc bỏ qua.`);
@@ -645,7 +641,7 @@ async function analyzeSignal({ symbol, timeframe, riskSettings }) {
       orderType: st.entryType === 'pullback' ? `${analysis.direction} LIMIT` : analysis.direction,
       entry: st.entry, entryZone: st.entryZone, stopLoss: st.stopLoss,
       takeProfit1: st.takeProfit[0], takeProfit2: st.takeProfit[1], takeProfit3: st.takeProfit3,
-      validUntil: st.validUntil,
+      validUntil: Date.now() + SIGNAL_VALID_MINUTES * 60000,
       priceAtPlan: plan.price,
       indicators: { ...analysis.indicators, atr: st.atr },
       liquidity: `Đỉnh cấu trúc gần nhất ${plan.liquidity.swingHigh ?? '--'} (thanh khoản phe mua phía trên), đáy cấu trúc gần nhất ${plan.liquidity.swingLow ?? '--'} (thanh khoản phe bán phía dưới).`,

@@ -47,6 +47,8 @@ const { getCandles, goldOpen, _cache } = at('services/chartService.js');
   const btc = await getCandles('BTCUSDT', '1h');
   assert.strictEqual(btc.basis, 0);
   assert.strictEqual(btc.bars[btc.bars.length - 1][0] * 1000, clock, 'Bitcoin chạy cả cuối tuần');
+  assert.strictEqual((await getCandles('BTCUSDT', '1m', '5000')).bars.length, 5000, 'đủ nến 1 phút cho 3 ngày');
+  assert.strictEqual((await getCandles('BTCUSDT', '1m', '999999')).bars.length, 500, 'số nến lạ thì dùng mặc định');
   for (const [s, t] of [['XAGUSD', '1h'], ['XAUUSD', '1w'], ['XAUUSD', 'x'], ['constructor', '1h'], [null, null]]) assert.strictEqual(getCandles(s, t), null);
 
   _cache.clear(); oanda = NaN;

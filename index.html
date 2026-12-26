@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@500;600;700;800&family=Caveat:wght@700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@500;600;700;800&family=Caveat:wght@700&display=swap"></noscript>
-<link rel="stylesheet" href="/css/terminal.css?v=34">
+<link rel="stylesheet" href="/css/terminal.css?v=35">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3.5-4 3 2.5L20 7"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol><symbol id="i-signals" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3z"/></symbol><symbol id="i-structure" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-10"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></symbol><symbol id="i-news" viewBox="0 0 24 24"><path d="M5 5h11v14H7a2 2 0 0 1-2-2V5zM16 9h3v8a2 2 0 0 1-2 2M8 9h5M8 12.5h5M8 16h3"/></symbol><symbol id="i-assistant" viewBox="0 0 24 24"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4v-4H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></symbol><symbol id="i-realtime" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 20.5h6"/></symbol><symbol id="i-hub" viewBox="0 0 24 24"><path d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol></svg>
@@ -168,8 +168,8 @@
                 <div class="chart-pair" data-bind-text="pairName">Vàng/Dollar</div>
               </div>
               <div class="seg" role="group" aria-label="Kiểu biểu đồ">
-                <button type="button" data-action="chart-mode" data-chart-mode="plan" aria-pressed="false">Biểu đồ lệnh</button>
                 <button type="button" data-action="chart-mode" data-chart-mode="tv" aria-pressed="true">TradingView</button>
+                <button type="button" data-action="chart-mode" data-chart-mode="plan" aria-pressed="false">Biểu đồ lệnh</button>
               </div>
               <div class="feed"><span class="dot"></span><span data-bind-text="feed">Biểu đồ OANDA:XAUUSD</span></div>
             </div>
@@ -247,7 +247,7 @@
             <div class="pipe-step" data-step="3"><b>SCORING</b><span>Lọc đa khung, tính điểm chất lượng setup và vùng thanh khoản</span><span class="pipe-state"></span></div>
             <div class="pipe-step" data-step="4"><b>DECISION</b><span>Ra BUY / SELL LIMIT với Entry, SL, 3 mức TP; chưa đồng thuận thì WAIT</span><span class="pipe-state"></span></div>
           </div>
-          <div class="hint">Vốn 1.000 USD và rủi ro 1% chỉ là số mẫu — nhập số của bạn để tính tiền rủi ro mỗi lệnh. Lịch sử bên dưới chỉ lưu trên trình duyệt này, không phải thống kê hiệu quả.</div>
+          <div class="hint">Vốn 1.000 USD và rủi ro 1% chỉ là số mẫu — nhập số của bạn để tính tiền rủi ro mỗi lệnh. Lệnh chờ quá 10 phút chưa khớp thì bị huỷ. Lịch sử bên dưới lưu trên trình duyệt này, giữ 3 ngày rồi tự xoá.</div>
           <div class="risk-row">
             <label class="field"><span class="k">Vốn (USD)</span><input class="input" id="risk-balance" type="number" min="0" step="100" value="1000"></label>
             <label class="field"><span class="k">Risk % mỗi lệnh</span><input class="input" id="risk-percent" type="number" min="0.1" max="10" step="0.1" value="1"></label>
@@ -271,11 +271,10 @@
           <div><div class="eyebrow">Nhật ký</div><div class="page-title" style="font-size:17px">Lịch sử tín hiệu</div></div>
           <div class="btn-row" style="align-items:center">
             <span class="count-line"><span class="dot"></span><span id="history-count">0 tín hiệu</span></span>
-            <button class="btn ghost" data-action="clear-history" type="button">Xoá lịch sử</button>
           </div>
         </div>
         <div class="card table-wrap">
-          <table class="table">
+          <table class="table hist">
             <thead><tr><th>Thời gian</th><th>Setup</th><th>Entry</th><th>SL</th><th>TP</th><th>R:R</th><th>Risk</th><th>Quality</th><th>Grade</th><th>Trạng thái</th></tr></thead>
             <tbody id="history-body"></tbody>
           </table>
@@ -435,7 +434,7 @@
         </div>
       </section>
 
-      <footer class="legal-foot">Tín hiệu và phân tích trên X Capital AI chỉ để tham khảo, không phải lời khuyên đầu tư. Giao dịch có rủi ro mất vốn, bạn tự chịu trách nhiệm. <button type="button" data-trade="risk-info">Miễn trừ trách nhiệm</button></footer>
+      <footer class="legal-foot"><span class="lf-long">Tín hiệu và phân tích trên X Capital AI chỉ để tham khảo, không phải lời khuyên đầu tư. Giao dịch có rủi ro mất vốn, bạn tự chịu trách nhiệm.</span><span class="lf-short">Chỉ để tham khảo, có thể sai.</span> <button type="button" data-trade="risk-info">Miễn trừ trách nhiệm</button></footer>
     </div>
   </main>
 </div>
@@ -587,6 +586,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/terminal.js?v=42"></script>
+<script type="module" src="/js/terminal.js?v=43"></script>
 </body>
 </html>

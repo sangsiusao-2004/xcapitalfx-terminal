@@ -25,17 +25,18 @@ const ctx = {
   prefs: { balance: 1000, risk: 1, symbol: 'XAUUSD' },
   state: { history: [] },
   SYMBOLS: { XAUUSD: { digits: 2 }, BTCUSDT: { digits: 2 } },
-  dayKeyVN: d => new Date(d).toISOString().slice(0, 10),
+  dayKeyVN: d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }), currentPrice: () => ctx.price,
   saveHistory() {}, renderHistory() {}, renderSignalCard() {}, updateResultCard() {},
 };
 vm.createContext(ctx);
 const code = [
   grabConst('num'), grab('fmt'),
   grabConst('LADDER_CYCLE_MS'), grabConst('LADDER_LEGS'), grabConst('PENDING_EXPIRE_MS'),
-  grab('calculateRiskPlan'), grab('buildLadder'), grab('trackLadder'), grab('pendingDeadline'), grab('trackHistory'), grab('sizeText'),
+  grab('calculateRiskPlan'), grab('buildLadder'), grab('trackLadder'), grab('pendingDeadline'), grab('stepSignal'), grab('historyChanged'), grab('trackHistory'), grab('replaySignal'),
+  grabConst('HISTORY_DAYS'), grab('pruneHistory'), grabConst('STAT_GROUP'), grabConst('STAT_TEXT'), grab('statsHtml'), grab('isPlanDead'), grab('sizeText'),
   grabConst('CONTRACT'), grabConst('rrOf'), grab('planState'),
 ].join('\n');
-vm.runInContext(code + '\nthis.api = { calculateRiskPlan, buildLadder, trackLadder, trackHistory, sizeText, rrOf, fmt, planState };', ctx);
+vm.runInContext(code + '\nthis.api = { calculateRiskPlan, buildLadder, trackLadder, trackHistory, sizeText, rrOf, fmt, planState, replaySignal, pruneHistory, statsHtml, isPlanDead };', ctx);
 const api = ctx.api;
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
 
@@ -179,6 +180,57 @@ test('BUY: chạm SL', () => {
   api.trackHistory('XAUUSD', 3786);
   api.trackHistory('XAUUSD', 3780);
   assert.strictEqual(s.status, 'sl');
+});
+
+console.log('Quy tắc lịch sử lệnh');
+const MIN = 60000;
+const T0 = Date.parse('2026-12-24T03:00:00Z');
+const single = (extra = {}) => { const s = makeSignal('BUY', 3700, 3690, 3710, { takeProfit2: 3720, takeProfit3: 3730, createdAt: new Date(T0).toISOString(), ...extra }); ctx.state.history = [s]; return s; };
+const run = (s, ...prices) => { prices.forEach((p, i) => api.trackHistory('XAUUSD', p, T0 + (i + 1) * 1000)); return s.status; };
+test('đúng 10 phút không khớp thì huỷ, kể cả giá chạm Entry ngay sau đó', () => {
+  let s = single();
+  api.trackHistory('XAUUSD', 3705, T0 + 10 * MIN - 1);
+  assert.strictEqual(s.status, 'pending');
+  api.trackHistory('XAUUSD', 3699, T0 + 10 * MIN);
+  assert.strictEqual(s.status, 'expired');
+  s = single();
+  api.trackHistory('XAUUSD', 3699, T0 + 10 * MIN - 1);
+  assert.strictEqual(s.status, 'running', 'khớp ở giây cuối vẫn tính');
+  api.trackHistory('XAUUSD', 3702, T0 + 300 * MIN);
+  assert.strictEqual(s.status, 'running', 'đã khớp thì không bị huỷ theo 10 phút');
+  assert.strictEqual(api.isPlanDead(s), false);
+});
+test('chạm TP rồi quay đầu về SL: giữ TP cao nhất, kết thúc, không lên TP nữa', () => {
+  for (const [path, want] of [[[3700, 3711, 3689], 'tp1'], [[3700, 3711, 3721, 3689], 'tp2'], [[3700, 3711, 3721, 3731, 3689], 'tp3'], [[3700, 3689, 3731], 'sl']]) {
+    const s = single();
+    assert.strictEqual(run(s, ...path), want);
+    assert(s.closedAt && api.isPlanDead(s));
+    assert.strictEqual(run(s, 3735), want, 'lệnh đã kết thúc thì không đổi nữa');
+  }
+});
+test('SELL đối xứng', () => {
+  const s = makeSignal('SELL', 3700, 3710, 3690, { takeProfit2: 3680, takeProfit3: 3670, createdAt: new Date(T0).toISOString() });
+  ctx.state.history = [s];
+  assert.strictEqual(run(s, 3700, 3689, 3711, 3660), 'tp1');
+});
+const bar = (m, o, h, l, c) => [(T0 + m * MIN) / 1000, o, h, l, c];
+const replay = (s, bars, from = T0) => { api.replaySignal(s, bars, from, T0 + 600 * MIN); return s.status; };
+test('đóng trang rồi quay lại: dò bằng nến ra đúng kết quả', () => {
+  assert.strictEqual(replay(single(), [bar(0, 3705, 3706, 3704, 3705), bar(3, 3704, 3704, 3699, 3702), bar(20, 3702, 3712, 3701, 3711), bar(40, 3711, 3711, 3688, 3689)]), 'tp1');
+  assert.strictEqual(replay(single(), [bar(3, 3705, 3706, 3701, 3705), bar(9, 3705, 3706, 3702, 3705), bar(10, 3705, 3705, 3690, 3691)]), 'expired', 'khớp sau 10 phút không tính');
+  assert.strictEqual(replay(single(), [bar(3, 3704, 3715, 3699, 3702)]), 'running', 'đỉnh trong nến khớp có thể có trước lúc khớp');
+  assert.strictEqual(replay(single(), [bar(3, 3704, 3704, 3699, 3702), bar(5, 3702, 3712, 3688, 3700)]), 'sl', 'một nến chạm cả hai thì không ghi thắng');
+  assert.strictEqual(replay(single(), [bar(1, 3705, 3705, 3680, 3705)], T0 + 5 * MIN), 'pending', 'nến trước mốc đã theo dõi thì bỏ qua');
+});
+test('thống kê cộng lại đủ tổng', () => {
+  const text = api.statsHtml(['tp1', 'tp2', 'tp3', 'sl', 'expired', 'running', 'pending', 'wait'].map(status => ({ status }))).replace(/<[^>]+>/g, '');
+  assert.strictEqual(text, '8 tín hiệu ( 3 win, 1 loss, 1 huỷ, 2 đang mở, 1 đứng ngoài )');
+  assert.strictEqual(api.statsHtml([]).replace(/<[^>]+>/g, ''), '0 tín hiệu ( 0 win, 0 loss, 0 huỷ )');
+});
+test('chỉ giữ hôm nay và 2 ngày trước', () => {
+  ctx.state.history = [0, 1, 2, 3, 9].map(d => ({ id: d, createdAt: new Date(Date.now() - d * 86400000).toISOString() }));
+  api.pruneHistory();
+  assert.strictEqual(ctx.state.history.map(s => s.id).join(), '0,1,2');
 });
 
 console.log('Quy đổi lot');

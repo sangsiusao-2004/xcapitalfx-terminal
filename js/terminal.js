@@ -50,10 +50,14 @@ const SHARED_PREFS_KEY = 'xc_prefs_v1'; // bản cũ dùng chung cho mọi tài 
 const HISTORY_KEY = `xc_signal_history_v2:${getUser().email}`;
 const COOLDOWN_KEY = `xc_cooldown_until:${getUser().email}`;
 const WELCOME_KEY = 'xc_welcome_hidden';
-const HISTORY_LIMIT = 50;
+const SEEN_KEY = `xc_track_seen:${getUser().email}`;
+const HISTORY_LIMIT = 300;
+const HISTORY_DAYS = 3; // giữ hôm nay và 2 ngày trước, cũ hơn thì tự xoá
 const STRUCTURE_REFRESH_MS = 60000;
 const CAL_REFRESH_MS = 180000; // số thực tế vừa ra tự hiện, khỏi bấm làm mới
-const PENDING_EXPIRE_MS = 24 * 60 * 60 * 1000;
+const PENDING_EXPIRE_MS = 10 * 60 * 1000; // sau 10 phút không khớp Entry thì lệnh bị huỷ (backend/services/aiService.js: SIGNAL_VALID_MINUTES)
+const TRACK_GAP_MS = 20000; // không thấy giá lâu hơn mức này thì dò lại bằng nến 1 phút
+const CATCHUP_RETRY_MS = 30000;
 const TELEGRAM_URL = 'https://t.me/VipLEVIATHANFX';
 const PIPE_STEP_MS = 650;
 const LADDER_CYCLE_MS = 10 * 60 * 1000; // một nhịp chuỗi lệnh: 10 phút chờ khớp L1
@@ -88,19 +92,19 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 // ---------- tiện ích ----------
 function loadPrefs() {
-  const defaults = { symbol: 'XAUUSD', tf: '1h', source: 'auto', mode: 'plan', balance: 1000, risk: 1, ladder: false };
+  const defaults = { symbol: 'XAUUSD', tf: '1h', source: 'auto', mode: 'native', balance: 1000, risk: 1, ladder: false };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || sharedPrefs() || '{}');
     const merged = { ...defaults, ...saved };
     // Mặc định cũ 'tv' làm biểu đồ (TVC) lệch với giá (OANDA): chuyển một lần sang nguồn khớp.
     if (!saved.v && saved.source === 'tv') merged.source = 'auto';
-    // Biểu đồ lệnh thành mặc định: chuyển một lần cho người đang ở mặc định cũ, ai tự chọn kiểu khác thì giữ.
-    if (!(saved.v >= 3) && saved.mode === 'native') merged.mode = 'plan';
+    // Mở hoặc tải lại trang luôn vào TradingView; biểu đồ lệnh chỉ hiện khi khách bấm chọn hoặc vừa phân tích.
+    if (merged.mode === 'plan') merged.mode = merged.tvMode;
     merged.v = 3;
     if (!SYMBOLS[merged.symbol]) merged.symbol = defaults.symbol;
     if (!TF_LABEL[merged.tf]) merged.tf = defaults.tf;
     if (!SOURCE_FEED[merged.source]) merged.source = defaults.source;
-    if (!['native', 'hybrid', 'plan'].includes(merged.mode)) merged.mode = defaults.mode;
+    if (!['native', 'hybrid'].includes(merged.mode)) merged.mode = defaults.mode;
     return merged;
   } catch {
     return defaults;
@@ -170,6 +174,7 @@ function viewFromPath() {
 function setView(view, { push = true } = {}) {
   if (!VIEWS.includes(view)) view = 'chart';
   state.view = view;
+  $('#content').dataset.screen = view;
   $$('[data-view-panel]').forEach(p => p.classList.toggle('active', p.dataset.viewPanel === view));
   $$('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   document.title = `${VIEW_TITLE[view]} · X Capital AI`;
@@ -187,7 +192,8 @@ function onViewShown(view) {
   if (view === 'calendar') loadCalendar();
   if (view === 'news') loadNews();
   if (view === 'mt5') refreshTrade();
-  if (view === 'assistant') setTimeout(() => $('#chat-input')?.focus(), 50);
+  // điện thoại: không tự đặt con trỏ, kẻo bàn phím bật lên che khung chat
+  if (view === 'assistant' && window.matchMedia('(pointer: fine)').matches) setTimeout(() => $('#chat-input')?.focus(), 50);
 }
 
 // ---------- điều khiển (mã, khung, nguồn, chế độ) ----------
@@ -413,7 +419,8 @@ function flashPrice(el, up) {
 function onQuotes(list) {
   for (const q of list) quotes[q.symbol] = { ...q, price: Number(q.price), change: Number(q.change) };
   buildTicker(CONFIG.WATCH_SYMBOLS, watchPrices);
-  for (const q of list) if (SYMBOLS[q.symbol]) trackHistory(q.symbol, Number(q.price));
+  feedAt = Date.now();
+  for (const q of list) if (SYMBOLS[q.symbol]) settle(q.symbol);
   for (const q of list) planChart?.tick(q.symbol, Number(q.price), q.status);
   if (list.some(q => q.symbol === prefs.symbol)) showPrice();
 }
@@ -555,7 +562,7 @@ function loadHistory() {
 }
 function saveHistory() {
   state.history = state.history.slice(0, HISTORY_LIMIT);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(state.history));
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(state.history)); } catch (err) { console.warn('Không lưu được lịch sử:', err.message); }
 }
 
 function normalizeSignal(raw) {
@@ -612,52 +619,144 @@ const STATUS = {
   tp2: ['Chạm TP2', 'win'],
   tp3: ['Chạm TP3', 'win'],
   sl: ['Chạm SL', 'loss'],
-  expired: ['Hết hạn', 'muted'],
+  expired: ['Đã huỷ', 'muted'],
   wait: ['Đứng ngoài', 'wait'],
 };
 
-// Hạn chờ khớp: theo validUntil máy chủ gửi (lệnh chờ theo xu hướng có hạn vài nến), nếu không có thì 24 giờ.
-function pendingDeadline(item) {
-  const v = Number(item.validUntil);
-  return Number.isFinite(v) && v > 0 ? v : new Date(item.createdAt).getTime() + PENDING_EXPIRE_MS;
+const STAT_GROUP = { tp1: 'win', tp2: 'win', tp3: 'win', sl: 'loss', expired: 'cancel', pending: 'open', running: 'open', wait: 'wait' };
+const STAT_TEXT = [['win', 'win'], ['loss', 'loss'], ['cancel', 'huỷ'], ['open', 'đang mở'], ['wait', 'đứng ngoài']];
+// "22 tín hiệu ( 20 win, 1 loss, 1 huỷ )"; lệnh đang mở và lần đứng ngoài chỉ ghi khi có, để cộng lại luôn đủ tổng.
+function statsHtml(items) {
+  const n = {};
+  items.forEach(s => { const g = STAT_GROUP[s.status] || 'wait'; n[g] = (n[g] || 0) + 1; });
+  const parts = STAT_TEXT.filter(([g]) => n[g] || ['win', 'loss', 'cancel'].includes(g)).map(([g, text]) => `<span class="st-${g}">${n[g] || 0} ${text}</span>`);
+  return `<b>${items.length}</b> tín hiệu ( ${parts.join(', ')} )`;
 }
 
-// Theo dõi trạng thái lệnh theo giá realtime (chỉ chạy khi trang đang mở).
-function trackHistory(sym, price) {
+// Tự xoá theo ngày giờ Việt Nam: luôn còn đủ trọn hôm nay và 2 ngày trước.
+function pruneHistory() {
+  const oldest = dayKeyVN(Date.now() - (HISTORY_DAYS - 1) * 86400000);
+  const keep = state.history.filter(s => dayKeyVN(s.createdAt) >= oldest);
+  if (keep.length === state.history.length) return false;
+  state.history = keep;
+  saveHistory();
+  return true;
+}
+
+// Hạn chờ khớp: 10 phút kể từ lúc phân tích.
+function pendingDeadline(item) {
+  return item.ladder ? new Date(item.ladder.expiresAt).getTime() : new Date(item.createdAt).getTime() + PENDING_EXPIRE_MS;
+}
+
+// Một bước giá của một lệnh: chờ khớp → đang chạy → TP cao nhất đã chạm, hoặc SL. Trả về true nếu có thay đổi.
+// Đã chạm TP rồi quay đầu về SL thì lệnh kết thúc nhưng vẫn ghi nhận TP cao nhất.
+function stepSignal(item, price, at) {
+  if (item.closedAt || ['wait', 'sl', 'tp3', 'expired'].includes(item.status)) return false;
+  const buy = item.direction === 'BUY';
+  const entry = num(item.entry);
+  const sl = num(item.stopLoss);
+  const when = new Date(at).toISOString();
+  if (item.status === 'pending' && at >= pendingDeadline(item)) { item.status = 'expired'; return true; }
+  let changed = Boolean(item.ladder) && trackLadder(item, price, at);
+  if (item.status === 'pending' && !item.ladder) {
+    const isLimit = /LIMIT/.test(item.orderType || '');
+    const filled = buy ? (isLimit ? price <= entry : price >= entry) : (isLimit ? price >= entry : price <= entry);
+    if (filled) { item.status = 'running'; item.filledAt = when; changed = true; }
+  }
+  if (item.status === 'pending') return changed;
+  if (Number.isFinite(sl) && (buy ? price <= sl : price >= sl)) {
+    if (item.status === 'running') item.status = 'sl';
+    item.closedAt = when;
+    return true;
+  }
+  const rank = { running: -1, tp1: 0, tp2: 1 }[item.status] ?? -1;
+  const tps = [item.takeProfit1, item.takeProfit2, item.takeProfit3].map(num);
+  for (let i = 2; i > rank; i -= 1) {
+    if (!Number.isFinite(tps[i]) || (buy ? price < tps[i] : price > tps[i])) continue;
+    item.status = `tp${i + 1}`;
+    if (i === 2) item.closedAt = when;
+    return true;
+  }
+  return changed;
+}
+
+function historyChanged() {
+  saveHistory();
+  renderHistory();
+  renderSignalCard();
+}
+
+function trackHistory(sym, price, at = Date.now()) {
   if (!Number.isFinite(price)) return;
   let changed = false;
-  state.history.forEach(item => {
-    if (item.symbol !== sym || ['wait', 'sl', 'tp3', 'expired'].includes(item.status)) return;
-    const buy = item.direction === 'BUY';
-    const entry = num(item.entry);
-    const sl = num(item.stopLoss);
-    const tps = [item.takeProfit1, item.takeProfit2, item.takeProfit3].map(num);
-    if (item.ladder) {
-      if (trackLadder(item, price)) changed = true;
-      if (item.status === 'pending') return;
-    }
-    if (item.status === 'pending') {
-      const isLimit = /LIMIT/.test(item.orderType || '');
-      const filled = buy ? (isLimit ? price <= entry : price >= entry) : (isLimit ? price >= entry : price <= entry);
-      if (filled) { item.status = 'running'; item.filledAt = new Date().toISOString(); changed = true; }
-      else if (Date.now() > pendingDeadline(item)) { item.status = 'expired'; changed = true; }
-      return;
-    }
-    const hitSl = Number.isFinite(sl) && (buy ? price <= sl : price >= sl);
-    if (hitSl && item.status === 'running') { item.status = 'sl'; item.closedAt = new Date().toISOString(); changed = true; return; }
-    for (let i = 2; i >= 0; i -= 1) {
-      const tp = tps[i];
-      if (!Number.isFinite(tp)) continue;
-      const hit = buy ? price >= tp : price <= tp;
-      const rank = { running: -1, tp1: 0, tp2: 1, tp3: 2 }[item.status] ?? -1;
-      if (hit && i > rank) { item.status = `tp${i + 1}`; if (i === 2) item.closedAt = new Date().toISOString(); changed = true; break; }
-    }
-  });
-  if (changed) {
-    saveHistory();
-    renderHistory();
-    renderSignalCard();
+  state.history.forEach(item => { if (item.symbol === sym && stepSignal(item, price, at)) changed = true; });
+  if (changed) historyChanged();
+}
+
+// Dò lại một lệnh bằng nến 1 phút cho quãng không nhìn thấy giá. bars: [giây, mở, cao, thấp, đóng].
+// Một nến chạm cả SL lẫn TP thì không biết bên nào trước, nên tính SL (không ghi thắng khi chưa chắc).
+function replaySignal(item, bars, from, now = Date.now()) {
+  const buy = item.direction === 'BUY';
+  let changed = false;
+  const step = (price, at) => { if (stepSignal(item, price, at)) changed = true; };
+  for (const [sec, open, high, low, close] of bars) {
+    const t = sec * 1000;
+    const end = Math.min(t + 59999, now);
+    if (t + 60000 <= from || t > now) continue;
+    if (t < from) { step(close, end); continue; } // nến dở dang: chỉ giá đóng chắc chắn nằm sau mốc
+    const waiting = item.status === 'pending';
+    if (waiting && pendingDeadline(item) < t + 60000) { step(open, t); step(close, end); continue; }
+    step(buy ? low : high, t);
+    // vừa khớp trong nến này: đỉnh/đáy phía TP có thể xảy ra trước lúc khớp nên không tính
+    if (!waiting || item.status === 'pending') step(buy ? high : low, t);
+    step(close, end);
   }
+  return changed;
+}
+
+let feedAt = 0; // lần gần nhất máy chủ báo giá còn sống
+let seen = loadSeen(); // mã → lần cuối theo dõi được giá, để biết đã bỏ lỡ quãng nào
+let seenSavedAt = 0;
+const catchUpAfter = {}; // mã → sớm nhất lúc nào được dò lại
+function loadSeen() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '{}') || {}; } catch { return {}; } }
+function saveSeen() { seenSavedAt = Date.now(); try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* hết chỗ lưu */ } }
+
+const trackedFrom = item => Math.max(seen[item.symbol] || 0, new Date(item.createdAt).getTime(), item.filledAt ? new Date(item.filledAt).getTime() : 0);
+const openSignals = sym => state.history.filter(s => s.symbol === sym && !s.closedAt && ['pending', 'running', 'tp1', 'tp2'].includes(s.status));
+
+// Có giá mới thì theo dõi tiếp; vừa bỏ lỡ một quãng thì dò lại quãng đó trước. Mất kết nối thì chờ, không đoán.
+function settle(sym) {
+  const now = Date.now();
+  if (document.hidden || now - feedAt > 10000 || feedState.stale.includes(sym) || !quotes[sym]) return;
+  if (openSignals(sym).some(s => now - trackedFrom(s) > TRACK_GAP_MS)) { catchUp(sym); return; }
+  seen[sym] = now;
+  trackHistory(sym, quotes[sym].price, now);
+}
+
+async function catchUp(sym) {
+  if (Date.now() < (catchUpAfter[sym] || 0)) return;
+  catchUpAfter[sym] = Infinity;
+  try {
+    const minutes = (Date.now() - Math.min(...openSignals(sym).map(trackedFrom))) / 60000;
+    const data = await getJson(`/api/market/candles?symbol=${sym}&interval=1m&bars=${minutes < 480 ? 500 : minutes < 1440 ? 1500 : 5000}`);
+    const now = Date.now();
+    const changed = openSignals(sym).filter(s => replaySignal(s, data.bars, trackedFrom(s), now)).length > 0;
+    seen[sym] = now;
+    saveSeen();
+    catchUpAfter[sym] = 0;
+    if (changed) historyChanged();
+  } catch {
+    catchUpAfter[sym] = Date.now() + CATCHUP_RETRY_MS;
+  }
+}
+
+// Mỗi giây: huỷ lệnh quá 10 phút kể cả khi giá đứng yên, và xoá lịch sử quá hạn.
+let historyDay = '';
+function settleAll() {
+  new Set(state.history.map(s => s.symbol)).forEach(settle);
+  if (Date.now() - seenSavedAt > 5000) saveSeen();
+  const day = dayKeyVN(new Date());
+  if (day !== historyDay) { historyDay = day; pruneHistory(); renderHistory(); renderSignalCard(); }
 }
 
 // ---------- chuỗi lệnh (L1/L2/L3) ----------
@@ -692,24 +791,21 @@ function buildLadder(s) {
   };
 }
 
-function trackLadder(item, price) {
+function trackLadder(item, price, at) {
   const sell = item.direction === 'SELL';
   let changed = false;
   item.ladder.legs.forEach(leg => {
     if (leg.filled || !['pending', 'running'].includes(item.status)) return;
     if (sell ? price >= leg.price : price <= leg.price) {
       leg.filled = true;
-      leg.filledAt = new Date().toISOString();
+      leg.filledAt = new Date(at).toISOString();
       changed = true;
     }
   });
   if (item.status === 'pending') {
     if (item.ladder.legs.some(leg => leg.filled)) {
       item.status = 'running';
-      item.filledAt = new Date().toISOString();
-      changed = true;
-    } else if (Date.now() > new Date(item.ladder.expiresAt).getTime()) {
-      item.status = 'expired';
+      item.filledAt = new Date(at).toISOString();
       changed = true;
     }
   }
@@ -735,10 +831,10 @@ function latestSignal(sym = prefs.symbol) {
   return state.history.find(item => item.symbol === sym) || null;
 }
 
-// Lệnh đã xong, hết hạn hoặc giá đã chạy khỏi kế hoạch.
+// Lệnh đã xong, bị huỷ, hoặc còn chờ mà giá đã chạy khỏi kế hoạch. Lệnh đã khớp thì hạn 10 phút không còn tác dụng.
 function isPlanDead(s) {
-  const st = s.direction === 'WAIT' ? { dead: false } : planState({ direction: s.direction, validUntil: s.validUntil, stopLoss: s.stopLoss, takeProfit1: s.takeProfit1, priceAtPlan: s.priceAtPlan }, s.status === 'pending' ? currentPrice(s.symbol) : NaN);
-  return st.dead || ['expired', 'sl', 'tp3'].includes(s.status);
+  if (s.closedAt || ['expired', 'sl', 'tp3'].includes(s.status)) return true;
+  return s.status === 'pending' && planState({ direction: s.direction, validUntil: pendingDeadline(s), stopLoss: s.stopLoss, takeProfit1: s.takeProfit1, priceAtPlan: s.priceAtPlan }, currentPrice(s.symbol)).dead;
 }
 
 function renderSignalCard() {
@@ -792,28 +888,33 @@ function renderSignalCard() {
 function renderHistory() {
   const body = $('#history-body');
   if (!body) return;
-  $('#history-count').textContent = `${state.history.length} tín hiệu`;
-  const clear = $('[data-action="clear-history"]');
-  if (clear) clear.disabled = !state.history.length;
+  const today = dayKeyVN(new Date());
+  const byDay = {};
+  state.history.forEach(s => { (byDay[dayKeyVN(s.createdAt)] ??= []).push(s); });
+  $('#history-count').innerHTML = `Hôm nay: ${statsHtml(byDay[today] || [])}`;
   const view = $('#btn-result');
   if (view) view.disabled = !state.history.length;
   if (!state.history.length) {
     body.innerHTML = '<tr class="empty"><td colspan="10">Chưa có tín hiệu. Bấm “Phân tích” để tạo tín hiệu đầu tiên.</td></tr>';
     return;
   }
+  let lastDay = '';
   body.innerHTML = state.history.map(s => {
+    const day = dayKeyVN(s.createdAt);
+    const dayRow = day === lastDay ? '' : `<tr class="day-row"><td colspan="10">${day === today ? 'Hôm nay, ' : ''}${day.split('-').reverse().join('/')}${day === today ? '' : `: ${statsHtml(byDay[day])}`}</td></tr>`;
+    lastDay = day;
     const dir = (s.direction || 'WAIT').toLowerCase();
     const [statusText, statusCls] = STATUS[s.status] || ['--', 'muted'];
     const rr = rrOf(s);
-    return `<tr data-id="${esc(s.id)}">
+    return `${dayRow}<tr data-id="${esc(s.id)}">
       <td>${esc(dateTimeVN(s.createdAt))}</td>
       <td>${esc(s.symbol)} · ${esc(TF_LABEL[s.timeframe] || s.timeframe)} <span class="tag ${dir}">${esc(s.direction === 'WAIT' ? 'WAIT' : (s.orderType || s.direction))}</span>${s.ladder ? ` <span class="tag live">Chuỗi ${ladderFilled(s)}/${LADDER_LEGS}</span>` : ''}</td>
-      <td>${s.direction === 'WAIT' ? '--' : fmtSym(s.entry, s.symbol)}</td>
-      <td>${fmtSym(s.stopLoss, s.symbol)}</td>
-      <td class="tp">${fmtSym(s.takeProfit1, s.symbol)}</td>
-      <td>${rr ? `1:${rr.toFixed(2)}` : '--'}</td>
+      <td data-k="Entry">${s.direction === 'WAIT' ? '--' : fmtSym(s.entry, s.symbol)}</td>
+      <td data-k="SL">${fmtSym(s.stopLoss, s.symbol)}</td>
+      <td data-k="TP" class="tp">${fmtSym(s.takeProfit1, s.symbol)}</td>
+      <td data-k="R:R">${rr ? `1:${rr.toFixed(2)}` : '--'}</td>
       <td>${s.riskPlan ? `$${Number(s.riskPlan.riskAmount).toFixed(2)}` : '--'}</td>
-      <td class="${qualityClass(s.direction === 'WAIT' ? NaN : Number(s.confidence))}">${Number(s.confidence) || 0}</td>
+      <td data-k="Quality" class="${qualityClass(s.direction === 'WAIT' ? NaN : Number(s.confidence))}">${Number(s.confidence) || 0}</td>
       <td>${gradeOf(s)}</td>
       <td><span class="tag ${statusCls}">${statusText}</span></td>
     </tr>`;
@@ -847,7 +948,7 @@ function showResult(id) {
     ${s.conclusion ? `<div class="k" style="margin-top:12px">Nhận định AI</div><div class="detail-text">${esc(s.conclusion)}</div>` : ''}
     ${s.liquidity ? `<div class="k" style="margin-top:12px">Thanh khoản</div><div class="detail-text">${esc(s.liquidity)}</div>` : ''}
     <div class="ref-note" role="note" style="margin-top:12px"><b>Tín hiệu chỉ để tham khảo.</b> Không phải lời khuyên đầu tư, bạn tự chịu trách nhiệm. <button type="button" data-trade="risk-info">Miễn trừ trách nhiệm</button></div>
-    <div class="hint" style="margin-top:8px">Trạng thái TP/SL được theo dõi khi trang đang mở.</div>`;
+    <div class="hint" style="margin-top:8px">Lúc bạn đóng trang, web dò lại trạng thái bằng nến 1 phút khi bạn quay lại.</div>`;
   openModal('result-modal');
 }
 
@@ -981,25 +1082,22 @@ function updateResultCard() {
   const s = state.history.find(item => item.id === state.card.id);
   if (!s) return;
   $('#rc-status').textContent = `● ${(STATUS[s.status] || ['--'])[0].toUpperCase()}`;
-  const created = new Date(s.createdAt).getTime();
   if (s.ladder) {
     s.ladder.legs.forEach((leg, i) => $(`#rc-leg-${i}`)?.classList.toggle('filled', leg.filled));
     const fillEl = $('#rc-ladder-fill');
     if (fillEl) fillEl.textContent = `Đã khớp ${ladderFilled(s)}/${LADDER_LEGS}`;
   }
-  $('#rc-timer').textContent = !s.ladder && s.validUntil && s.direction !== 'WAIT'
-    ? (Date.now() < s.validUntil ? `Tín hiệu còn hiệu lực tới ${dateTimeVN(s.validUntil)}; sau đó không vào đuổi.` : `Tín hiệu đã hết hiệu lực lúc ${dateTimeVN(s.validUntil)}. Không vào lệnh mới.`)
-    : s.status === 'pending' && s.ladder
-    ? `Thời gian còn lại của nhịp: ${fmtDuration(Math.max(0, Math.ceil((new Date(s.ladder.expiresAt).getTime() - Date.now()) / 1000)))}`
-    : s.status === 'expired' && s.ladder ? 'Nhịp đã hết 10 phút mà chưa khớp L1 — bấm “Phân tích lại” để mở nhịp mới.'
-    : s.status === 'pending'
-    ? `Thời gian chờ khớp còn lại: ${fmtDuration(Math.max(0, Math.ceil((pendingDeadline(s) - Date.now()) / 1000)))}`
-    : `Tạo lúc ${dateTimeVN(s.createdAt)}`;
+  const until = s.validUntil && !s.ladder && s.status === 'running' && !/LIMIT/.test(s.orderType || '') && Date.now() < s.validUntil;
+  $('#rc-timer').textContent = s.status === 'pending'
+    ? `Thời gian chờ khớp còn lại: ${fmtDuration(Math.max(0, Math.ceil((pendingDeadline(s) - Date.now()) / 1000)))}. Sau 10 phút không khớp thì lệnh bị huỷ.`
+    : s.status === 'expired' ? 'Lệnh đã huỷ: quá 10 phút mà giá chưa chạm Entry. Bấm “Phân tích lại” để lấy lệnh mới.'
+    : until ? `Tín hiệu còn hiệu lực tới ${dateTimeVN(s.validUntil)}; sau đó không vào đuổi.`
+    : `Tạo lúc ${dateTimeVN(s.createdAt)}${s.filledAt ? ` · khớp lúc ${dateTimeVN(s.filledAt)}` : ''}`;
   const live = $('#rc-live');
   if (s.symbol !== prefs.symbol || state.price === null) { live.textContent = 'Đang chờ giá đối chiếu...'; return; }
   const diff = state.price - Number(s.entry);
   const diffText = s.direction === 'WAIT' || !Number.isFinite(diff) ? '' : ` · Chênh so với entry: ${diff >= 0 ? '+' : ''}${diff.toFixed(2)} giá`;
-  live.innerHTML = `Giá đối chiếu hiện tại: <b>${fmtSym(state.price, s.symbol)}</b> · ${timeVN()} · ${esc(SYMBOLS[s.symbol].feed)}${diffText}<br><span class="rc-sub">Các mức Entry/SL/TP giữ cố định; trạng thái TP/SL được theo dõi khi trang đang mở.</span>`;
+  live.innerHTML = `Giá đối chiếu hiện tại: <b>${fmtSym(state.price, s.symbol)}</b> · ${timeVN()} · ${esc(SYMBOLS[s.symbol].feed)}${diffText}<br><span class="rc-sub">Các mức Entry/SL/TP giữ cố định; lúc bạn đóng trang, web dò lại trạng thái bằng nến 1 phút khi bạn quay lại.</span>`;
 }
 
 // ---------- quét phân tích ----------
@@ -1079,6 +1177,7 @@ async function runScan() {
     clearInterval(ticker);
     setPipe(4, 'run');
     const signal = normalizeSignal({ ...result, symbol: result.symbol || sym, id: null, createdAt: null, status: null });
+    if (signal.direction !== 'WAIT') signal.validUntil = pendingDeadline(signal);
     signal.riskPlan = calculateRiskPlan(signal);
     if (prefs.ladder) signal.ladder = buildLadder(signal);
     delete signal.usage;
@@ -1094,7 +1193,7 @@ async function runScan() {
     renderSignalCard();
     renderHistory();
     renderQuota();
-    if (state.price !== null) trackHistory(sym, state.price);
+    settle(sym);
     if (sym === prefs.symbol) openResultCard(signal.id, { type: true });
     toast(`Đã phân tích ${sym}: ${signal.direction === 'WAIT' ? 'WAIT – đứng ngoài' : signal.orderType || signal.direction}`);
   } catch (err) {
@@ -1525,16 +1624,6 @@ function handleAction(action, el) {
   switch (action) {
     case 'scan': runScan(); break;
     case 'show-result': toggleResultCard(); break;
-    case 'clear-history':
-      if (!state.history.length) return;
-      if (window.confirm('Xoá toàn bộ lịch sử tín hiệu trên trình duyệt này?')) {
-        state.history = [];
-        saveHistory();
-        renderHistory();
-        renderSignalCard();
-        closeResultCard();
-      }
-      break;
     case 'refresh-structure': loadStructure(true); loadTimeframeStrip(); break;
     case 'refresh-calendar': state.calScrolled = false; loadCalendar(true); break;
     case 'toggle-cal-tv': calTvByUser = $('#cal-tv').hidden; showCalTv(calTvByUser); break;
@@ -1625,6 +1714,7 @@ function init() {
   $('#risk-balance').value = prefs.balance;
   $('#risk-percent').value = prefs.risk;
   $('#ladder-toggle').checked = Boolean(prefs.ladder);
+  pruneHistory();
   syncControls();
   bindEvents();
   renderQuota();
@@ -1637,7 +1727,7 @@ function init() {
   startQuotes({
     symbols: [...new Set([...CONFIG.WATCH_SYMBOLS.map(w => w.sym), ...Object.keys(SYMBOLS)])],
     onQuotes,
-    onState: next => { feedState = next; renderFeedState(); },
+    onState: next => { feedState = next; if (next.state !== 'offline') feedAt = Date.now(); renderFeedState(); },
   });
   loadStructure();
   loadUsage();
@@ -1658,10 +1748,14 @@ function init() {
   setInterval(() => {
     updateCountdown();
     updateTickerClock();
+    settleAll();
     updateResultCard();
     if (state.cooldownUntil && cooldownLeft() >= 0) updateScanButtons();
   }, 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAccount(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveSeen(); else checkAccount(); });
+  window.addEventListener('pagehide', saveSeen);
+  // tab khác vừa ghi lịch sử: lấy bản mới, kẻo tab này ghi đè làm mất lệnh
+  window.addEventListener('storage', e => { if (e.key === HISTORY_KEY) { state.history = loadHistory(); renderHistory(); renderSignalCard(); } });
   window.addEventListener('focus', checkAccount);
   window.addEventListener('pageshow', e => { if (e.persisted) checkAccount(); });
   maybeShowWelcome();

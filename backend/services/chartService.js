@@ -4,6 +4,7 @@ const marketService = require('./marketService');
 const { SYMBOLS, BAR_MS, fetchRows } = require('./proAnalysis');
 
 const TARGET_BARS = 500;
+const BAR_COUNTS = [500, 1500, 5000]; // số nến được phép xin; nhiều hơn để web dò lại lệnh cũ bằng nến 1 phút
 const PAGE = 1000;          // Binance spot tối đa 1000 nến/lần
 const MAX_PAGES = 6;
 const CACHE_MS = 10000;     // nhiều khách cùng xem thì chỉ hỏi nguồn một lần
@@ -22,14 +23,14 @@ function inSession(t, interval) {
   return goldOpen(t) || goldOpen(t + BAR_MS[interval] - 1);
 }
 
-async function loadBars(cfg, interval) {
+async function loadBars(cfg, interval, target) {
   const keep = rows => (cfg.gold ? rows.filter(r => inSession(r[0], interval)) : rows);
   let lastErr;
   for (const src of cfg.sources) {
     try {
       let rows = await fetchRows(src, interval, PAGE);
       let bars = keep(rows);
-      for (let page = 1; page < MAX_PAGES && bars.length < TARGET_BARS && rows.length; page++) {
+      for (let page = 1; page < MAX_PAGES && bars.length < target && rows.length; page++) {
         const oldest = rows[0][0];
         const older = (await fetchRows(src, interval, PAGE, oldest - 1).catch(() => [])).filter(r => r[0] < oldest);
         if (!older.length) break;
@@ -37,16 +38,16 @@ async function loadBars(cfg, interval) {
         bars = [...keep(older), ...bars];
       }
       if (!bars.length) throw new Error('nguồn không trả nến');
-      return { bars: bars.slice(-TARGET_BARS), source: src.name };
+      return { bars: bars.slice(-target), source: src.name };
     } catch (err) { lastErr = err; }
   }
   throw new Error(`Không lấy được nến: ${lastErr?.message || 'lỗi mạng'}`);
 }
 
-async function loadCandles(symbol, interval) {
+async function loadCandles(symbol, interval, target) {
   const cfg = SYMBOLS[symbol];
   const [{ bars, source }, quote] = await Promise.all([
-    loadBars(cfg, interval),
+    loadBars(cfg, interval, target),
     cfg.gold ? marketService.getTicker24h(symbol) : null,
   ]);
   let basis = 0;
@@ -64,14 +65,15 @@ async function loadCandles(symbol, interval) {
   };
 }
 
-function getCandles(symbol, interval) {
+function getCandles(symbol, interval, count) {
   const sym = String(symbol || '').toUpperCase();
   const tf = String(interval || '');
   if (!Object.hasOwn(SYMBOLS, sym) || !Object.hasOwn(BAR_MS, tf) || tf === '1w') return null;
-  const key = `${sym}:${tf}`;
+  const target = BAR_COUNTS.includes(Number(count)) ? Number(count) : TARGET_BARS;
+  const key = `${sym}:${tf}:${target}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.promise;
-  const promise = loadCandles(sym, tf);
+  const promise = loadCandles(sym, tf, target);
   cache.set(key, { at: Date.now(), promise });
   promise.catch(() => { if (cache.get(key)?.promise === promise) cache.delete(key); });
   return promise;

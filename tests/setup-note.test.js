@@ -32,7 +32,8 @@ P.planFor = async () => ({ price: 3716, setup: { ...P.buildSetup('SELL', withHig
   assert.strictEqual(r.direction, 'SELL');
   assert.deepStrictEqual(r.setupNote.levels.map(l => l.label), ['Vào', 'SL', 'TP1', 'TP2', 'TP3']);
   assert.strictEqual(r.setupNote.header, 'H1, M15, M5 cùng BÁN');
-  assert(/quá 30 phút/.test(r.setupNote.cancel), r.setupNote.cancel);
+  assert(/quá 10 phút chưa khớp/.test(r.setupNote.cancel), r.setupNote.cancel);
+  assert(Math.abs(r.validUntil - Date.now() - 600000) < 5000, 'lệnh có hạn đúng 10 phút');
   assert(r.conclusion.split('\n').length <= 12, 'bản chữ phải gọn');
   assert(!/thanh khoản|dòng tiền/.test(r.conclusion));
   console.log('  ✓ lệnh có hướng trả về ghi chú gọn đủ năm mức giá');

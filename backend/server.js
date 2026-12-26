@@ -317,7 +317,7 @@ async function routeApi(req, res, url) {
   // Nến cho biểu đồ lệnh (cùng nguồn với chỗ tính Entry/SL/TP).
   if (req.method === 'GET' && url.pathname === '/api/market/candles') {
     limitPublic(req, 'market', 1500, 5 * MIN);
-    const pending = chartService.getCandles(url.searchParams.get('symbol'), url.searchParams.get('interval'));
+    const pending = chartService.getCandles(url.searchParams.get('symbol'), url.searchParams.get('interval'), url.searchParams.get('bars'));
     if (!pending) throw new HttpError(400, 'Biểu đồ lệnh chưa hỗ trợ mã hoặc khung này.');
     const data = await pending.catch(err => { throw new HttpError(502, err.message); });
     sendJson(res, 200, { ok: true, data });
