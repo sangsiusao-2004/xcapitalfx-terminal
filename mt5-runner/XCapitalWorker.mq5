@@ -1,13 +1,14 @@
 //+------------------------------------------------------------------+
 //| XCapitalWorker.mq5 - chạy trong bản MT5 riêng của từng khách,     |
 //| do mt5-runner/runner.js tự mở. Trao đổi qua tệp trên cùng máy     |
-//| (MQL5/Files/xc), không gọi mạng. CHỈ ĐẶT LỆNH TRÊN TÀI KHOẢN DEMO.|
+//| (MQL5/Files/xc), không gọi mạng. Tài khoản thật chỉ khi web ghi rõ.|
 //+------------------------------------------------------------------+
 #property copyright "X Capital"
-#property version   "1.00"
+#property version   "1.10"
 #property strict
 
 #define MAGIC 26121401
+#define GUARD 3   // số bản chốt chặn; web chỉ đặt lệnh khi đúng số này (cloudRules.js: GUARD)
 #define DIR "xc\\"
 
 string g_keys[], g_vals[];
@@ -68,7 +69,7 @@ string Account()
    bool canTrade = AccountInfoInteger(ACCOUNT_TRADE_EXPERT) && TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED);
    // đăng nhập bằng mật khẩu chỉ xem: sàn báo tài khoản không được giao dịch
    bool investor = !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED);
-   return "{\"platform\":\"mt5\",\"login\":" + I(AccountInfoInteger(ACCOUNT_LOGIN)) + ",\"name\":" + S(AccountInfoString(ACCOUNT_NAME))
+   return "{\"platform\":\"mt5\",\"guard\":" + I(GUARD) + ",\"login\":" + I(AccountInfoInteger(ACCOUNT_LOGIN)) + ",\"name\":" + S(AccountInfoString(ACCOUNT_NAME))
           + ",\"server\":" + S(AccountInfoString(ACCOUNT_SERVER)) + ",\"broker\":" + S(AccountInfoString(ACCOUNT_COMPANY))
           + ",\"currency\":" + S(AccountInfoString(ACCOUNT_CURRENCY)) + ",\"balance\":" + N(AccountInfoDouble(ACCOUNT_BALANCE))
           + ",\"equity\":" + N(AccountInfoDouble(ACCOUNT_EQUITY)) + ",\"margin\":" + N(AccountInfoDouble(ACCOUNT_MARGIN))
@@ -91,7 +92,7 @@ string Positions()
              + ",\"openPrice\":" + N(PositionGetDouble(POSITION_PRICE_OPEN)) + ",\"currentPrice\":" + N(PositionGetDouble(POSITION_PRICE_CURRENT))
              + ",\"stopLoss\":" + N(PositionGetDouble(POSITION_SL)) + ",\"takeProfit\":" + N(PositionGetDouble(POSITION_TP))
              + ",\"profit\":" + N(PositionGetDouble(POSITION_PROFIT)) + ",\"swap\":" + N(PositionGetDouble(POSITION_SWAP))
-             + ",\"clientId\":" + S(PositionGetString(POSITION_COMMENT)) + ",\"time\":" + Iso(PositionGetInteger(POSITION_TIME)) + "}";
+             + ",\"magic\":" + I(PositionGetInteger(POSITION_MAGIC)) + ",\"clientId\":" + S(PositionGetString(POSITION_COMMENT)) + ",\"time\":" + Iso(PositionGetInteger(POSITION_TIME)) + "}";
      }
    return "[" + out + "]";
   }
@@ -108,7 +109,7 @@ string Orders()
              + "\",\"symbol\":" + S(OrderGetString(ORDER_SYMBOL)) + ",\"volume\":" + N(OrderGetDouble(ORDER_VOLUME_INITIAL)) + ",\"currentVolume\":" + N(OrderGetDouble(ORDER_VOLUME_CURRENT))
              + ",\"openPrice\":" + N(OrderGetDouble(ORDER_PRICE_OPEN)) + ",\"currentPrice\":" + N(OrderGetDouble(ORDER_PRICE_CURRENT))
              + ",\"stopLoss\":" + N(OrderGetDouble(ORDER_SL)) + ",\"takeProfit\":" + N(OrderGetDouble(ORDER_TP))
-             + ",\"clientId\":" + S(OrderGetString(ORDER_COMMENT)) + ",\"time\":" + Iso(OrderGetInteger(ORDER_TIME_SETUP)) + "}";
+             + ",\"magic\":" + I(OrderGetInteger(ORDER_MAGIC)) + ",\"clientId\":" + S(OrderGetString(ORDER_COMMENT)) + ",\"time\":" + Iso(OrderGetInteger(ORDER_TIME_SETUP)) + "}";
      }
    return "[" + out + "]";
   }
@@ -126,7 +127,7 @@ string Deals()
              + "\",\"entryType\":\"" + EnumToString((ENUM_DEAL_ENTRY)HistoryDealGetInteger(t, DEAL_ENTRY)) + "\",\"reason\":\"" + EnumToString((ENUM_DEAL_REASON)HistoryDealGetInteger(t, DEAL_REASON))
              + "\",\"price\":" + N(HistoryDealGetDouble(t, DEAL_PRICE)) + ",\"volume\":" + N(HistoryDealGetDouble(t, DEAL_VOLUME)) + ",\"profit\":" + N(HistoryDealGetDouble(t, DEAL_PROFIT))
              + ",\"swap\":" + N(HistoryDealGetDouble(t, DEAL_SWAP)) + ",\"commission\":" + N(HistoryDealGetDouble(t, DEAL_COMMISSION) + HistoryDealGetDouble(t, DEAL_FEE))
-             + ",\"clientId\":" + S(HistoryDealGetString(t, DEAL_COMMENT)) + ",\"time\":" + Iso(HistoryDealGetInteger(t, DEAL_TIME)) + "}";
+             + ",\"magic\":" + I(HistoryDealGetInteger(t, DEAL_MAGIC)) + ",\"symbol\":" + S(HistoryDealGetString(t, DEAL_SYMBOL)) + ",\"type\":\"" + (type == DEAL_TYPE_BUY ? "DEAL_TYPE_BUY" : "DEAL_TYPE_SELL") + "\",\"clientId\":" + S(HistoryDealGetString(t, DEAL_COMMENT)) + ",\"time\":" + Iso(HistoryDealGetInteger(t, DEAL_TIME)) + "}";
      }
    return "[" + out + "]";
   }
@@ -135,7 +136,7 @@ string HistoryOrder(const ulong t)
   {
    return "{\"id\":\"" + I((long)t) + "\",\"type\":\"" + EnumToString((ENUM_ORDER_TYPE)HistoryOrderGetInteger(t, ORDER_TYPE)) + "\",\"state\":\"" + EnumToString((ENUM_ORDER_STATE)HistoryOrderGetInteger(t, ORDER_STATE))
           + "\",\"positionId\":\"" + (HistoryOrderGetInteger(t, ORDER_POSITION_ID) > 0 ? I(HistoryOrderGetInteger(t, ORDER_POSITION_ID)) : "") + "\",\"symbol\":" + S(HistoryOrderGetString(t, ORDER_SYMBOL))
-          + ",\"clientId\":" + S(HistoryOrderGetString(t, ORDER_COMMENT)) + ",\"time\":" + Iso(HistoryOrderGetInteger(t, ORDER_TIME_SETUP)) + "}";
+          + ",\"magic\":" + I(HistoryOrderGetInteger(t, ORDER_MAGIC)) + ",\"volume\":" + N(HistoryOrderGetDouble(t, ORDER_VOLUME_INITIAL)) + ",\"clientId\":" + S(HistoryOrderGetString(t, ORDER_COMMENT)) + ",\"time\":" + Iso(HistoryOrderGetInteger(t, ORDER_TIME_SETUP)) + "}";
   }
 
 string HistoryOrders()
@@ -261,8 +262,9 @@ string Send(MqlTradeRequest &q, const ulong position = 0)
 
 string Trade()
   {
-   if(!IsDemo())
-      return Result("TRADE_RETCODE_TRADE_DISABLED", "chi nhan tai khoan demo");
+   // web phải nói rõ đây là tài khoản tiền thật; không khớp thì không đặt
+   if(!IsDemo() && Arg("allowReal") != "true")
+      return Result("TRADE_RETCODE_TRADE_DISABLED", "tai khoan tien that chua duoc cho phep");
    if(!TerminalInfoInteger(TERMINAL_CONNECTED))
       return Result("TRADE_RETCODE_DISCONNECTED_BEFORE_TRADE", "chua ket noi san");
    string a = Arg("actionType");
@@ -283,6 +285,20 @@ string Trade()
          return Result("TRADE_RETCODE_INVALID", "thieu ma lenh");
       if(!SymbolSelect(q.symbol, true))
          return Result("TRADE_RETCODE_INVALID", "khong co ma nay");
+      // chốt chặn cuối, tính bằng chính số liệu của sàn ngay trước khi gửi
+      MqlTick now;
+      if(!SymbolInfoTick(q.symbol, now) || now.ask <= 0 || now.bid <= 0)
+         return Result("TRADE_RETCODE_PRICE_OFF", "chua co gia");
+      double at = limit ? Num("openPrice") : (buy ? now.ask : now.bid);
+      if((buy && (q.sl >= at || q.tp <= at)) || (!buy && (q.sl <= at || q.tp >= at)))
+         return Result("TRADE_RETCODE_INVALID_STOPS", "SL hoac TP sai phia");
+      if(!limit && Num("maxDrift") > 0 && MathAbs(at - Num("refPrice")) > Num("maxDrift"))
+         return Result("XC_PRICE_MOVED", "gia da chay khoi muc khach xac nhan");
+      double loss = 0;
+      if(Num("maxLoss") <= 0 || !OrderCalcProfit(buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, q.symbol, q.volume, at, q.sl, loss) || loss >= 0)
+         return Result("XC_RISK_UNKNOWN", "khong tinh duoc rui ro");
+      if(-loss > Num("maxLoss"))
+         return Result("XC_RISK_LIMIT", "lo tai SL " + DoubleToString(-loss, 2) + " vuot " + DoubleToString(Num("maxLoss"), 2));
       // cùng một mã lệnh thì không bao giờ gửi lần hai
       string once = "XC_" + q.comment;
       if(GlobalVariableCheck(once))

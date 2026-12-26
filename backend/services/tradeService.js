@@ -1,6 +1,6 @@
 // Đặt lệnh trên MT5 của khách, qua đám mây (cloudService) hoặc EA chạy trên máy khách. Web KHÔNG giữ mật khẩu sàn.
 // Nguyên tắc: máy chủ tự giữ mức giá của tín hiệu (không tin số do trình duyệt gửi), đặt lệnh phải mở khoá
-// bằng mã PIN (15 phút, đúng thiết bị), có giới hạn rủi ro và số lệnh. Bản này CHỈ tài khoản demo.
+// bằng mã PIN (15 phút, đúng thiết bị), có giới hạn rủi ro và số lệnh. Tài khoản tiền thật cần thêm một lần đồng ý riêng.
 const crypto = require('crypto');
 const sessionService = require('./sessionService');
 const store = require('../repositories/tradeStore');
@@ -25,6 +25,8 @@ const ONLINE_MS = 30 * 1000;
 const FRESH_MS = 15 * 1000; // đám mây: giá của sàn phải vừa đọc xong mới được dùng để đặt lệnh
 const SIGNAL_KEEP_MS = 2 * 86400000;
 const DEAD_STATUS = new Set(['rejected', 'cancelled', 'expired', 'failed']);
+const MAX_ORDERS = Number(process.env.TRADE_MAX_ORDERS_KEPT) || 20000;
+const isOver = o => DEAD_STATUS.has(o.status) || String(o.status).startsWith('closed');
 const EA_STATUS = new Set(['placed', 'filled', 'closed_tp', 'closed_sl', 'closed', 'rejected', 'cancelled', 'expired', 'failed']);
 
 const sha = v => crypto.createHash('sha256').update(String(v)).digest('hex');
@@ -287,7 +289,12 @@ function evaluate(email, input, { price, marketStatus, now, previewing = false }
   const isCloud = conn.type === 'cloud';
   if (isCloud && conn.cloud.phase !== 'ready') throw bad(conn.cloud.message || 'Tài khoản MT5 chưa sẵn sàng. Mở trang Kết nối MT5 để xem.');
   if (isCloud ? conn.cloud.troubleSince || now - (conn.priceAt || 0) > FRESH_MS : now - conn.lastSeen > ONLINE_MS) throw bad(isCloud ? 'Chưa đọc được giá và tài khoản mới nhất từ sàn. Thử lại sau vài giây.' : 'MT5 chưa kết nối (EA không phản hồi). Mở MT5 và kiểm tra EA.');
-  if (info.demo !== true) throw bad('Bản này chỉ cho đặt lệnh trên tài khoản DEMO.');
+  if (info.demo !== true) {
+    if (!isCloud || !cloudRules.realAllowed()) throw bad('Bản này chỉ cho đặt lệnh trên tài khoản DEMO.');
+    if (!conn.realAcceptedAt) throw bad('Đây là tài khoản tiền thật. Bạn cần đồng ý giao dịch bằng tiền thật trước.');
+  }
+  // công cụ trong MT5 là bản cũ thì thiếu chốt chặn cuối: thà không đặt còn hơn đặt thiếu bảo vệ (vẫn sửa, đóng lệnh được)
+  if (isCloud && info.guarded === false) throw bad('Máy chạy MT5 chưa được cập nhật nên tạm thời chưa đặt lệnh mới được. Hãy báo cho quản trị viên.', 503);
   if (info.autoTrading !== true) throw bad(isCloud ? (info.blockedWhy || 'Tài khoản này đang không được phép đặt lệnh.') : 'MT5 đang tắt AutoTrading nên EA không đặt được lệnh.');
 
   const byLot = input.lot !== undefined && input.lot !== null && input.lot !== '';
@@ -317,6 +324,8 @@ function evaluate(email, input, { price, marketStatus, now, previewing = false }
     throw bad(`Vốn và mức rủi ro này nhỏ hơn lot tối thiểu ${minLot}. Ở lot ${minLot}, chạm SL sẽ mất khoảng ${atMin} ${info.currency || ''} (${Math.round(1000 * atMin / equity) / 10}% vốn).`);
   }
 
+  // Netting gộp mọi lệnh cùng mã thành một vị thế: lệnh từ web sẽ cộng hoặc trừ vào vị thế khách đang có
+  if (info.hedging === false && (db.orders.some(o => o.connectionId === conn.id && !isOver(o)) || (conn.external || []).some(x => x.symbol === info.symbol))) throw bad('Tài khoản Netting đang có lệnh vàng. Hãy đóng lệnh đó trước, vì sàn sẽ gộp chung với lệnh mới.', 409);
   // Đặt thêm từ cùng một tín hiệu: khách phải tích chọn, và gửi kèm đúng số lệnh đã có mà khách nhìn thấy.
   // Bấm trùng hoặc gửi lại do rớt mạng thì số này không còn khớp, nên không bao giờ dư lệnh ngoài ý muốn.
   const same = db.orders.filter(o => o.email === email && o.signalId === input.signalId && o.connectionId === conn.id && !DEAD_STATUS.has(o.status));
@@ -347,7 +356,7 @@ function preview(email, input, ctx) {
   return { ...previewOut(e), quoteId: keepQuote(email, input, e) };
 }
 
-const CONSENT_VERSION = 'v3'; // v3: mật khẩu được mã hoá và lưu trên máy chạy MT5 của X Capital
+const CONSENT_VERSION = 'v4'; // v4: nhận cả tài khoản tiền thật; v3: mật khẩu được mã hoá và lưu trên máy chạy MT5 của X Capital
 function giveConsent(email, now = Date.now()) {
   const u = userOf(email);
   if (u.consent?.version === CONSENT_VERSION) return;
@@ -366,6 +375,16 @@ function acceptTerms(email, now = Date.now()) {
 }
 function requireConsent(email) {
   if (userOf(email).consent?.version !== CONSENT_VERSION) throw bad('Bạn cần đọc và đồng ý cảnh báo rủi ro trước.');
+}
+// Tài khoản tiền thật: khách đồng ý riêng cho đúng kết nối đó, ngắt rồi nối lại thì hỏi lại.
+function acceptReal(email, token, connectionId, now = Date.now()) {
+  requireUnlocked(email, token, now);
+  const conn = userOf(email).connections.find(c => c.id === connectionId && !c.revoked && c.type === 'cloud');
+  if (!conn || conn.info.demo !== false) throw bad('Không tìm thấy tài khoản tiền thật.', 404);
+  if (conn.realAcceptedAt) return;
+  conn.realAcceptedAt = new Date(now).toISOString();
+  audit(email, 'real_accepted', { connectionId, account: conn.info.account, server: conn.info.server });
+  store.save();
 }
 // Khoá lại quyền giao dịch ngay (mọi thiết bị), không đợi hết 15 phút.
 function lock(email) {
@@ -393,8 +412,9 @@ function createOrder(email, token, input, ctx) {
   };
   const db = store.load();
   db.orders.push(order);
-  if (db.orders.length > 5000) db.orders.splice(0, db.orders.length - 5000);
-  audit(email, 'order_created', { orderId: order.id, consent: CONSENT_VERSION, lossAtSl: order.lossAtSl, lot: order.lot, ...(e.duplicate ? { again: e.duplicate.count } : {}) });
+  // sổ quá dài thì chỉ bỏ lệnh cũ đã kết thúc, không bao giờ bỏ lệnh còn đang mở của bất kỳ ai
+  if (db.orders.length > MAX_ORDERS) { let extra = db.orders.length - MAX_ORDERS; db.orders = db.orders.filter(o => !(extra > 0 && isOver(o) && (extra -= 1, true))); }
+  audit(email, 'order_created', { orderId: order.id, consent: CONSENT_VERSION, lossAtSl: order.lossAtSl, lot: order.lot, demo: e.conn.info.demo === true, ...(e.duplicate ? { again: e.duplicate.count } : {}) });
   store.save();
   return order;
 }
@@ -478,7 +498,7 @@ function status(email, token, now = Date.now()) {
     connections: u.connections.filter(c => !c.revoked).map(c => ({
       id: c.id, type: c.type || 'ea', ...c.info, lastSeen: c.lastSeen, activeAt: c.activeAt,
       online: c.type === 'cloud' ? c.cloud.phase === 'ready' : now - c.lastSeen <= ONLINE_MS,
-      ...(c.type === 'cloud' ? { phase: c.cloud.phase, message: c.cloud.message, trouble: Boolean(c.cloud.troubleSince), requestedServer: c.cloud.server, digits: c.cloud.spec?.digits ?? 2, external: c.external || [] } : {}),
+      ...(c.type === 'cloud' ? { phase: c.cloud.phase, message: c.cloud.message, trouble: Boolean(c.cloud.troubleSince), requestedServer: c.cloud.server, realAccepted: Boolean(c.realAcceptedAt), digits: c.cloud.spec?.digits ?? 2, external: c.external || [] } : {}),
     })),
     orders: store.load().orders.filter(o => o.email === email).slice(-200).reverse().map(({ email: _, ...o }) => o),
   };
@@ -492,6 +512,6 @@ function candles(email, connectionId) {
 
 module.exports = {
   setPin, changePin, clearPin, unlock, unlockedUntil, canView, requireUnlocked, createPairing, pairEa, revokeConnection,
-  recordSignal, preview, createOrder, giveConsent, acceptTerms, requireConsent, lock, stopAll, resume, heartbeat, report, status, candles, limits,
+  recordSignal, preview, createOrder, giveConsent, acceptReal, acceptTerms, requireConsent, lock, stopAll, resume, heartbeat, report, status, candles, limits,
   userOf, audit, setStatus, clean, randomId,
 };

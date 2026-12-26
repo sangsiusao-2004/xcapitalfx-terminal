@@ -1,7 +1,7 @@
 # Máy chạy MT5 (thay cho dịch vụ trả phí)
 
 Khách nhập số tài khoản và mật khẩu trên web. Máy Windows này tự mở một bản MT5 riêng cho khách đó, tự đăng nhập,
-rồi web đọc số dư, đặt, sửa và đóng lệnh qua nó. Khách không phải cài gì. **Chỉ nhận tài khoản demo.**
+rồi web đọc số dư, đặt, sửa và đóng lệnh qua nó. Khách không phải cài gì. Nhận mọi loại tài khoản; đặt `TRADE_ACCOUNTS=demo` ở web để chỉ nhận demo.
 
 ## Cần gì
 - Một máy Windows luôn bật (máy của bạn, hoặc VPS Windows). VPS Linux đang chạy web không chạy được phần này.

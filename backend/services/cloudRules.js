@@ -9,6 +9,9 @@ const cloudLimits = () => ({
   maxLot: num(process.env.TRADE_CLOUD_MAX_LOT, 1),
   maxDailyLossPercent: num(process.env.TRADE_MAX_DAILY_LOSS_PERCENT, 5),
 });
+// Mặc định nhận mọi loại tài khoản; đặt TRADE_ACCOUNTS=demo để chỉ nhận tài khoản demo
+const realAllowed = () => process.env.TRADE_ACCOUNTS !== 'demo';
+const GUARD = 3; // phải khớp GUARD trong mt5-runner/XCapitalWorker.mq5
 const QUOTE_STALE_MS = 2 * 60000;
 
 // XAUUSD, XAUUSDm, XAUUSD.r, GOLD, GOLD#... Bỏ qua mã khác như XAUEUR, GOLDMINER.
@@ -18,6 +21,7 @@ function goldCandidates(symbols) {
     if (/^GOLD$/i.test(s)) return 1;
     if (/^XAUUSD([._\-#+!]?[a-z0-9]{0,5}|[._\-#+!])$/i.test(s)) return 2 + s.length / 100;
     if (/^GOLD([._\-#+!][a-z0-9]{0,5}|[a-z]|USD)$/i.test(s)) return 3 + s.length / 100;
+    if (/^[#.]?[a-z]{0,2}XAUUSD([._\-#+!]?[a-z0-9]{0,5}|[._\-#+!])$/i.test(s)) return 4 + s.length / 100; // mXAUUSD, #XAUUSD
     return Infinity;
   };
   return symbols.map(String).filter(s => score(s) < Infinity).sort((a, b) => score(a) - score(b));
@@ -104,7 +108,7 @@ const SETUP_ERRORS = {
   E_NO_SYMBOLS: 'Tài khoản này chưa được sàn cấp mã giao dịch nào. Hãy dùng tài khoản khác.',
   ERR_OTP_REQUIRED: 'Tài khoản MT5 đang bật mã OTP. Hãy tắt OTP trong ứng dụng MT5 rồi nhập lại.',
   E_PASSWORD_CHANGE_REQUIRED: 'Sàn yêu cầu đổi mật khẩu MT5. Hãy đổi mật khẩu rồi nhập lại.',
-  E_TRADING_ACCOUNT_DISABLED: 'Sàn báo tài khoản này đã bị khoá hoặc hết hạn. Hãy tạo tài khoản demo mới.',
+  E_TRADING_ACCOUNT_DISABLED: 'Sàn báo tài khoản này đã bị khoá hoặc hết hạn. Hãy kiểm tra lại với sàn hoặc dùng tài khoản khác.',
 };
 function setupErrorText(err) {
   if (SETUP_ERRORS[err?.code]) return SETUP_ERRORS[err.code];
@@ -114,6 +118,9 @@ function setupErrorText(err) {
 }
 
 const TRADE_ERRORS = {
+  XC_PRICE_MOVED: 'Giá vừa chạy khỏi mức bạn xác nhận nên lệnh chưa được đặt. Hãy xem lại giá rồi đặt lại.',
+  XC_RISK_LIMIT: 'Theo số liệu của sàn, mức lỗ khi chạm SL cao hơn con số bạn đã xem. Lệnh chưa được đặt.',
+  XC_RISK_UNKNOWN: 'Chưa tính được mức lỗ theo số liệu của sàn nên lệnh chưa được đặt.',
   TRADE_RETCODE_NO_MONEY: 'Tài khoản không đủ ký quỹ cho lệnh này.',
   TRADE_RETCODE_MARKET_CLOSED: 'Sàn đang đóng cửa.',
   TRADE_RETCODE_INVALID_STOPS: 'Sàn không nhận mức SL hoặc TP này.',
@@ -132,4 +139,4 @@ const TRADE_ERRORS = {
 };
 const tradeErrorText = r => TRADE_ERRORS[r.code] || `Sàn không nhận lệnh${r.code ? ` (${r.code})` : ''}.`;
 
-module.exports = { cloudLimits, goldCandidates, specOf, plan, checkModify, closeVolume, setupErrorText, tradeErrorText };
+module.exports = { GUARD, cloudLimits, realAllowed, goldCandidates, specOf, plan, checkModify, closeVolume, setupErrorText, tradeErrorText };

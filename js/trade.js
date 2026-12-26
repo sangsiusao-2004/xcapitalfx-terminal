@@ -151,7 +151,20 @@ const RISK_HTML = `<ul class="m5-risk"><li>Web là <b>công cụ hỗ trợ phâ
   <li>Bạn tự quyết định và tự chịu trách nhiệm về mọi lệnh, kể cả lệnh đặt qua nút "Trade ngay". X Capital không chịu trách nhiệm cho khoản lỗ phát sinh.</li>
   <li>Lệnh phụ thuộc mạng, máy chạy MT5 của X Capital và sàn: có thể chậm, trượt giá hoặc bị từ chối. Hãy luôn kiểm tra lại trong ứng dụng MT5.</li>
   <li>Mật khẩu MT5 của bạn được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối. Ngắt kết nối là xoá ngay.</li>
-  <li>Hiện chỉ dùng cho <b>tài khoản demo</b>.</li></ul>`;
+  <li>Dùng được với tài khoản demo và tài khoản tiền thật. Với <b>tài khoản tiền thật</b>, mọi khoản lãi lỗ đều là tiền của bạn.</li></ul>`;
+const kindChip = c => (c.demo ? '<span class="chip">Demo</span>' : '<span class="chip real">Tiền thật</span>');
+// Tài khoản tiền thật: hỏi riêng một lần cho mỗi kết nối, máy chủ ghi lại và bắt buộc có
+async function needReal(c) {
+  if (c.demo || c.realAccepted) return true;
+  if (!(await needPin())) return false;
+  const answer = ask({
+    title: 'Giao dịch bằng tiền thật', ok: 'Tôi hiểu, tiếp tục', cancel: 'Để sau',
+    html: `<p>Tài khoản <b>${esc(c.account)}</b> là tài khoản <b>tiền thật</b>, số dư ${money(c.balance)} ${esc(c.currency)}. Lệnh đặt từ web sẽ dùng tiền của bạn và có thể thua lỗ.</p><p>Nếu chưa quen, hãy thử trước bằng tài khoản demo.</p>`,
+    run: async () => { await postJson('/api/trade/real-consent', { connectionId: c.id, agree: true }); c.realAccepted = true; },
+  });
+  $('[data-trade="dialog-cancel"]').focus();
+  return answer;
+}
 const RISK_LINE = 'Công cụ hỗ trợ phân tích và nhắc nhở, không phải lời khuyên đầu tư. Bạn tự quyết định và tự chịu trách nhiệm về lệnh của mình.';
 const refBox = extra => `<div class="ref-note" role="note"><b>Chỉ để tham khảo.</b> ${extra} <button type="button" data-trade="risk-info">Xem miễn trừ trách nhiệm</button></div>`;
 // Vào web lần đầu: phải đồng ý rằng tín hiệu chỉ để tham khảo. Máy chủ ghi lại, không hỏi lại.
@@ -239,6 +252,7 @@ async function openOrder(signalId) {
   }
   const c = online.find(x => x.type === 'cloud') || online[0];
   if (c.blockedWhy) { ask({ title: 'Chưa đặt được lệnh', ok: 'Đã hiểu', cancel: '', html: `<p>${esc(c.blockedWhy)}</p>` }); return; }
+  if (!(await needReal(c))) return;
   openSheet({ type: 'order', signalId, connectionId: c.id, tp: '1', risk: Math.min(1, data.limits.maxRiskPercent), lot: null, preview: null, error: '', again: 0 });
   loadPreview();
 }
@@ -321,12 +335,13 @@ function loadPreview(wait = 0) {
 }
 // Bước cuối trước khi gửi: nhắc lại đúng lệnh sắp đặt, khách bấm đồng ý thì mới gửi. Máy chủ ghi lại lần xác nhận này.
 function confirmOrder(p) {
-  const d = data.connections.find(x => x.id === sheet.connectionId)?.digits ?? 2;
+  const c = data.connections.find(x => x.id === sheet.connectionId);
+  const d = c?.digits ?? 2;
   const buy = p.direction === 'BUY';
   const line = (k, v, note = '') => `<div><span>${k}</span><b>${v}${note ? ` <small>${note}</small>` : ''}</b></div>`;
   const answer = ask({
     title: 'Xác nhận đặt lệnh', ok: 'Đồng ý, đặt lệnh', cancel: 'Xem lại',
-    html: `<div class="m5-confirm"><strong class="${buy ? 'm5-buy' : 'm5-sell'}">${buy ? 'Buy' : 'Sell'}${p.pending ? ' Limit' : ''} ${lots(p.lot)} ${esc(p.symbol || 'XAUUSD')}</strong>
+    html: `<div class="m5-confirm"><strong class="${buy ? 'm5-buy' : 'm5-sell'}">${buy ? 'Buy' : 'Sell'}${p.pending ? ' Limit' : ''} ${lots(p.lot)} ${esc(p.symbol || 'XAUUSD')}</strong>${c ? kindChip(c) : ''}
       ${line(p.pending ? 'Giá vào' : 'Giá hiện tại', px(p.broker?.price ?? p.entry, d))}${line('SL', px(p.broker?.stopLoss ?? p.stopLoss, d), `−${money(p.lossAtSl)} ${esc(p.currency)}`)}${line('TP', px(p.broker?.takeProfit ?? p.takeProfit, d), `+${money(p.gainAtTp)} ${esc(p.currency)}`)}${p.duplicate?.open ? line('Tổng rủi ro', `−${money(p.duplicate.lossAtSl + p.lossAtSl)} ${esc(p.currency)}`, `${p.duplicate.open + 1} lệnh`) : ''}</div>
       <p>Tín hiệu chỉ để tham khảo, không phải lời khuyên đầu tư. Bạn tự quyết định đặt lệnh này và chịu trách nhiệm về kết quả.</p>`,
   });
@@ -538,7 +553,7 @@ function loginHtml() {
     <div class="m5-pad"><button class="m5-link" type="button" data-trade="forgot">Quên mật khẩu?</button>
       <button class="m5-main" type="button" data-trade="connect" disabled>Đăng nhập</button>
       ${refBox('Tín hiệu và công cụ trên web không phải lời khuyên đầu tư. Bạn tự chịu trách nhiệm về lệnh của mình.')}
-      <p class="m5-att">Chỉ nhận tài khoản demo. Mật khẩu được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối cho bạn, xoá ngay khi bạn ngắt kết nối.</p></div>`;
+      <p class="m5-att">Dùng được tài khoản demo và tài khoản thật. Mới dùng lần đầu, bạn nên thử bằng demo. Mật khẩu được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối cho bạn, xoá ngay khi bạn ngắt kết nối.</p></div>`;
 }
 const pickBtn = (s, broker) => `<button type="button" data-trade="pick-server" data-server="${esc(s)}" data-broker="${esc(broker)}">${esc(s)}${/demo|trial/i.test(s) ? '<i class="m5-demo">Demo</i>' : ''}</button>`;
 // Sàn → công ty con → máy chủ. Nhiều máy chủ thì gập lại, chạm để mở, khỏi phải cuộn qua hàng trăm dòng.
@@ -605,7 +620,7 @@ function accountHtml() {
     c?.type === 'cloud' && ['revoke', 'Ngắt kết nối tài khoản', '', 'danger', `data-conn="${esc(c.id)}"`],
   ].filter(Boolean);
   const list = (k, v) => `<div class="m5-row"><span>${k}</span><b>${v}</b></div>`;
-  return `${c ? `<div class="m5-card"><span class="chip">Demo</span><h3>${esc(c.name || c.account)}</h3><p>${esc(c.broker)}</p><p class="dim">${esc(c.account)} — ${esc(c.server)}${c.type === 'cloud' ? `, ${c.hedging ? 'Hedge' : 'Netting'}` : ', qua EA'}</p><strong>${money(c.balance)} <small>${esc(c.currency || '')}</small></strong></div>
+  return `${c ? `<div class="m5-card">${kindChip(c)}<h3>${esc(c.name || c.account)}</h3><p>${esc(c.broker)}</p><p class="dim">${esc(c.account)} — ${esc(c.server)}${c.type === 'cloud' ? `, ${c.hedging ? 'Hedge' : 'Netting'}` : ', qua EA'}</p><strong>${money(c.balance)} <small>${esc(c.currency || '')}</small></strong></div>
     <div class="m5-list">${list('Công ty', esc(c.broker))}${list('Số tài khoản', esc(c.account))}${list('Máy chủ', esc(c.server))}${c.leverage ? list('Đòn bẩy', `1:${esc(c.leverage)}`) : ''}${list('Mã vàng', esc(c.symbol || '--'))}${list('Quyền', c.blockedWhy ? 'Chỉ xem' : 'Được giao dịch')}</div>` : ''}
     <div class="m5-list">${set.map(([act, label, note = '', cls = '', attrs = '']) => (act ? `<button type="button" class="m5-row ${cls}" data-trade="${act}" ${attrs}><span>${label}</span><b>${esc(note)}</b><i aria-hidden="true">›</i></button>` : `<div class="m5-row"><span>${label}</span><b>${esc(note)}</b></div>`)).join('')}</div>
     <div class="m5-list">${list('Rủi ro tối đa mỗi lệnh', `${esc(data.limits.maxRiskPercent)}% vốn`)}${list('Số lệnh tối đa mỗi ngày', esc(data.limits.maxOrdersPerDay))}${list('Lỗ tối đa trong ngày', `${esc(data.cloud.limits.maxDailyLossPercent)}%`)}</div>`;
@@ -662,7 +677,7 @@ function renderView() {
   }
   const float = c ? c.equity - c.balance : 0;
   app.classList.toggle('simulated', Boolean(data.cloud.simulated));
-  setHtml($('#mt-head'), c ? `<div><small>${esc(c.account)} · ${esc(c.broker)}</small><b class="${tone(Math.round(float * 100))}">${money(float)} ${esc(c.currency || '')}</b></div>
+  setHtml($('#mt-head'), c ? `<div><small>${c.demo ? 'Demo' : '<i class="m5-real">Tiền thật</i>'} · ${esc(c.account)} · ${esc(c.broker)}</small><b class="${tone(Math.round(float * 100))}">${money(float)} ${esc(c.currency || '')}</b></div>
     <button type="button" class="m5-time" data-trade="reload" aria-label="Cập nhật lại"><i class="mt-dot ${c.online && !c.trouble && !offline() ? 'on' : ''}"></i>${offline() ? 'mất mạng' : clock(updatedAt)}</button><button type="button" class="m5-plus" data-trade="new" aria-label="Đặt lệnh mới">+</button>` : '');
   document.querySelectorAll('#m5 [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   document.querySelectorAll('#m5 [data-m5]').forEach(p => p.classList.toggle('on', p.dataset.m5 === tab));

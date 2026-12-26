@@ -116,6 +116,8 @@ const UNSURE_CODES = new Set(['TRADE_RETCODE_DISCONNECTED_DURING_TRADE', 'TRADE_
 // Kết quả: { result: 'ok' | 'failed' | 'unsure', code, message, ticket }
 async function trade(a, body) {
   let json;
+  // máy chạy MT5 từ chối tài khoản tiền thật trừ khi web nói rõ: hai bên phải cùng hiểu đây là tiền thật
+  if (a.real && free()) body = { ...body, allowReal: true };
   try {
     ({ json } = await call('POST', rest(a, '/trade'), { body, timeoutMs: 45000 }));
   } catch (err) {

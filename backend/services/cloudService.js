@@ -23,7 +23,7 @@ const WATCH_MS = 45 * SEC;           // coi là đang xem nếu vừa hỏi tr�
 const LIVE = new Set(['sent', 'checking', 'placed', 'filled']);
 
 const bad = (msg, status = 400) => new HttpError(status, msg);
-const acct = conn => ({ accountId: conn.cloud.accountId, region: conn.cloud.region });
+const acct = conn => ({ accountId: conn.cloud.accountId, region: conn.cloud.region, real: conn.info.demo === false });
 const clientId = o => `XC_XAU_${o.id}`;
 const ordersOf = conn => store.load().orders.filter(o => o.connectionId === conn.id && o.cloud);
 const liveOrders = conn => ordersOf(conn).filter(o => LIVE.has(o.status));
@@ -254,7 +254,7 @@ async function checkConnecting(email, conn, known) {
 async function becomeReady(email, conn) {
   const a = acct(conn);
   const info = await api.accountInformation(a);
-  if (info.type !== 'ACCOUNT_TRADE_MODE_DEMO') {
+  if (info.type !== 'ACCOUNT_TRADE_MODE_DEMO' && !rules.realAllowed()) {
     await removeRemote(conn); // không giữ đường vào tài khoản thật
     conn.info = { ...conn.info, account: trade.clean(info.login, 20), demo: false };
     setPhase(email, conn, 'blocked', 'Đăng nhập đúng, nhưng đây là tài khoản tiền thật nên web đã ngắt ngay và xoá mật khẩu. Bản này chỉ nhận tài khoản demo: hãy mở tài khoản demo trong ứng dụng MT5 rồi nối lại.');
@@ -268,9 +268,9 @@ async function becomeReady(email, conn) {
   }
   const names = rules.goldCandidates(await api.symbols(a));
   let spec = null;
-  for (const name of names.slice(0, 4)) {
+  for (const name of names.slice(0, 8)) {
     const s = rules.specOf(name, await api.specification(a, name));
-    if (s.tradable && (!s.profitCurrency || s.profitCurrency === 'USD')) { spec = s; break; }
+    if (s.tradable && ['', 'USD', 'USC'].includes(s.profitCurrency.toUpperCase())) { spec = s; break; }
   }
   if (!spec) { await giveUp(email, conn, 'Tài khoản này không có mã vàng (XAUUSD) giao dịch được. Hãy dùng tài khoản khác.'); return; }
   conn.cloud.spec = spec;
@@ -302,7 +302,7 @@ async function readInfo(conn, known, withPrice = true) {
     : info.tradeAllowed === false ? 'Sàn đang không cho tài khoản này đặt lệnh.' : '';
   conn.info = {
     account: trade.clean(info.login, 20), server: trade.clean(info.server), broker: trade.clean(info.broker), name: trade.clean(info.name),
-    currency: trade.clean(info.currency, 8), symbol: spec.symbol, demo: info.type === 'ACCOUNT_TRADE_MODE_DEMO', autoTrading: !blockedWhy, blockedWhy,
+    currency: trade.clean(info.currency, 8), symbol: spec.symbol, demo: info.type === 'ACCOUNT_TRADE_MODE_DEMO', autoTrading: !blockedWhy, blockedWhy, guarded: !api.free() || Number(info.guard) === rules.GUARD,
     balance: Number(info.balance) || 0, equity: Number(info.equity) || 0, hedging: info.marginMode !== 'ACCOUNT_MARGIN_MODE_RETAIL_NETTING' && info.marginMode !== 'ACCOUNT_MARGIN_MODE_EXCHANGE',
     ...(fresh ? { bid: Number(q.bid) || null, ask: Number(q.ask) || null, quoteAt: Date.parse(q.time) || 0, valuePerPrice: perTick > 0 ? perTick / spec.tick : null } : { bid: conn.info.bid, ask: conn.info.ask, quoteAt: conn.info.quoteAt, valuePerPrice: conn.info.valuePerPrice }),
     margin: Number(info.margin) || 0, freeMargin: Number(info.freeMargin) || 0, marginLevel: Number(info.marginLevel) || 0, leverage: Number(info.leverage) || 0,
@@ -341,6 +341,8 @@ async function dispatch(email, orderId) {
       actionType: order.pending ? (buy ? 'ORDER_TYPE_BUY_LIMIT' : 'ORDER_TYPE_SELL_LIMIT') : (buy ? 'ORDER_TYPE_BUY' : 'ORDER_TYPE_SELL'),
       symbol: order.brokerSymbol, volume: order.lot, stopLoss: order.brokerSl, takeProfit: order.brokerTp, clientId: clientId(order),
       ...(order.pending ? { openPrice: order.brokerEntry, ...(conn.cloud.spec.expiry ? { expiration: { type: 'ORDER_TIME_SPECIFIED', time: new Date(order.validUntil).toISOString() } } : {}) } : { slippage: Math.max(1, Math.round(0.5 / conn.cloud.spec.point)) }),
+      // MT5 tự kiểm lại lần cuối: giá không chạy xa mức khách xác nhận, lỗ tại SL không cao hơn con số khách đã xem
+      ...(api.free() ? { refPrice: order.brokerEntry, maxDrift: Math.max(0.5, Math.abs(order.brokerEntry - order.brokerSl) * 0.1), maxLoss: Math.round((order.lossAtSl * 1.15 + 0.01) * 100) / 100 } : {}),
     });
     if (r.ticket) order.ticket = trade.clean(r.ticket, 24);
     if (r.result === 'failed') trade.setStatus(order, 'failed', rules.tradeErrorText(r));
@@ -477,7 +479,12 @@ async function disconnect(email, connectionId) {
 
 // ---------------------------------------------------------------- theo dõi lệnh trên sàn
 const idOf = v => String(v ?? '');
-const matches = (o, x) => (o.ticket && [idOf(x.id), idOf(x.positionId)].includes(o.ticket)) || (o.positionId && idOf(x.id) === o.positionId) || idOf(x.clientId) === clientId(o);
+// Chưa có mã lệnh (mất mạng đúng lúc gửi) và sàn không giữ ghi chú của web: nhận diện bằng dấu riêng của công cụ,
+// đúng mã, chiều, khối lượng, mở sau lúc gửi. Thà nhận nhầm là "đã vào" còn hơn báo "chưa vào" để khách đặt lại lần nữa.
+const looksLike = (o, x) => !o.ticket && Number(x.magic) === MAGIC && x.symbol === o.brokerSymbol && String(x.type || '').includes(o.direction)
+  && Math.abs(Number(x.volume) - o.lot) < 1e-9 && Date.parse(x.time) >= (o.sentAt || 0) - MIN && Date.parse(x.time) <= (o.sentAt || 0) + 2 * MIN
+  && !store.load().orders.some(z => z !== o && z.connectionId === o.connectionId && z.ticket && [idOf(x.id), idOf(x.positionId), idOf(x.orderId)].includes(z.ticket));
+const matches = (o, x) => looksLike(o, x) || (o.ticket && [idOf(x.id), idOf(x.positionId)].includes(o.ticket)) || (o.positionId && idOf(x.id) === o.positionId) || idOf(x.clientId) === clientId(o);
 
 async function syncOrders(email, conn) {
   const live = liveOrders(conn).filter(o => o.status !== 'sent' || Date.now() - (o.sentAt || 0) > MIN);
@@ -551,8 +558,8 @@ async function onGone(email, conn, o) {
     if (Date.now() - o.sentAt < 90 * SEC) return;
     const range = [o.sentAt - 2 * MIN, Date.now() + MIN];
     const [deals, hist] = await Promise.all([api.dealsByTime(a, ...range), api.historyOrdersByTime(a, ...range)]);
-    const hit = [...deals, ...hist].find(x => idOf(x.clientId) === clientId(o));
-    if (!hit) { trade.setStatus(o, 'failed', 'Sàn không nhận được lệnh này. Bạn có thể đặt lại.'); trade.audit(email, 'order_failed', { orderId: o.id, code: 'NOT_FOUND' }); return; }
+    const hit = [...deals, ...hist].find(x => idOf(x.clientId) === clientId(o)) || [...deals.filter(d => d.entryType === 'DEAL_ENTRY_IN'), ...hist].find(x => looksLike(o, x));
+    if (!hit) { trade.setStatus(o, 'failed', 'Sàn không nhận được lệnh này. Hãy xem lại trong ứng dụng MT5 trước khi đặt lại.'); trade.audit(email, 'order_failed', { orderId: o.id, code: 'NOT_FOUND' }); return; }
     o.ticket = idOf(hit.positionId || hit.orderId || hit.id);
   }
   const deals = await api.dealsByPosition(a, o.positionId || o.ticket);

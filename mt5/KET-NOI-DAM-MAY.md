@@ -1,6 +1,6 @@
 # Kết nối MT5 trên web
 
-Khách nhập số tài khoản, mật khẩu, máy chủ như trong MT5 → tạo mã PIN → web tự nối. Không cần cài gì. **Chỉ nhận tài khoản demo.**
+Khách nhập số tài khoản, mật khẩu, máy chủ như trong MT5 → tạo mã PIN → web tự nối. Không cần cài gì. Nhận mọi loại tài khoản; tài khoản tiền thật phải đồng ý riêng một lần. `TRADE_ACCOUNTS=demo` để chỉ nhận demo.
 
 Phần chạy MT5 nằm ở `mt5-runner/` (miễn phí, máy Windows của mình), xem `mt5-runner/README.md`.
 Dịch vụ trả phí MetaApi không dùng nữa; mã cũ chỉ chạy khi đặt rõ `METAAPI_PAID=true`.

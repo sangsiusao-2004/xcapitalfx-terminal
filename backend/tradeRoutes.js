@@ -121,6 +121,10 @@ async function route(req, res, url, { requireSession, readBody }) {
       if (body.agree !== true) throw new HttpError(400, 'Bạn cần đồng ý cảnh báo rủi ro.');
       trade.giveConsent(email);
       return sendSuccess(res, {});
+    case 'POST real-consent':
+      if (body.agree !== true) throw new HttpError(400, 'Bạn cần đồng ý giao dịch bằng tiền thật.');
+      trade.acceptReal(email, token, body.connectionId);
+      return sendSuccess(res, {});
     case 'POST terms':
       if (body.agree !== true) throw new HttpError(400, 'Bạn cần đồng ý điều khoản sử dụng tín hiệu.');
       trade.acceptTerms(email);

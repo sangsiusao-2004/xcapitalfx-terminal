@@ -10,7 +10,10 @@ const MT5_HOME = process.env.MT5_HOME || OS.mt5Home;
 const BEAT_FRESH_MS = 15000;
 const EXPERT = 'XCapitalWorker';
 // Mỗi sàn đặt tên mã khác nhau; công cụ cần một biểu đồ của mã có thật để chạy
-const CHARTS = ['EURUSD', 'XAUUSD', 'EURUSDm', 'XAUUSDm', 'GOLD', 'EURUSD.r', 'EURUSDc', 'EURUSD+', 'EURUSD.'];
+const CHARTS = ['EURUSD', 'XAUUSD', 'EURUSDm', 'XAUUSDm', 'GOLD', 'EURUSD.r', 'EURUSDc', 'EURUSD+', 'EURUSD.', 'XAUUSD+', 'XAUUSDc', 'XAUUSD.', 'XAUUSD.r', 'EURUSD.raw', 'XAUUSD.raw', 'EURUSD.pro', 'EURUSD.ecn', 'EURUSD-ECN', 'EURUSDz', 'EURUSD#', 'GOLD#', 'EURUSD.i', 'EURUSD.s'];
+// Mã đã chạy được ở sàn nào thì lần sau thử mã đó trước
+const chartsFile = () => p('charts.json');
+const readCharts = () => { try { return JSON.parse(fs.readFileSync(chartsFile(), 'utf8')); } catch { return {}; } };
 
 class RunnerError extends Error { constructor(status, code, message) { super(message || code); Object.assign(this, { status, code }); } }
 
@@ -147,14 +150,15 @@ async function launchOnce(acc, password, chart, waitMs) {
   fs.chmodSync(ini, 0o600);
   const fresh = () => verdict(readLog(acc.id).slice(logFile(acc.id) === day ? skip : 0), acc.login);
   OS.open(dir, ini);
-  let nextLook = 0;
+  let nextLook = 0; let inSince = 0;
   try {
     const end = Date.now() + waitMs;
     while (Date.now() < end && !acc.removed) {
       const b = beat(acc.id);
       if (b?.connected && b.login === acc.login) return { kind: 'ok' };
       // nhật ký đã ghi rõ sàn từ chối thì báo ngay, không chờ hết giờ
-      if (Date.now() > nextLook) { nextLook = Date.now() + 1500; if (fresh().kind === 'error') break; }
+      if (Date.now() > nextLook) { nextLook = Date.now() + 1500; const k = fresh().kind; if (k === 'error') break;
+        if (k === 'no-chart') { inSince = inSince || Date.now(); if (Date.now() - inSince > 15000) break; } } // đã vào sàn mà công cụ chưa chạy: sàn không có mã này
       await sleep(250);
     }
   } finally { rm(ini); } // tệp có mật khẩu chỉ tồn tại trong lúc MT5 khởi động
@@ -169,12 +173,12 @@ async function withSlot(fn) {
 }
 
 const launch = (acc, password, justSearched = false) => withSlot(async () => {
-  const charts = [...new Set([acc.chart, ...CHARTS].filter(Boolean))];
+  const charts = [...new Set([acc.chart, readCharts()[acc.server.toLowerCase()], ...CHARTS].filter(Boolean))];
   let retried = 0;
   for (let i = 0; i < charts.length;) {
     const r = await launchOnce(acc, password, charts[i], OS.waits[retried ? 1 : 0]);
     console.log(`[mt5] ${acc.id}: ${r.kind}${r.code ? ` ${r.code}` : ''}`); // không ghi số tài khoản hay mật khẩu
-    if (r.kind === 'ok') { acc.chart = charts[i]; return; }
+    if (r.kind === 'ok') { acc.chart = charts[i]; fs.writeFileSync(chartsFile(), JSON.stringify({ ...readCharts(), [acc.server.toLowerCase()]: charts[i] }, null, 1)); return; }
     if (r.kind === 'removed') throw new RunnerError(404, 'NotFoundError');
     if (r.kind === 'error') throw new RunnerError(400, r.code);
     if (r.kind === 'no-chart') { i += 1; continue; }

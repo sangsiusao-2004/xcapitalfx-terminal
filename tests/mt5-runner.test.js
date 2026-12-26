@@ -60,6 +60,21 @@ test('đặt lệnh: gửi đúng từng mức, hạn lệnh đổi sang giây',
   assert.strictEqual(r.result, 'ok'); assert.strictEqual(r.ticket, '77');
   assert.deepStrictEqual(S.asked.at(-1), { op: 'trade', actionType: 'ORDER_TYPE_BUY_LIMIT', symbol: 'XAUUSD', volume: 0.02, openPrice: 3700.12, stopLoss: 3694.5, takeProfit: 3712.75, clientId: 'XC_XAU_1', expires: Date.UTC(2026, 11, 24, 10) / 1000 });
 });
+test('tài khoản tiền thật: web phải nói rõ thì máy chạy MT5 mới cho đặt', async () => {
+  await api.trade({ accountId: id }, { actionType: 'ORDER_TYPE_BUY' }); assert.strictEqual(S.asked.at(-1).allowReal, undefined);
+  await api.trade({ accountId: id, real: true }, { actionType: 'ORDER_TYPE_BUY' }); assert.strictEqual(S.asked.at(-1).allowReal, true);
+  const mq = fs.readFileSync(path.join(__dirname, '../mt5-runner/XCapitalWorker.mq5'), 'utf8'); assert(mq.includes('if(!IsDemo() && Arg("allowReal") != "true")'));
+});
+test('số bản chốt chặn ở web và trong MT5 phải trùng nhau', () => {
+  const mq = fs.readFileSync(path.join(__dirname, '../mt5-runner/XCapitalWorker.mq5'), 'utf8');
+  assert.strictEqual(Number(mq.match(/#define GUARD (\d+)/)[1]), require('../backend/services/cloudRules').GUARD);
+});
+test('chốt chặn trong MT5: đủ ba điều kiện, nằm trước lúc gửi; web hiểu đó là chưa đặt', async () => {
+  const mq = fs.readFileSync(path.join(__dirname, '../mt5-runner/XCapitalWorker.mq5'), 'utf8');
+  const send = mq.indexOf('      return Send(q);'); for (const k of ['XC_PRICE_MOVED', 'XC_RISK_UNKNOWN', 'XC_RISK_LIMIT', 'SL hoac TP sai phia']) assert(mq.indexOf(k) > 0 && mq.indexOf(k) < send, k);
+  await api.trade({ accountId: id }, { actionType: 'ORDER_TYPE_BUY', refPrice: 3700, maxDrift: 0.5, maxLoss: 12.3 }); const f = S.asked.at(-1); assert.deepStrictEqual([f.refPrice, f.maxDrift, f.maxLoss], [3700, 0.5, 12.3]);
+  const ask = T.ask; for (const k of ['XC_PRICE_MOVED', 'XC_RISK_LIMIT', 'XC_RISK_UNKNOWN']) { T.ask = async () => ({ stringCode: k, orderId: '' }); assert.strictEqual((await api.trade({ accountId: id }, {})).result, 'failed'); } T.ask = ask;
+});
 test('MT5 chắc chắn chưa nhận: báo thất bại; không rõ: phải dò lại, không coi là thất bại', async () => {
   S.fail = new T.RunnerError(503, 'NOT_RUN'); assert.strictEqual((await api.trade({ accountId: id }, { actionType: 'ORDER_TYPE_BUY' })).result, 'failed');
   S.fail = new T.RunnerError(504, 'NO_ANSWER'); assert.strictEqual((await api.trade({ accountId: id }, { actionType: 'ORDER_TYPE_BUY' })).result, 'unsure');

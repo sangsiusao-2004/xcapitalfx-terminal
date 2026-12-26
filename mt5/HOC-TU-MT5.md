@@ -19,5 +19,5 @@ Nguồn: tài liệu chính thức của MetaQuotes
 | History: vạch xanh cho TP, vạch đỏ cho SL, lọc theo thời gian | Giống |
 | Tablet: biểu đồ và lệnh cạnh nhau | Giống trên màn hình rộng |
 
-Khác có chủ đích: chỉ đặt lệnh từ tín hiệu còn hạn; luôn bắt buộc SL và TP; giới hạn rủi ro mỗi lệnh; cần PIN; chỉ tài khoản demo.
+Khác có chủ đích: chỉ đặt lệnh từ tín hiệu còn hạn; luôn bắt buộc SL và TP; giới hạn rủi ro mỗi lệnh; cần PIN; tài khoản tiền thật phải đồng ý riêng.
 Chưa có: vuốt ngang trên dòng lệnh, Close By, sắp xếp lệnh, kéo SL/TP trên biểu đồ, lịch sử lệnh đặt ngoài web.

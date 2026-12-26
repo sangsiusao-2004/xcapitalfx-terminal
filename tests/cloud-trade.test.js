@@ -153,11 +153,73 @@ test('đường dẫn đăng nhập lạ bị chặn', async () => {
   await C.disconnect(B, connOf(B).id);
 });
 
-test('tài khoản thật bị ngắt ngay và xoá khỏi đám mây', async () => {
+test('đặt TRADE_ACCOUNTS=demo: tài khoản thật bị ngắt ngay và xoá khỏi đám mây', async () => {
+  process.env.TRADE_ACCOUNTS = 'demo';
   const { c } = await connectReady('that@vi.du', { login: '777', type: 'ACCOUNT_TRADE_MODE_REAL' });
+  delete process.env.TRADE_ACCOUNTS;
   assert.strictEqual(c.cloud.phase, 'blocked');
   assert.strictEqual(c.cloud.accountId, '');
   assert.strictEqual(fake.accounts.size, 1);
+});
+
+test('tài khoản tiền thật: nối được, nhưng phải đồng ý riêng mới đặt lệnh; ngắt rồi nối lại thì hỏi lại', async () => {
+  const B = 'tienthat@vi.du';
+  const { tk, c } = await connectReady(B, { login: '777001', type: 'ACCOUNT_TRADE_MODE_REAL', balance: 5000 });
+  assert.strictEqual(c.cloud.phase, 'ready'); assert.strictEqual(c.info.demo, false);
+  const input = { signalId: T.recordSignal(B, market()), connectionId: c.id, tpChoice: '1', lot: 0.01 };
+  T.giveConsent(B);
+  const c0 = { price: 3715, marketStatus: 'live' };
+  assert.throws(() => T.preview(B, input, c0), /tiền thật/); assert.throws(() => T.createOrder(B, tk, input, c0), /tiền thật/);
+  assert.throws(() => T.acceptReal(B, 'sai', c.id), /PIN/); assert.throws(() => T.acceptReal('la@vi.du', T.setPin('la@vi.du', '482913').token, c.id), /Không tìm thấy/);
+  T.acceptReal(B, tk, c.id); assert.strictEqual(T.status(B, tk).connections[0].realAccepted, true);
+  const o = T.createOrder(B, tk, input, c0); await C.dispatch(B, o.id); assert.strictEqual(o.status, 'filled');
+  await C.disconnect(B, c.id);
+  await C.connect(B, tk, { server: 'GTCGlobalTrade-Demo', broker: 'GTC' });
+  const again = connOf(B); assert(!again.realAcceptedAt, 'kết nối mới phải hỏi lại'); await C.disconnect(B, again.id);
+});
+
+test('mất mạng lúc gửi và sàn xoá ghi chú: vẫn nhận ra lệnh đã vào, không báo khách đặt lại', async () => {
+  const B = 'matghichu@vi.du'; const { tk, c } = await connectReady(B, { login: '880001' }); T.giveConsent(B);
+  fake.fail.trade = 'drop-after';
+  const o = await place(market(), { lot: 0.03 }, B, tk, c); fake.fail.trade = null;
+  assert.strictEqual(o.status, 'checking'); assert.strictEqual(o.ticket, '');
+  const [p] = remote(c).positions; p.clientId = ''; p.magic = 26121401;
+  // vị thế khác khối lượng hoặc khách tự mở thì không được nhận nhầm
+  remote(c).positions.unshift({ ...p, id: '1', magic: 0 }, { ...p, id: '2', volume: 0.04 });
+  await run(B, c); assert.strictEqual(o.status, 'filled'); assert.strictEqual(o.ticket, p.id);
+  await C.disconnect(B, c.id);
+});
+
+test('MT5 còn công cụ cũ thiếu chốt chặn: không cho đặt lệnh mới', async () => {
+  const B = 'congcucu@vi.du'; const { tk, c } = await connectReady(B, { login: '880003' }); T.giveConsent(B);
+  const input = { signalId: T.recordSignal(B, market()), connectionId: c.id, tpChoice: '1', lot: 0.01 };
+  assert.strictEqual(c.info.guarded, true); c.info.guarded = false;
+  assert.throws(() => T.createOrder(B, tk, input, web), /chưa được cập nhật/);
+  await C.disconnect(B, c.id);
+});
+
+test('Netting: đang có lệnh vàng thì không cho đặt thêm, kể cả lệnh khách tự mở', async () => {
+  const B = 'netting@vi.du'; const { tk, c } = await connectReady(B, { login: '880002' }); T.giveConsent(B);
+  c.info.hedging = false; c.external = [{ symbol: c.info.symbol }];
+  const input = { signalId: T.recordSignal(B, market()), connectionId: c.id, tpChoice: '1', lot: 0.01 };
+  assert.throws(() => T.preview(B, input, web), /Netting/); assert.throws(() => T.createOrder(B, tk, input, web), /Netting/);
+  c.external = [{ symbol: 'EURUSD' }]; assert(T.preview(B, input, web).lot > 0);
+  await C.disconnect(B, c.id);
+});
+
+test('sổ lệnh đầy: chỉ bỏ lệnh đã kết thúc, lệnh đang mở của khách khác còn nguyên', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../backend/services/tradeService.js'), 'utf8');
+  const line = src.match(/if \(db\.orders\.length > MAX_ORDERS\) \{.*\}/)[0];
+  const prune = new Function('db', 'MAX_ORDERS', 'isOver', line);
+  const db = { orders: ['filled', 'closed', 'placed', 'cancelled', 'closed_tp', 'checking'].map((status, id) => ({ id, status })) };
+  prune(db, 4, o => /^(closed|cancelled)/.test(o.status)); assert.deepStrictEqual(db.orders.map(o => o.id), [0, 2, 4, 5]);
+  prune(db, 1, o => /^(closed|cancelled)/.test(o.status)); assert.deepStrictEqual(db.orders.map(o => o.id), [0, 2, 5]);
+});
+
+test('mã vàng của tài khoản cent, raw, pro, tiền tố lạ đều nhận ra; bỏ qua mã không phải vàng/USD', () => {
+  for (const s of ['XAUUSD', 'XAUUSDm', 'XAUUSDc', 'XAUUSD.raw', 'XAUUSD.pro', 'XAUUSD-ECN', 'XAUUSD+', 'XAUUSD#', 'GOLD', 'GOLD#', 'GOLD.i', 'mXAUUSD', '#XAUUSD', 'xauusd.a']) assert.deepStrictEqual(R.goldCandidates([s]), [s], s);
+  for (const s of ['XAUEUR', 'XAUAUD', 'BTCXAU', 'GOLDJ24', 'GOLDMANS.', 'XAGUSD', 'GOLDMINER']) assert.deepStrictEqual(R.goldCandidates([s]), [], s);
+  assert.strictEqual(R.goldCandidates(['mXAUUSD', 'XAUUSD.raw', 'XAUUSD'])[0], 'XAUUSD');
 });
 
 test('một tài khoản MT5 không nối được với hai tài khoản web', async () => {

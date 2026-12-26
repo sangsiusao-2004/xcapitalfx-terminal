@@ -107,7 +107,7 @@ async function eventually(fn, ok, ms = 8000) {
   }
 }
 const sec = iso => { const t = Date.parse(iso); if (!Number.isFinite(t)) throw new RunnerError(400, 'ValidationError'); return Math.floor(t / 1000); };
-const FIELDS = ['actionType', 'symbol', 'volume', 'openPrice', 'stopLoss', 'takeProfit', 'clientId', 'slippage', 'orderId', 'positionId'];
+const FIELDS = ['actionType', 'symbol', 'volume', 'openPrice', 'stopLoss', 'takeProfit', 'clientId', 'slippage', 'orderId', 'positionId', 'allowReal', 'refPrice', 'maxDrift', 'maxLoss'];
 
 async function trade(a, body) {
   const fields = { op: 'trade' };

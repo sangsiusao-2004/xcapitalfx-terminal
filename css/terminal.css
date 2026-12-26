@@ -843,6 +843,7 @@ button, a, select, input { touch-action: manipulation; }
 .ref-note { padding: 9px 12px; border: 1px solid #1d222b; border-radius: 10px; background: #0c0e12; color: #8b93a1; font-size: 12.5px; line-height: 1.5; }
 .ref-note b { color: #aab1bd; font-weight: 600; }
 .ref-note button, .legal-foot button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.chip.real { background: #3a0f16; border-color: #7f1d2d; color: #fda4af; } .m5-real { color: #fda4af; font-style: normal; font-weight: 600; } .m5-confirm .chip { justify-self: start; }
 .m5-again { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid #2a313d; border-radius: 12px; background: #11151b; font-size: 14px; line-height: 1.5; } .m5-again[hidden] { display: none; } .m5-again p { margin: 0; color: var(--muted); }
 .m5-again label { display: flex; align-items: center; gap: 11px; min-height: 32px; cursor: pointer; } .m5-again input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: #2e80ff; cursor: pointer; }
 .m5-confirm { display: grid; gap: 8px; padding: 14px; border-radius: 12px; background: #11151b; font-size: 14.5px; } .m5-confirm strong { font-size: 17px; }
