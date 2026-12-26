@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 function loadEnvFile() {
+  if (process.env.XC_NO_ENV_FILE) return; // chỉ dùng khi kiểm thử
   const envPath = path.resolve(__dirname, '..', '..', '.env');
   if (!fs.existsSync(envPath)) return;
 

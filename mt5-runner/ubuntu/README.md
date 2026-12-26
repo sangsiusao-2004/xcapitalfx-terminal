@@ -17,7 +17,8 @@ VPS nạp đúng ảnh đã thử, không dựng lại, nên cái chạy thật 
 ## Cài lên VPS
 1. Chép `xcapital-mt5.tar.gz` và `chay.sh` lên `/root/`.
 2. `docker load < /root/xcapital-mt5.tar.gz` rồi `bash /root/chay.sh`.
-3. Thêm vào `/opt/xcapital/.env`:
+3. Lên bản web có MT5: `bash /opt/xcapital/deploy/update.sh`.
+4. Thêm vào `/opt/xcapital/.env`:
    ```
    MT5_RUNNER_URL=http://127.0.0.1:39500
    MT5_RUNNER_TOKEN=<kết quả của: docker exec xcapital-mt5 cat /data/token.txt>
@@ -25,7 +26,7 @@ VPS nạp đúng ảnh đã thử, không dựng lại, nên cái chạy thật 
    TRUST_PROXY_HOPS=1
    ```
    `TRADE_ACCOUNTS=all` để nhận cả tài khoản tiền thật. `TRUST_PROXY_HOPS=1` vì web nằm sau Caddy.
-4. `systemctl restart xcapital`.
+5. `systemctl restart xcapital`.
 
 ## Vận hành
 | Việc | Lệnh |
