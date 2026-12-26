@@ -44,6 +44,19 @@ test('tệp có mật khẩu nằm trong bộ nhớ, không nằm trong thư m�
   assert.strictEqual(L.iniPath('/data/accounts/00ff00ff00ff00ff'), '/dev/shm/xc-00ff00ff00ff00ff.ini');
 });
 
+test('nhận ra MT5 của khách ở cả hai kiểu đường dẫn, không nhận nhầm khách khác', () => {
+  const d = '/data/accounts/aa11';
+  for (const e of ['/data/accounts/aa11/terminal64.exe', 'Z:\\data\\accounts\\aa11\\terminal64.exe', 'z:\\DATA\\accounts\\aa11\\Terminal64.exe']) assert(L.isMt5(e, d), e);
+  for (const e of ['/data/accounts/aa112/terminal64.exe', 'Z:\\data\\accounts\\bb22\\terminal64.exe', '/data/accounts/aa11/MetaEditor64.exe', 'C:\\windows\\explorer.exe', '']) assert(!L.isMt5(e, d), e);
+  assert(L.isMt5('/data/accounts/aa11/terminal64.exe', '/data/'));
+});
+test('mở thử MT5 trước khi thay khu đang chạy, và tệp thử có trong gói', () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '..', 'mt5-runner', 'ubuntu', f), 'utf8');
+  const sh = read('chay.sh'); assert(sh.indexOf('thu-mo.js') > 0 && sh.indexOf('thu-mo.js') < sh.indexOf('docker stop'));
+  assert(read('Dockerfile').includes('thu-mo.js') && read('dong-goi.ps1').includes("'thu-mo.js'"));
+  assert(fs.readFileSync(path.join(__dirname, '..', 'backend', 'services', 'cloudRules.js'), 'utf8').includes('E_MT5_START:'));
+});
+
 (async () => {
   for (const [n, f] of tests) { try { await f(); } catch (err) { console.log('✗', n); throw err; } console.log('  ✓', n); }
   console.log(`\n${tests.length} kiểm thử phần Ubuntu đạt`); fs.rmSync(tmp, { recursive: true, force: true });

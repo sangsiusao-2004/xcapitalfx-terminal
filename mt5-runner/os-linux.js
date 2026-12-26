@@ -14,7 +14,7 @@ const PREFIX = process.env.WINEPREFIX || path.join(os.homedir(), 'wine');
 // Chỉ đưa cho Wine và MT5 các biến cần thiết: khoá kết nối của runner không lọt sang đó
 const env = () => ({
   PATH: process.env.PATH, HOME: os.homedir(), USER: os.userInfo().username, TZ: process.env.TZ || 'UTC', LC_ALL: 'C.UTF-8',
-  DISPLAY, WINEPREFIX: PREFIX, WINEDEBUG: '-all', WINEDLLOVERRIDES: 'mscoree,mshtml=;winemenubuilder.exe=d',
+  DISPLAY, WINEPREFIX: PREFIX, WINEDEBUG: '-all', WINEDLLOVERRIDES: 'mscoree,mshtml=;winemenubuilder.exe=d;winedbg.exe=d', // không có winedbg thì MT5 sập là tắt hẳn, không để lại xác
 });
 const win = p => `Z:${path.resolve(p).replace(/\//g, '\\')}`; // Wine thấy ổ đĩa Linux là ổ Z:
 
@@ -81,11 +81,13 @@ async function compile(home, src, out) {
 }
 
 // ---------------------------------------------------------------- tiến trình
-// Wine ghi đường dẫn đầy đủ của MT5 vào dòng lệnh: chỉ nhận đúng MT5 nằm trong thư mục được giao.
+// Dòng lệnh có đường dẫn đầy đủ của MT5: chỉ nhận đúng MT5 nằm trong thư mục được giao.
+// Ta mở thì Wine giữ đường dẫn Linux (/data/...), MT5 tự mở lại thì thành đường dẫn Windows (Z:\\data\\...). Phải nhận cả hai,
+// nếu không MT5 của khách đã ngắt kết nối vẫn chạy và vẫn đăng nhập.
+const isMt5 = (exe, dir) => { const e = String(exe).replace(/^z:/i, '').replace(/\\/g, '/').toLowerCase(); return e.startsWith(`${path.posix.resolve('/', dir.replace(/\\/g, '/')).toLowerCase()}/`) && e.endsWith('/terminal64.exe'); };
 function pidsUnder(dir) {
-  const want = win(dir).toLowerCase() + '\\';
   return fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).filter(p => {
-    try { const cmd = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0')[0].toLowerCase(); return cmd.startsWith(want) && cmd.endsWith('\\terminal64.exe'); } catch { return false; }
+    try { return isMt5(fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0')[0], dir); } catch { return false; }
   }).map(Number);
 }
 async function closeUnder(dir) {
@@ -117,4 +119,4 @@ function open(dir, ini) {
   child.unref();
 }
 
-module.exports = { name: 'linux', dataDir, mt5Home, needsLicense: false, pinned: true, slots: 1, waits: [45000, 90000], ready, seal, unseal, lockFolder, compile, closeUnder, findBroker, iniPath, open, pidsUnder, win, env };
+module.exports = { name: 'linux', dataDir, mt5Home, needsLicense: false, pinned: true, slots: 1, waits: [45000, 90000], ready, seal, unseal, lockFolder, compile, closeUnder, findBroker, iniPath, open, pidsUnder, isMt5, win, env };

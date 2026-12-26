@@ -148,9 +148,10 @@ async function launchOnce(acc, password, chart, waitMs) {
   fs.writeFileSync(ini, ['[Common]', `Login=${acc.login}`, `Password=${password}`, `Server=${acc.server}`, 'KeepPrivate=0', 'NewsEnable=0', 'CertInstall=0',
     '[Experts]', 'AllowLiveTrading=1', 'AllowDllImport=0', 'Enabled=1', 'Account=0', 'Profile=0', '[StartUp]', `Expert=${EXPERT}`, `Symbol=${chart}`, 'Period=M5', ''].join('\r\n'), /[^\x20-\x7e]/.test(password) ? 'utf16le' : 'latin1');
   fs.chmodSync(ini, 0o600);
-  const fresh = () => verdict(readLog(acc.id).slice(logFile(acc.id) === day ? skip : 0), acc.login);
+  const written = () => readLog(acc.id).slice(logFile(acc.id) === day ? skip : 0);
+  const fresh = () => verdict(written(), acc.login); const silent = () => !written().some(l => l.trim());
   OS.open(dir, ini);
-  let nextLook = 0; let inSince = 0;
+  let nextLook = 0; let inSince = 0; let crashed = false; const born = Date.now();
   try {
     const end = Date.now() + waitMs;
     while (Date.now() < end && !acc.removed) {
@@ -159,11 +160,15 @@ async function launchOnce(acc, password, chart, waitMs) {
       // nhật ký đã ghi rõ sàn từ chối thì báo ngay, không chờ hết giờ
       if (Date.now() > nextLook) { nextLook = Date.now() + 1500; const k = fresh().kind; if (k === 'error') break;
         if (k === 'no-chart') { inSince = inSince || Date.now(); if (Date.now() - inSince > 15000) break; } } // đã vào sàn mà công cụ chưa chạy: sàn không có mã này
+      // MT5 tắt mà chưa ghi được dòng nào: nó không chạy nổi trên máy này (thường do CPU thiếu lệnh), chờ thêm cũng vô ích
+      if (OS.pidsUnder && Date.now() - born > 30000 && !OS.pidsUnder(dir).length && silent()) { crashed = true; break; }
       await sleep(250);
     }
   } finally { rm(ini); } // tệp có mật khẩu chỉ tồn tại trong lúc MT5 khởi động
   await stop(acc.id);
-  return acc.removed ? { kind: 'removed' } : fresh();
+  if (acc.removed) return { kind: 'removed' };
+  if (crashed) return { kind: 'error', code: 'E_MT5_START' };
+  return silent() ? { kind: 'silent' } : fresh(); // không ghi dòng nào: MT5 treo hoặc máy quá chậm, không phải lỗi máy chủ của sàn
 }
 
 let slots = OS.slots; const queue = []; // mở nhiều bản cùng lúc sẽ nghẽn máy
@@ -182,7 +187,7 @@ const launch = (acc, password, justSearched = false) => withSlot(async () => {
     if (r.kind === 'removed') throw new RunnerError(404, 'NotFoundError');
     if (r.kind === 'error') throw new RunnerError(400, r.code);
     if (r.kind === 'no-chart') { i += 1; continue; }
-    if (retried++ >= 1 || (r.kind === 'no-server' && justSearched)) throw new RunnerError(400, r.kind === 'no-server' ? 'E_SRV_NOT_FOUND' : 'E_NO_CONNECTION');
+    if (retried++ >= 1 || (r.kind === 'no-server' && justSearched)) throw new RunnerError(400, { 'no-server': 'E_SRV_NOT_FOUND', silent: 'E_MT5_START' }[r.kind] || 'E_NO_CONNECTION');
     // có sẵn trong danh bạ thì chỉ là sàn trả lời chậm: thử lại lâu hơn, không đi tìm lại
     if (r.kind === 'no-server' && !readLibrary()[prefix(acc.server)]) { forgetBroker(acc.server); await learnBroker(acc.server, acc.broker).catch(err => console.error('[mt5] tìm sàn:', err.message)); }
   }

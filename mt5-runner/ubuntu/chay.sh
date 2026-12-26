@@ -5,6 +5,8 @@
 set -euo pipefail
 IMAGE=${1:-xcapital-mt5:moi}; NAME=${XC_NAME:-xcapital-mt5}; PORT=${XC_PORT:-39500}; RAM=${XC_RAM:-1400m}; MAX=${XC_MAX:-4}
 docker image inspect "$IMAGE" >/dev/null
+# Mở thử MT5 trước. Máy này không chạy được thì dừng ở đây, bản đang chạy vẫn còn nguyên.
+docker run --rm --init --memory "$RAM" --memory-swap "$RAM" --cpus 1.5 --pids-limit 800 --shm-size 16m --cap-drop ALL --security-opt no-new-privileges "$IMAGE" node /opt/runner/thu-mo.js
 if docker container inspect "$NAME" >/dev/null 2>&1; then docker stop -t 40 "$NAME" >/dev/null; docker rm "$NAME" >/dev/null; fi
 docker run -d --name "$NAME" --restart unless-stopped --init \
   --memory "$RAM" --memory-swap "$RAM" --cpus 1.5 --pids-limit 800 --shm-size 16m \
