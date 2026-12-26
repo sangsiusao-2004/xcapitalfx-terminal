@@ -1032,15 +1032,3 @@ details.m5-broker { display: block; } .m5-broker summary { display: flex; justif
   .hist td[data-k]::before { content: attr(data-k); display: block; color: var(--muted); font-size: 11px; font-weight: 500; }
   .hist td[data-k="Quality"]::before { display: inline; content: "Quality "; }
 }
-
-/* ---------- MT5 tạm đóng: lớp màn Coming soon phủ lên trang Kết nối MT5, trang bên dưới giữ nguyên (js/trade.js: MT5_SOON) ---------- */
-.m5-soon { display: none; }
-[data-view-panel="mt5"].soon { position: relative; min-height: 320px; overflow: hidden; border-radius: 24px; }
-[data-view-panel="mt5"].soon > .m5-soon { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px 20px; text-align: center; }
-.content[data-screen="mt5"]:has(.soon) { display: flex; flex-direction: column; }
-.content[data-screen="mt5"] .view.active.soon { flex: 1 0 auto; }
-.m5-soon .ico { width: 56px; height: 56px; padding: 15px; border: 1px solid var(--line); border-radius: 16px; color: #60a5fa; background: rgba(37, 99, 235, .14); }
-.m5-soon h2 { font-size: 36px; font-weight: 800; line-height: 1.15; letter-spacing: -.015em; }
-.m5-soon p { max-width: 380px; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
-.m5-soon .btn { margin-top: 8px; }
-.trade-why.soon { max-width: none; text-align: center; color: var(--amber); font-weight: 600; }

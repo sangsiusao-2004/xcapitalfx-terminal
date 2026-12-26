@@ -12,10 +12,6 @@ const OPEN = ['queued', 'sent', 'checking', 'placed', 'filled'];
 const CLOSED = ['closed', 'closed_tp', 'closed_sl'];
 const FRAMES = [['1m', 'M1'], ['5m', 'M5'], ['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['1d', 'D1']];
 
-// Tạm đóng phần MT5: trang Kết nối MT5 chỉ hiện "Coming soon", nút Trade ngay không bấm được. Đổi thành false để mở lại.
-const MT5_SOON = true;
-const SOON_ALLOWED = new Set(['risk-info', 'dialog-ok', 'dialog-cancel']); // hộp miễn trừ trách nhiệm vẫn dùng
-
 let ui;                 // tiện ích của terminal.js: esc, toast, price, go, findSignal, latestSignal, onData
 let data = null;        // trạng thái mới nhất từ máy chủ
 let updatedAt = 0;
@@ -38,7 +34,7 @@ let chart = null;
 const $ = sel => document.querySelector(sel);
 const esc = v => ui.esc(v);
 const unlockedLeft = () => Math.max(0, (data?.unlockedUntil || 0) - Date.now());
-const viewOpen = () => !MT5_SOON && Boolean($('[data-view-panel="mt5"]')?.classList.contains('active'));
+const viewOpen = () => Boolean($('[data-view-panel="mt5"]')?.classList.contains('active'));
 const cloudConn = () => data?.connections.find(c => c.type === 'cloud');
 const mainConn = () => { const c = cloudConn(); return c?.phase === 'ready' ? c : data?.connections.find(x => x.type !== 'cloud') || null; };
 const connOf = o => data.connections.find(c => c.id === o.connectionId);
@@ -193,7 +189,6 @@ export function tradeButtonHtml(s) {
   // trang vẽ thẻ tín hiệu trước khi phần MT5 khởi tạo xong: khi đó chưa vẽ nút (onData sẽ vẽ lại)
   if (!ui) return '';
   if (!s || !['BUY', 'SELL'].includes(s.direction) || !String(s.symbol).startsWith('XAU')) return '';
-  if (MT5_SOON) return '<button class="trade-btn" type="button" disabled>Trade ngay</button><div class="trade-why soon">Coming soon</div>';
   const why = signalBlock(s);
   return `<button class="trade-btn" type="button" data-trade="open" data-signal="${esc(s.tradeSignalId || '')}"${why ? ' disabled' : ''}>Trade ngay</button><div class="trade-why">${esc(why || 'Tham khảo, bạn tự quyết định')}</div>`;
 }
@@ -660,7 +655,6 @@ async function renderChart() {
 
 const wide = () => window.matchMedia('(min-width: 1180px)').matches;
 function renderView() {
-  if (MT5_SOON) return;
   if (sheet) { if (sheet.type === 'order') paintPreview(); else if (['close', 'modify'].includes(sheet.type)) { const o = orderById(sheet.id); if (!o || !OPEN.includes(o.status)) drawSheet(); else (sheet.type === 'close' ? paintClose : paintModify)(); } else drawSheet(); }
   if (!viewOpen() || !data) return;
   const c = mainConn(); const cloud = cloudConn();
@@ -860,7 +854,6 @@ const LOCAL = new Set(['open-mt5', 'again', 'risk-info', 'open', 'close', 'dialo
 const SLOW = new Set(['connect', 'get-link', 'change-server']);
 
 async function act(name, el) {
-  if (MT5_SOON && !SOON_ALLOWED.has(name)) return;
   const slow = SLOW.has(name);
   if (slow) el.disabled = true;
   try { await ACTIONS[name]?.(el); } catch (err) { ui.toast(err.answered || err.message.length > 40 ? err.message : 'Mất kết nối tới máy chủ. Hãy kiểm tra mạng rồi thử lại.', true); } finally { if (slow && el.isConnected) el.disabled = false; }
@@ -869,8 +862,6 @@ async function act(name, el) {
 
 export function initTrade(helpers) {
   ui = helpers;
-  $('[data-view-panel="mt5"]').classList.toggle('soon', MT5_SOON);
-  $('#m5').inert = MT5_SOON; // nằm dưới lớp màn thì không bấm hay Tab tới được
   document.addEventListener('click', event => {
     if (event.target.id === 'trade-modal' && !sheet?.busy) { closeSheet(); return; }
     const el = event.target.closest('[data-trade]');
