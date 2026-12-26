@@ -83,7 +83,20 @@ async function start(a) {
   } finally { a.launching = false; }
 }
 
+// Tắt êm khi cập nhật: ngừng nhận việc mới, chờ yêu cầu đang làm xong (nhất là lệnh vừa gửi), rồi mới đóng MT5.
+let closing = false; let working = 0;
+async function shutdown(server) {
+  if (closing) return;
+  closing = true;
+  console.log('[mt5] đang tắt, chờ việc dở dang xong');
+  server.close();
+  for (let i = 0; i < 80 && working > 0; i += 1) await sleep(250);
+  await T.closeLeftovers().catch(err => console.error('[mt5] đóng MT5:', err.message));
+  process.exit(0);
+}
+
 function supervise() {
+  if (closing) return;
   for (const a of accounts) if (a.state === 'DEPLOYED' && a.secret && !a.badLogin && !a.launching && !T.beat(a.id) && Date.now() > (a.retryAt || 0)) start(a);
 }
 
@@ -165,6 +178,8 @@ async function route(req, res, url, body) {
 async function handle(req, res, token) {
   const given = crypto.createHash('sha256').update(String(req.headers['auth-token'] || '')).digest();
   let status = 200; let out;
+  if (closing) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end('{"error":"NOT_RUN","message":"đang tắt"}'); return; }
+  working += 1;
   try {
     if (!crypto.timingSafeEqual(given, token)) throw new RunnerError(401, 'UnauthorizedError');
     let raw = '';
@@ -177,6 +192,7 @@ async function handle(req, res, token) {
     if (!err.status) console.error('[mt5]', err.stack);
     out = { error: err.code || 'InternalError', details: err.code || '', message: err.status ? err.message : 'lỗi nội bộ' };
   }
+  working -= 1;
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(out ?? null));
 }
@@ -199,6 +215,7 @@ async function main() {
   for (const d of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (/^[0-9a-f]{16}$/.test(d) && !accounts.some(a => a.id === d)) T.rm(path.join(dir, d)); // bản mở dở lần trước
   supervise();
   setInterval(supervise, 5000);
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => shutdown(server));
   // học trước địa chỉ các sàn hay dùng để khách đầu tiên khỏi chờ thêm nửa phút
   for (const s of String(process.env.MT5_WARM_BROKERS ?? 'GTCGlobalSA,GTCGlobalTrade').split(',').map(x => x.trim()).filter(Boolean)) T.learnBroker(s, '').catch(err => console.error('[mt5] tìm sàn:', err.message));
   console.log(`[mt5] sẵn sàng tại http://${HOST}:${PORT}, tối đa ${MAX} tài khoản. Khoá kết nối: ${process.env.MT5_RUNNER_TOKEN ? 'biến MT5_RUNNER_TOKEN' : TOKEN_FILE}`);

@@ -14,6 +14,9 @@ Copy-Item "$Mt5\terminal64.exe" "$Out\mt5\" -Force
 $lib = "$env:LOCALAPPDATA\XCapitalMT5\library"
 if (Test-Path $lib) { New-Item -ItemType Directory -Force "$Out\mt5\library" | Out-Null; Copy-Item "$lib\*" "$Out\mt5\library\" -Force }
 Copy-Item "$runner\runner.js", "$runner\terminal.js", "$runner\os-linux.js", "$runner\companies.json", "$runner\XCapitalWorker.mq5" "$Out\runner\" -Force
-Copy-Item "$PSScriptRoot\helper.c", "$PSScriptRoot\Dockerfile" "$Out\" -Force -ErrorAction SilentlyContinue
+foreach ($f in 'helper.c', 'Dockerfile', 'kiem-tra.js', 'chay.sh') { [IO.File]::WriteAllText("$Out\$f", ([IO.File]::ReadAllText("$PSScriptRoot\$f") -replace "`r`n", "`n")) }
+# Khoá ký của WineHQ và Node.js: tải một lần, Dockerfile tự đối chiếu mã kiểm tra
+if (-not (Test-Path "$Out\winehq.key")) { Invoke-WebRequest 'https://dl.winehq.org/wine-builds/winehq.key' -OutFile "$Out\winehq.key" }
+if (-not (Test-Path "$Out\node.tar.xz")) { Invoke-WebRequest 'https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz' -OutFile "$Out\node.tar.xz" }
 Remove-Item "$Out\build" -Recurse -Force
 "MT5 $((Get-Item "$Out\mt5\terminal64.exe").VersionInfo.FileVersion), $([math]::Round((Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum/1MB)) MB, tai $Out"

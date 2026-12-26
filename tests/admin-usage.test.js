@@ -1,7 +1,7 @@
 // Lượt phân tích trên trang admin: cộng đúng theo ngày Việt Nam, lấy đủ mọi trang của Supabase, chỉ admin xem được.
 const assert = require('assert');
 const path = require('path');
-process.env.PORT = '39223';
+process.env.PORT = '39225';
 process.env.SESSION_SECRET = 'khoa-kiem-thu-luot-phan-tich-0123456789-abcdef';
 const at = p => path.join(__dirname, '..', 'backend', p);
 const { CONFIG } = require(at('config.js'));
