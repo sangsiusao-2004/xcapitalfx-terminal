@@ -294,7 +294,7 @@ function evaluate(email, input, { price, marketStatus, now, previewing = false }
     if (!conn.realAcceptedAt) throw bad('Đây là tài khoản tiền thật. Bạn cần đồng ý giao dịch bằng tiền thật trước.');
   }
   // công cụ trong MT5 là bản cũ thì thiếu chốt chặn cuối: thà không đặt còn hơn đặt thiếu bảo vệ (vẫn sửa, đóng lệnh được)
-  if (isCloud && info.guarded === false) throw bad('Máy chạy MT5 chưa được cập nhật nên tạm thời chưa đặt lệnh mới được. Hãy báo cho quản trị viên.', 503);
+  if (isCloud && info.guarded !== true) throw bad('Máy chạy MT5 chưa được cập nhật nên tạm thời chưa đặt lệnh mới được. Hãy báo cho quản trị viên.', 503);
   if (info.autoTrading !== true) throw bad(isCloud ? (info.blockedWhy || 'Tài khoản này đang không được phép đặt lệnh.') : 'MT5 đang tắt AutoTrading nên EA không đặt được lệnh.');
 
   const byLot = input.lot !== undefined && input.lot !== null && input.lot !== '';

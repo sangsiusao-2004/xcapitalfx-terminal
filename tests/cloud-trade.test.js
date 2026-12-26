@@ -193,7 +193,7 @@ test('mất mạng lúc gửi và sàn xoá ghi chú: vẫn nhận ra lệnh đ�
 test('MT5 còn công cụ cũ thiếu chốt chặn: không cho đặt lệnh mới', async () => {
   const B = 'congcucu@vi.du'; const { tk, c } = await connectReady(B, { login: '880003' }); T.giveConsent(B);
   const input = { signalId: T.recordSignal(B, market()), connectionId: c.id, tpChoice: '1', lot: 0.01 };
-  assert.strictEqual(c.info.guarded, true); c.info.guarded = false;
+  assert.strictEqual(c.info.guarded, true); c.info.guarded = undefined; assert.throws(() => T.createOrder(B, tk, input, web), /chưa được cập nhật/); c.info.guarded = false;
   assert.throws(() => T.createOrder(B, tk, input, web), /chưa được cập nhật/);
   await C.disconnect(B, c.id);
 });
