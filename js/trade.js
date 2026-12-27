@@ -584,7 +584,7 @@ function liveHtml() {
       <span class="b">${x.pending ? `${lots(x.lot)} / 0.00 tại ${esc(x.open)}` : `${esc(x.open)}${x.current ? ` → ${esc(x.current)}` : ''}`}</span>${x.pending ? '<strong class="m5-state">placed</strong>' : `<strong class="${tone(x.profit)}">${money(x.profit)}</strong>`}</button>`;
   const section = (title, kind, mine, others) => (mine.length + others.length ? `<div class="m5-sec"><span>${title}</span>${c && !c.blockedWhy && mine.some(o => canTrade(o)) ? `<button type="button" data-trade="to-bulk" data-kind="${kind}" aria-label="Thao tác hàng loạt">···</button>` : ''}</div>${mine.map(line).join('')}${others.map(other).join('')}` : '');
   const rows = c ? `<div class="m5-sum">${row('Số dư:', money(c.balance))}${row('Vốn:', money(c.equity))}${c.type === 'cloud' ? `${row('Ký quỹ:', money(c.margin))}${row('Ký quỹ còn lại:', money(c.freeMargin))}${c.margin > 0 ? row('Mức ký quỹ (%):', money(c.marginLevel), c.marginLevel < 100 ? 'm5-sell' : '') : ''}` : ''}</div>` : '';
-  return `${rows}${c?.trouble ? `<div class="mt-warn">${esc(c.message)}</div>` : ''}${c?.blockedWhy ? `<div class="mt-warn">${esc(c.blockedWhy)}</div>` : ''}${data.stopped ? '<div class="mt-warn err">Đang dừng khẩn cấp: web không nhận lệnh mới. Mở lại ở tab Tài khoản.</div>' : ''}
+  return `${rows}${c?.blockedWhy ? `<div class="mt-warn">${esc(c.blockedWhy)}</div>` : ''}${data.stopped ? '<div class="mt-warn err">Đang dừng khẩn cấp: web không nhận lệnh mới. Mở lại ở tab Tài khoản.</div>' : ''}
     ${section('Vị thế', 'positions', pos, ext.filter(x => !x.pending))}${section('Lệnh', 'orders', pend, ext.filter(x => x.pending))}
     ${open.length + ext.length ? '' : '<div class="m5-empty">Chưa có vị thế hay lệnh chờ.<br>Bấm dấu + để đặt lệnh theo tín hiệu mới nhất.</div>'}`;
 }
@@ -676,9 +676,10 @@ function renderView() {
     }
   }
   const float = c ? c.equity - c.balance : 0;
+  const late = !c?.online || c.trouble || offline(); // gián đoạn ngắn thì web tự nối lại: chỉ báo nhẹ là số liệu chưa mới, không làm khách hoang mang
   app.classList.toggle('simulated', Boolean(data.cloud.simulated));
   setHtml($('#mt-head'), c ? `<div><small>${c.demo ? 'Demo' : '<i class="m5-real">Tiền thật</i>'} · ${esc(c.account)} · ${esc(c.broker)}</small><b class="${tone(Math.round(float * 100))}">${money(float)} ${esc(c.currency || '')}</b></div>
-    <button type="button" class="m5-time" data-trade="reload" aria-label="Cập nhật lại"><i class="mt-dot ${c.online && !c.trouble && !offline() ? 'on' : ''}"></i>${offline() ? 'mất mạng' : clock(updatedAt)}</button><button type="button" class="m5-plus" data-trade="new" aria-label="Đặt lệnh mới">+</button>` : '');
+    <button type="button" class="m5-time" data-trade="reload" aria-label="Cập nhật lại"><i class="mt-dot ${late ? '' : 'on'}"></i>${late ? 'đang cập nhật' : clock(updatedAt)}</button><button type="button" class="m5-plus" data-trade="new" aria-label="Đặt lệnh mới">+</button>` : '');
   document.querySelectorAll('#m5 [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   document.querySelectorAll('#m5 [data-m5]').forEach(p => p.classList.toggle('on', p.dataset.m5 === tab));
   if (connected) {
