@@ -152,7 +152,7 @@ const RISK_HTML = `<ul class="m5-risk"><li>Web là <b>công cụ hỗ trợ phâ
   <li>Lệnh phụ thuộc mạng, máy chạy MT5 của X Capital và sàn: có thể chậm, trượt giá hoặc bị từ chối. Hãy luôn kiểm tra lại trong ứng dụng MT5.</li>
   <li>Mật khẩu MT5 của bạn được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối. Ngắt kết nối là xoá ngay.</li>
   <li>Dùng được với tài khoản demo và tài khoản tiền thật. Với <b>tài khoản tiền thật</b>, mọi khoản lãi lỗ đều là tiền của bạn.</li></ul>`;
-const kindChip = c => (c.demo ? '<span class="chip">Demo</span>' : '<span class="chip real">Tiền thật</span>');
+const kindChip = c => (c.demo ? '<span class="chip">Demo</span>' : '');
 // Tài khoản tiền thật: hỏi riêng một lần cho mỗi kết nối, máy chủ ghi lại và bắt buộc có
 async function needReal(c) {
   if (c.demo || c.realAccepted) return true;
@@ -678,7 +678,7 @@ function renderView() {
   const float = c ? c.equity - c.balance : 0;
   const late = !c?.online || c.trouble || offline(); // gián đoạn ngắn thì web tự nối lại: chỉ báo nhẹ là số liệu chưa mới, không làm khách hoang mang
   app.classList.toggle('simulated', Boolean(data.cloud.simulated));
-  setHtml($('#mt-head'), c ? `<div><small>${c.demo ? 'Demo' : '<i class="m5-real">Tiền thật</i>'} · ${esc(c.account)} · ${esc(c.broker)}</small><b class="${tone(Math.round(float * 100))}">${money(float)} ${esc(c.currency || '')}</b></div>
+  setHtml($('#mt-head'), c ? `<div><small>${c.demo ? 'Demo · ' : ''}${esc(c.account)} · ${esc(c.broker)}</small><b class="${tone(Math.round(float * 100))}">${money(float)} ${esc(c.currency || '')}</b></div>
     <button type="button" class="m5-time" data-trade="reload" aria-label="Cập nhật lại"><i class="mt-dot ${late ? '' : 'on'}"></i>${late ? 'đang cập nhật' : clock(updatedAt)}</button><button type="button" class="m5-plus" data-trade="new" aria-label="Đặt lệnh mới">+</button>` : '');
   document.querySelectorAll('#m5 [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   document.querySelectorAll('#m5 [data-m5]').forEach(p => p.classList.toggle('on', p.dataset.m5 === tab));

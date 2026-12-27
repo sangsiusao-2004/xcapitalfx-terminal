@@ -119,4 +119,4 @@ function open(dir, ini) {
   child.unref();
 }
 
-module.exports = { name: 'linux', dataDir, mt5Home, needsLicense: false, pinned: true, slots: 1, waits: [45000, 90000], ready, seal, unseal, lockFolder, compile, closeUnder, findBroker, iniPath, open, pidsUnder, isMt5, win, env };
+module.exports = { name: 'linux', dataDir, mt5Home, needsLicense: false, pinned: true, slots: 2, waits: [45000, 90000], ready, seal, unseal, lockFolder, compile, closeUnder, findBroker, iniPath, open, pidsUnder, isMt5, win, env };
