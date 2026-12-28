@@ -345,7 +345,7 @@ async function readInfo(conn, known, withPrice = true) {
     balance: Number(info.balance) || 0, equity: Number(info.equity) || 0, hedging: info.marginMode !== 'ACCOUNT_MARGIN_MODE_RETAIL_NETTING' && info.marginMode !== 'ACCOUNT_MARGIN_MODE_EXCHANGE',
     ...(fresh ? { bid: Number(q.bid) || null, ask: Number(q.ask) || null, quoteAt: Date.parse(q.time) || 0, valuePerPrice: perTick > 0 ? perTick / spec.tick : null } : { bid: conn.info.bid, ask: conn.info.ask, quoteAt: conn.info.quoteAt, valuePerPrice: conn.info.valuePerPrice }),
     margin: Number(info.margin) || 0, freeMargin: Number(info.freeMargin) || 0, marginLevel: Number(info.marginLevel) || 0, leverage: Number(info.leverage) || 0,
-    minLot: spec.minLot, lotStep: spec.lotStep, maxLot: Math.min(spec.maxLot || Infinity, rules.cloudLimits().maxLot),
+    minLot: spec.minLot, lotStep: spec.lotStep, maxLot: spec.maxLot || 0,
   };
   conn.lastSeen = Date.now();
   if (fresh) conn.priceAt = Date.now();
@@ -447,7 +447,7 @@ async function modifyOrder(email, token, input) {
   await withLock(conn.id, async () => {
     if (!['placed', 'filled'].includes(order.status)) throw bad('Lệnh này không còn mở.');
     if (Date.now() - (conn.priceAt || 0) > 15 * SEC) throw bad('Chưa đọc được giá mới nhất từ sàn nên chưa sửa được. Thử lại sau vài giây.');
-    const next = rules.checkModify(order, input, { info: conn.info, spec: conn.cloud.spec, maxRiskPercent: trade.limits().maxRiskPercent });
+    const next = rules.checkModify(order, input, { info: conn.info, spec: conn.cloud.spec });
     // luôn gửi cả SL và TP: thiếu một mức có thể bị sàn hiểu là xoá mức đó
     const r = await api.trade(acct(conn), order.status === 'placed'
       ? { actionType: 'ORDER_MODIFY', orderId: order.ticket, openPrice: next.price, stopLoss: next.stopLoss, takeProfit: next.takeProfit }

@@ -7,7 +7,7 @@ const path = require('path');
 const { createFake } = require('./fakeMetaApi');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xc-chaos-'));
-Object.assign(process.env, { TRADE_STORE_FILE: path.join(tmp, 't.json'), TRADE_SECRET: 'khoa-thu', METAAPI_TOKEN: 'token-gia-lap', MT5_SERVERS_URL: 'off', TRADE_MAX_ORDERS_PER_DAY: '100000', TRADE_MAX_DAILY_LOSS_PERCENT: '1000' });
+Object.assign(process.env, { TRADE_STORE_FILE: path.join(tmp, 't.json'), TRADE_SECRET: 'khoa-thu', METAAPI_TOKEN: 'token-gia-lap', MT5_SERVERS_URL: 'off' });
 const at = p => require(path.join(__dirname, '..', 'backend', p));
 const T = at('services/tradeService.js'); const C = at('services/cloudService.js'); const store = at('repositories/tradeStore.js');
 const realError = console.error; console.error = () => {};

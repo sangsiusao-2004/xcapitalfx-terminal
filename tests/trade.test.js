@@ -60,10 +60,8 @@ test('chỉ đặt được khi đủ mọi điều kiện', () => {
   beat();
   assert.throws(() => T.createOrder(A, 'sai', order(id), ctx()), /mã PIN/);
   assert.throws(() => T.createOrder(A, token, order(id, { accept: false }), ctx()), /đồng ý/);
-  assert.throws(() => T.createOrder(A, token, order(id, { riskPercent: 5 }), ctx()), /Rủi ro/);
+  assert.throws(() => T.createOrder(A, token, order(id, { riskPercent: 0 }), ctx()), /Rủi ro/);
   assert.throws(() => T.createOrder(A, token, order(id, { tpChoice: 'custom', customTp: 3725 }), ctx()), /TP phải thấp hơn/);
-  assert.throws(() => T.createOrder(A, token, order(id, { tpChoice: 'custom', customTp: 3718 }), ctx()), /quá gần/);
-  assert.throws(() => T.createOrder(A, token, order(id, { tpChoice: 'custom', customTp: 3500 }), ctx()), /quá xa/);
   assert.throws(() => T.createOrder(A, token, order(id, { tpChoice: 'custom', customTp: 'abc' }), ctx()), /hợp lệ/);
   assert.throws(() => T.createOrder(A, token, order(id), { price: 3727, marketStatus: 'live', now }), /dừng lỗ/);
   assert.throws(() => T.createOrder(A, token, order(id), { price: 3715, marketStatus: 'closed', now }), /nghỉ/);
@@ -71,8 +69,13 @@ test('chỉ đặt được khi đủ mọi điều kiện', () => {
   assert.throws(() => T.createOrder(A, token, order(id), ctx()), /DEMO/);
   beat({ autoTrading: false });
   assert.throws(() => T.createOrder(A, token, order(id), ctx()), /AutoTrading/);
+  // không giới hạn mức lỗ: vốn nhỏ vẫn đặt được lot nhỏ nhất và thấy đúng % vốn; TP gần hay xa đều được
   beat({ equity: 100 });
-  assert.throws(() => T.createOrder(A, token, order(id), ctx()), /lot tối thiểu/);
+  const small = T.preview(A, order(id), ctx());
+  assert.deepStrictEqual([small.lot, small.lossAtSl, small.riskPercent], [0.01, 6, 6]);
+  beat();
+  assert.strictEqual(T.preview(A, order(id, { riskPercent: 20 }), ctx()).riskPercent > 19, true);
+  for (const customTp of [3718, 3500]) assert.strictEqual(T.preview(A, order(id, { tpChoice: 'custom', customTp }), ctx()).takeProfit, customTp);
   beat();
   assert.throws(() => T.preview('khach-b', order(id), ctx()), /Không tìm thấy tín hiệu/);
   const low = T.recordSignal(A, sigInput({ confidence: 49 }), now);
