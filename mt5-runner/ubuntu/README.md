@@ -4,15 +4,21 @@ MT5 là phần mềm Windows nên chạy qua Wine, đóng trong một khu Docker
 Web nằm ngoài khu này và nói chuyện với nó qua `127.0.0.1:39500`. Không cổng nào mở ra Internet.
 
 ## Đã khoá phiên bản
-MT5 5.0.0.6411, Wine staging 12.0-rc3, Node 22.24.0, Ubuntu 22.04. Bốn thứ này đã thử cùng nhau.
+MT5 5.0.0.6416 bản thường (x64), Wine staging 12.0-rc3, Node 22.24.0, Ubuntu 22.04. Bốn thứ này đã thử cùng nhau.
 MT5 tự tải bản mới cũng không được dùng. Muốn đổi thứ nào thì dựng ảnh mới và thử lại trên tài khoản demo trước.
 
 ## Dựng ảnh (trên máy Windows của bạn)
-1. `pwsh mt5-runner/ubuntu/dong-goi.ps1` tạo thư mục `goi/`. **Không đưa lên GitHub**, vì có phần mềm của MetaQuotes.
+1. `pwsh mt5-runner/ubuntu/dong-goi.ps1 -Terminal <terminal64.exe bản thường>` tạo thư mục `goi/`. **Không đưa lên GitHub**, vì có phần mềm của MetaQuotes.
 2. Trong Ubuntu: `docker build -t xcapital-mt5:moi goi/`.
 3. Thử trên tài khoản demo, rồi `docker save xcapital-mt5:moi | gzip > xcapital-mt5.tar.gz`.
 
 VPS nạp đúng ảnh đã thử, không dựng lại, nên cái chạy thật chính là cái đã kiểm tra.
+
+## CPU của VPS
+MetaQuotes phát hành MT5 theo từng loại CPU và bộ cài tự chọn. Bản AVX2 lấy từ máy tính mới sẽ sập ngay (`illegal instruction`)
+trên VPS CPU cũ như Xeon E5 v2. Vì vậy gói chỉ dùng bản thường, chạy được trên cả CPU cũ lẫn mới.
+Muốn lấy bản này thì chạy `mt5setup.exe /auto` trong máy ảo QEMU với `-cpu Westmere`.
+`chay.sh` tự mở thử MT5 trước; không mở được thì dừng và giữ nguyên khu đang chạy.
 
 ## Cài lên VPS
 1. Chép `xcapital-mt5.tar.gz` và `chay.sh` lên `/root/`.

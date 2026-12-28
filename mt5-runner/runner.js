@@ -11,6 +11,7 @@ const PORT = Number(process.env.MT5_RUNNER_PORT) || 39500;
 // Trong Docker phải nghe 0.0.0.0 của khu riêng đó; cổng ra ngoài vẫn chỉ mở cho 127.0.0.1 của máy chủ
 const HOST = process.env.MT5_RUNNER_HOST || '127.0.0.1';
 const MAX = Number(process.env.MT5_RUNNER_MAX) || 10; // mỗi bản MT5 tốn khoảng 200 MB RAM
+const KEEP = MAX * 10; // tài khoản tạm nghỉ không chạy MT5 và không chiếm ổ đĩa, chỉ giữ mật khẩu đã mã hoá
 const FILE = path.join(DATA, 'accounts.json');
 const TOKEN_FILE = path.join(DATA, 'token.txt');
 
@@ -32,6 +33,8 @@ const find = id => { const a = accounts.find(x => x.id === id); if (!a) throw ne
 const connected = a => { const b = T.beat(a.id); return Boolean(b?.connected && b.login === a.login); };
 const view = a => ({ _id: a.id, name: a.name, login: a.login, server: a.server, region: 'local', state: a.state, connectionStatus: connected(a) ? 'CONNECTED' : a.badLogin ? 'DISCONNECTED_FROM_BROKER' : 'DISCONNECTED' });
 
+const full = () => accounts.filter(a => a.state !== 'UNDEPLOYED').length >= MAX; // chỉ tính tài khoản đang chạy MT5
+
 const jobs = new Map(); // mã giao dịch → { promise }: web gọi lại cùng mã thì không tạo trùng
 function create(tx, body) {
   const old = accounts.find(a => a.tx === tx && a.secret);
@@ -39,7 +42,7 @@ function create(tx, body) {
   if (jobs.has(tx)) return jobs.get(tx);
   const login = String(body.login || ''); const server = String(body.server || '').trim(); const password = String(body.password || '');
   if (!/^\d{3,20}$/.test(login) || !password || password.length > 100 || /[\r\n\0]/.test(password) || !/^[\p{L}\p{N} ._\-()&]{3,60}$/u.test(server)) throw new RunnerError(400, 'E_AUTH', 'thiếu thông tin đăng nhập');
-  if (accounts.length >= MAX) throw new RunnerError(400, 'E_RESOURCE_SLOTS', 'đủ số tài khoản');
+  if (full() || accounts.length >= KEEP) throw new RunnerError(400, 'E_RESOURCE_SLOTS', 'đủ số tài khoản');
   const a = { id: crypto.randomBytes(8).toString('hex'), tx, name: String(body.name || '').slice(0, 60), login, server, broker: String(body.keywords?.[0] || '').slice(0, 60), state: 'DEPLOYING', launching: true };
   accounts.push(a);
   const job = (async () => {
@@ -65,6 +68,9 @@ function create(tx, body) {
   return job;
 }
 
+// Tạm nghỉ: đóng MT5 và xoá bản MT5 riêng (khoảng 200 MB). Lần sau mở lại từ sổ tài khoản.
+async function nap(a) { await T.stop(a.id); T.rm(T.dirOf(a.id)); }
+
 async function start(a) {
   if (a.launching || a.removed) return;
   a.launching = true;
@@ -72,7 +78,7 @@ async function start(a) {
     await T.stop(a.id);
     await T.launch(a, await T.unseal(a.secret));
     a.wait = 0; a.badLogin = false;
-    if (a.state !== 'DEPLOYED') await T.stop(a.id); // vừa bị cho ngủ trong lúc đang mở
+    if (a.state !== 'DEPLOYED') await nap(a); // vừa bị cho ngủ trong lúc đang mở
     persist();
   } catch (err) {
     // sai mật khẩu thì không thử lại nữa, tránh bị sàn khoá tài khoản của khách
@@ -136,8 +142,8 @@ async function trade(a, body) {
 async function account(a, method, sub, url, body) {
   if (method === 'GET' && sub === '') return view(a);
   if (method === 'DELETE' && sub === '') { await remove(a); return null; }
-  if (method === 'POST' && sub === '/deploy') { a.state = 'DEPLOYED'; a.badLogin = false; a.retryAt = 0; persist(); if (!T.beat(a.id)) start(a); return null; }
-  if (method === 'POST' && sub === '/undeploy') { a.state = 'UNDEPLOYED'; persist(); if (!a.launching) await T.stop(a.id); return null; }
+  if (method === 'POST' && sub === '/deploy') { if (a.state === 'UNDEPLOYED' && full()) throw new RunnerError(400, 'E_RESOURCE_SLOTS', 'đủ số tài khoản'); a.state = 'DEPLOYED'; a.badLogin = false; a.retryAt = 0; persist(); if (!T.beat(a.id)) start(a); return null; }
+  if (method === 'POST' && sub === '/undeploy') { a.state = 'UNDEPLOYED'; persist(); if (!a.launching) { a.launching = true; try { await nap(a); } finally { a.launching = false; } } return null; }
   if (method === 'POST' && sub === '/trade') return trade(a, body);
   if (method !== 'GET') throw new RunnerError(404, 'NotFoundError');
   if (sub === '/account-information') return T.ask(a.id, { op: 'account' });

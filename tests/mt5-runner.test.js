@@ -102,6 +102,13 @@ test('đọc đúng nhật ký của MT5', () => {
   assert.strictEqual(T.verdict([], '900123').kind, 'no-server');
 });
 
+test('đọc tên mã thật của sàn từ tệp Market Watch của MT5, vàng đứng trước; tệp hỏng thì bỏ qua', () => {
+  const make = names => { const b = Buffer.alloc(428 + 1046 * names.length); names.forEach((x, k) => { b.write(x, 428 + 1046 * k, 'utf16le'); b.write(`Metals\\${x}`, 492 + 1046 * k, 'utf16le'); }); return b; };
+  assert.deepStrictEqual(T.parseSelected(make(['EURUSD.x', 'US30', 'XAUUSD.x'])), ['XAUUSD.x', 'EURUSD.x', 'US30']);
+  assert.deepStrictEqual(T.parseSelected(make(['GOLD#'])), ['GOLD#']);
+  assert.deepStrictEqual(T.parseSelected(Buffer.alloc(100)), []); assert.deepStrictEqual(T.parseSelected(require('crypto').randomBytes(5000)), []);
+});
+
 (async () => {
   await new Promise(r => { server.listen(0, '127.0.0.1', r); });
   process.env.MT5_RUNNER_URL = `http://127.0.0.1:${server.address().port}`; process.env.MT5_RUNNER_TOKEN = TOKEN;

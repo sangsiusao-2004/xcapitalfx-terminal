@@ -21,6 +21,7 @@ const proAnalysis = require('./services/proAnalysis');
 const tradeService = require('./services/tradeService');
 const cloudService = require('./services/cloudService');
 const { handleTrade, handleEa } = require('./tradeRoutes');
+const adminTradeService = require('./services/adminTradeService');
 const { HttpError, sendJson, sendSuccess, sendError } = require('./utils/jsonResponse');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -277,6 +278,13 @@ async function routeApi(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/auth/admin/usage') {
     await assertAdmin(req, 'admin-usage');
     sendSuccess(res, await signalQuotaService.getUsageOverview());
+    return;
+  }
+
+  // Kết nối MT5 và lãi/lỗ thật của từng khách (số do sàn báo về).
+  if (req.method === 'GET' && url.pathname === '/api/auth/admin/trading') {
+    await assertAdmin(req, 'admin-trading');
+    sendSuccess(res, await adminTradeService.overview());
     return;
   }
 

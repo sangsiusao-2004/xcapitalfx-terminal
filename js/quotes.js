@@ -2,10 +2,10 @@
 import { CONFIG } from './config.js';
 import { getJson } from './request/apiClient.js';
 
-const SILENT_MS = 10000;     // im quá lâu coi như luồng đứt
-const RECONNECT_MS = 20000;
-const POLL_MIN_MS = 4000;
-const POLL_MAX_MS = 30000;
+const SILENT_MS = 8000;      // im quá lâu coi như luồng đứt
+const RECONNECT_MS = 5000;
+const POLL_MIN_MS = 2000;
+const POLL_MAX_MS = 15000;
 
 // onQuotes(danh sách giá) · onState({ state: 'live' | 'polling' | 'offline', at, stale: [mã] })
 export function startQuotes({ symbols, onQuotes, onState }) {

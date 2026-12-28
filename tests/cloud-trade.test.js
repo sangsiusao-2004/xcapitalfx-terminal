@@ -309,12 +309,13 @@ test('chọn khối lượng theo lot và gõ TP theo giá sàn', async () => {
   await C.refresh(A, conn.id, 0);
   assert.strictEqual(T.preview(A, input, web).lot, 0.05);
   assert.throws(() => T.preview(A, { ...input, lot: 0.055 }, web), /theo bước/);
-  assert.throws(() => T.preview(A, { ...input, lot: 0.9 }, web), /tối đa cho lệnh này/);
+  assert.strictEqual(T.preview(A, { ...input, lot: 20 }, web).lot, 20); // không giới hạn mức lỗ
+  assert.throws(() => T.preview(A, { ...input, lot: 51 }, web), /Sàn chỉ nhận tối đa 50 lot/);
   assert.strictEqual(T.preview(A, { ...input, tpChoice: 'custom', customTp: 3726.37, tpIsBroker: true }, web).broker.takeProfit, 3726.37);
   fake.price = { bid: 3714.9, ask: 3715.1 };
 });
 
-test('sửa lệnh: ràng buộc như MT5, luôn giữ SL và TP, không vượt rủi ro', async () => {
+test('sửa lệnh: ràng buộc như MT5, luôn giữ SL và TP, không giới hạn mức lỗ', async () => {
   const o = await place(market({ takeProfit1: 3724 }));
   const mod = x => C.modifyOrder(A, token, { orderId: o.id, stopLoss: o.brokerSl, takeProfit: o.brokerTp, ...x });
   await assert.rejects(C.modifyOrder(A, 'sai', { orderId: o.id }), /mã PIN/);
@@ -322,7 +323,7 @@ test('sửa lệnh: ràng buộc như MT5, luôn giữ SL và TP, không vượt
   await assert.rejects(mod({ stopLoss: 3716 }), /SL của lệnh buy phải thấp hơn/);
   await assert.rejects(mod({ takeProfit: 3710 }), /TP của lệnh buy phải cao hơn/);
   await assert.rejects(mod({ stopLoss: '' }), /hợp lệ/);
-  await assert.rejects(mod({ stopLoss: 3690 }), /vượt giới hạn/);
+  await mod({ stopLoss: 3600 }); assert.strictEqual(remote().positions[0].stopLoss, 3600);
   await mod({ stopLoss: 3712.5, takeProfit: 3730 });
   assert.deepStrictEqual([remote().positions[0].stopLoss, remote().positions[0].takeProfit], [3712.5, 3730]);
   await run();
@@ -414,8 +415,11 @@ test('không đặt khi giá sàn đứng yên, lệch xa, chênh lệch rộng 
   await reject(/chạy quá xa|phân tích lại|R:R/, market({ entry: 3711.5, stopLoss: 3708, takeProfit1: 3722 }));
   conn.info.balance = 10000;
   store.load().orders.push({ id: 'lo', email: A, cloud: true, connectionId: 'ket-noi-cu', status: 'closed_sl', profit: -2000, closedAt: new Date().toISOString(), createdAt: '2020-01-01' });
-  await reject(/giới hạn 5% một ngày/);
-  store.load().orders.pop();
+  // đã lỗ nhiều trong ngày và đặt nhiều lệnh: vẫn đặt tiếp được
+  for (let i = 0; i < 30; i += 1) store.load().orders.push({ id: `nhieu${i}`, email: A, cloud: true, connectionId: 'ket-noi-cu', status: 'closed_sl', profit: -500, closedAt: new Date().toISOString(), createdAt: new Date().toISOString() });
+  const more = await place(market()); assert.strictEqual(more.status, 'filled');
+  await C.closeOrder(A, token, more.id);
+  store.load().orders = store.load().orders.filter(x => x.connectionId !== 'ket-noi-cu');
 });
 
 test('mật khẩu chỉ xem: không cho đặt và nói rõ cách sửa', async () => {

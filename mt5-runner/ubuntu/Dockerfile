@@ -26,7 +26,7 @@ RUN set -e; apt-get update -qq; \
 COPY mt5/ /opt/mt5/
 COPY --from=helper /src/helper.exe /opt/mt5/
 COPY runner/ /opt/runner/
-COPY kiem-tra.js /opt/runner/
+COPY kiem-tra.js thu-mo.js /opt/runner/
 RUN chmod -R a+rX,go-w /opt/mt5 /opt/runner
 USER mt5
 ENV WINEARCH=win64 HOME=/home/mt5 TZ=UTC WINEPREFIX=/home/mt5/wine MT5_RUNNER_DATA=/data MT5_RUNNER_HOST=0.0.0.0 MT5_RUNNER_PORT=39500 MT5_RUNNER_MAX=4

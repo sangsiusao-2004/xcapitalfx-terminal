@@ -18,7 +18,7 @@ const cfg = () => ({
 });
 const LOGIN_WAIT_MS = 2 * HOUR;      // tạo rồi bỏ dở quá lâu thì dọn
 const CONNECT_LIMIT_MS = 5 * MIN;    // quá lâu không vào được sàn: dừng để khỏi tốn phí
-const TROUBLE_LIMIT_MS = 6 * HOUR;
+const TROUBLE_LIMIT_MS = 24 * HOUR;  // sàn hay bảo trì cuối tuần: đừng xoá kết nối của khách quá sớm
 const WATCH_MS = 45 * SEC;           // coi là đang xem nếu vừa hỏi trạng thái
 const LIVE = new Set(['sent', 'checking', 'placed', 'filled']);
 
@@ -152,6 +152,10 @@ async function createRemote(email, conn) {
       if (Date.now() - c.phaseAt > 10 * MIN) setPhase(email, conn, 'failed', rules.setupErrorText(err));
       return;
     }
+    if (err.code === 'E_RESOURCE_SLOTS' && (c.roomTries || 0) < 2) {
+      c.roomTries = (c.roomTries || 0) + 1;
+      if (await makeRoom(conn)) { nextAt.set(conn.id, Date.now() + SEC); return; }
+    }
     const byBroker = err.details?.serversByBrokers || {};
     if (login && ['E_AUTH', 'E_TRADING_ACCOUNT_DISABLED'].includes(err.code)) {
       if (wrongLogins.size > 1000) wrongLogins.clear();
@@ -222,6 +226,36 @@ async function checkLogin(email, conn) {
   await checkConnecting(email, conn, a);
 }
 
+// Máy MT5 chỉ chạy được vài tài khoản cùng lúc: cho tài khoản lâu không dùng nhất tạm nghỉ để nhường chỗ.
+// Không bao giờ đụng tới khách đang xem hoặc đang có lệnh; họ mở lại trang là tự nối lại.
+const NAP_AFTER_MS = 10 * MIN;
+async function makeRoom(except) {
+  if (!api.free()) return false;
+  const quietFor = x => Date.now() - Math.max(watching.get(x.email) || 0, x.conn.cloud.lastActive || 0);
+  const canNap = x => !x.conn.revoked && x.conn.cloud.phase === 'ready' && quietFor(x) > NAP_AFTER_MS && !ordersOf(x.conn).some(o => LIVE.has(o.status) || o.status === 'queued');
+  const list = allCloud().filter(x => x.conn.id !== except.id && canNap(x)).sort((a, b) => quietFor(b) - quietFor(a));
+  for (const x of list) {
+    const done = await withLock(x.conn.id, async () => {
+      if (!canNap(x)) return false; // vừa quay lại trong lúc chờ
+      await api.undeploy(x.conn.cloud.accountId);
+      setPhase(x.email, x.conn, 'sleeping', NAP_TEXT);
+      return true;
+    }).catch(err => { console.error('[cloud] chưa nhường được chỗ:', err.code || err.message); return false; });
+    if (done) return true;
+  }
+  return false;
+}
+const NAP_TEXT = 'Tạm nghỉ vì lâu không dùng. Mở trang này là tự kết nối lại.';
+
+// Tài khoản từng nối được mà lúc này chưa vào được (hết chỗ, sàn bảo trì): giữ nguyên và tự thử tiếp, không bắt khách nhập lại mật khẩu.
+async function keepTrying(email, conn, message) {
+  conn.cloud.deployTried = false;
+  if (!isWatched(email)) { await api.undeploy(conn.cloud.accountId); setPhase(email, conn, 'sleeping', NAP_TEXT); return; }
+  conn.cloud.phaseAt = Date.now();
+  conn.cloud.message = message;
+  store.save();
+}
+
 async function giveUp(email, conn, message) {
   // dừng hẳn trên đám mây: mỗi lần thử đăng nhập sai đều có thể bị tính phí
   await removeRemote(conn);
@@ -235,6 +269,10 @@ async function checkConnecting(email, conn, known) {
   if (['UNDEPLOYED', 'CREATED'].includes(a.state) && !c.deployTried) {
     c.deployTried = true;
     try { await api.deploy(c.accountId); } catch (err) {
+      if (err.code === 'E_RESOURCE_SLOTS') {
+        if (await makeRoom(conn)) { c.deployTried = false; return undefined; }
+        return keepTrying(email, conn, 'Hệ thống đang đủ khách kết nối cùng lúc. Web tự nối lại ngay khi có chỗ.');
+      }
       if (err.definite && err.status !== 429) return giveUp(email, conn, rules.setupErrorText(err));
       c.deployTried = false;
       throw err;
@@ -244,6 +282,7 @@ async function checkConnecting(email, conn, known) {
   if (a.state === 'DEPLOY_FAILED') return giveUp(email, conn, 'Chưa khởi động được kết nối. Hãy đăng nhập lại.');
   if (a.state === 'DEPLOYED' && a.connectionStatus === 'CONNECTED') return becomeReady(email, conn);
   if (Date.now() - c.phaseAt > CONNECT_LIMIT_MS) {
+    if (c.spec && api.free() && a.connectionStatus !== 'DISCONNECTED_FROM_BROKER') return keepTrying(email, conn, 'Sàn chưa trả lời, web đang tự thử lại.');
     return giveUp(email, conn, a.connectionStatus === 'DISCONNECTED_FROM_BROKER'
       ? 'Không đăng nhập được vào sàn. Hãy kiểm tra số tài khoản, mật khẩu và tên máy chủ rồi đăng nhập lại.'
       : 'Kết nối quá lâu không xong. Hãy đăng nhập lại.');
@@ -306,7 +345,7 @@ async function readInfo(conn, known, withPrice = true) {
     balance: Number(info.balance) || 0, equity: Number(info.equity) || 0, hedging: info.marginMode !== 'ACCOUNT_MARGIN_MODE_RETAIL_NETTING' && info.marginMode !== 'ACCOUNT_MARGIN_MODE_EXCHANGE',
     ...(fresh ? { bid: Number(q.bid) || null, ask: Number(q.ask) || null, quoteAt: Date.parse(q.time) || 0, valuePerPrice: perTick > 0 ? perTick / spec.tick : null } : { bid: conn.info.bid, ask: conn.info.ask, quoteAt: conn.info.quoteAt, valuePerPrice: conn.info.valuePerPrice }),
     margin: Number(info.margin) || 0, freeMargin: Number(info.freeMargin) || 0, marginLevel: Number(info.marginLevel) || 0, leverage: Number(info.leverage) || 0,
-    minLot: spec.minLot, lotStep: spec.lotStep, maxLot: Math.min(spec.maxLot || Infinity, rules.cloudLimits().maxLot),
+    minLot: spec.minLot, lotStep: spec.lotStep, maxLot: spec.maxLot || 0,
   };
   conn.lastSeen = Date.now();
   if (fresh) conn.priceAt = Date.now();
@@ -408,7 +447,7 @@ async function modifyOrder(email, token, input) {
   await withLock(conn.id, async () => {
     if (!['placed', 'filled'].includes(order.status)) throw bad('Lệnh này không còn mở.');
     if (Date.now() - (conn.priceAt || 0) > 15 * SEC) throw bad('Chưa đọc được giá mới nhất từ sàn nên chưa sửa được. Thử lại sau vài giây.');
-    const next = rules.checkModify(order, input, { info: conn.info, spec: conn.cloud.spec, maxRiskPercent: trade.limits().maxRiskPercent });
+    const next = rules.checkModify(order, input, { info: conn.info, spec: conn.cloud.spec });
     // luôn gửi cả SL và TP: thiếu một mức có thể bị sàn hiểu là xoá mức đó
     const r = await api.trade(acct(conn), order.status === 'placed'
       ? { actionType: 'ORDER_MODIFY', orderId: order.ticket, openPrice: next.price, stopLoss: next.stopLoss, takeProfit: next.takeProfit }
@@ -498,7 +537,7 @@ async function syncOrders(email, conn) {
   for (const o of live) {
     const pos = open.find(x => matches(o, x));
     const pend = pos ? null : pendings.find(x => matches(o, x));
-    if (pos) await onPosition(email, conn, o, pos);
+    if (pos) { await onPosition(email, conn, o, pos); await readRealized(conn, o); }
     else if (pend) {
       if (o.status !== 'placed') { trade.setStatus(o, 'placed'); trade.audit(email, 'order_placed', { orderId: o.id }); }
       o.ticket = idOf(pend.id);
@@ -548,6 +587,20 @@ async function onPosition(email, conn, o, pos) {
   if (bare) o.message = NO_STOPS; else if (o.message === NO_STOPS || o.message.startsWith('CHÚ Ý: sàn chưa gắn')) o.message = '';
   if (pos.stopLoss > 0) o.brokerSl = Number(pos.stopLoss);
   if (pos.takeProfit > 0) o.brokerTp = Number(pos.takeProfit);
+}
+
+// Lệnh còn chạy nhưng đã đóng một phần: lãi/lỗ của phần đó chỉ có trong lịch sử của sàn. Đọc lại mỗi khi khối lượng đổi.
+async function readRealized(conn, o) {
+  if (o.realizedLot === o.lot || Date.now() - (o.realizedTryAt || 0) < 30 * SEC) return;
+  o.realizedTryAt = Date.now();
+  try {
+    const deals = await api.dealsByPosition(acct(conn), o.positionId || o.ticket);
+    const outs = deals.filter(d => OUT.has(d.entryType));
+    const vol = list => list.reduce((s, d) => s + (Number(d.volume) || 0), 0);
+    if (Math.abs(vol(deals.filter(d => d.entryType === 'DEAL_ENTRY_IN')) - vol(outs) - o.lot) > 1e-6) return; // sàn ghi lịch sử chậm: lượt sau đọc lại
+    o.realized = outs.length ? Math.round(100 * deals.reduce((s, d) => s + (Number(d.profit) || 0) + (Number(d.swap) || 0) + (Number(d.commission) || 0), 0)) / 100 : 0;
+    o.realizedLot = o.lot;
+  } catch (err) { console.error('[cloud] chưa đọc được phần đã đóng:', err.code || err.message); }
 }
 
 const OUT = new Set(['DEAL_ENTRY_OUT', 'DEAL_ENTRY_OUT_BY', 'DEAL_ENTRY_INOUT']);
@@ -603,7 +656,7 @@ async function syncReady(email, conn) {
   if (!watched && !live.length) {
     if (Date.now() - conn.cloud.lastActive > cfg().idleHours * HOUR) {
       await api.undeploy(conn.cloud.accountId);
-      setPhase(email, conn, 'sleeping', 'Tạm nghỉ vì lâu không dùng. Mở trang này là tự kết nối lại.');
+      setPhase(email, conn, 'sleeping', NAP_TEXT);
     }
     nextAt.set(conn.id, Date.now() + 5 * MIN);
     return;

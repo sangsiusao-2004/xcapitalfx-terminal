@@ -149,10 +149,11 @@ async function needPin() {
 const RISK_HTML = `<ul class="m5-risk"><li>Web là <b>công cụ hỗ trợ phân tích và nhắc nhở</b>, không phải lời khuyên đầu tư, không cam kết lợi nhuận.</li>
   <li>Giao dịch ký quỹ rủi ro cao, bạn có thể mất toàn bộ số vốn. Kết quả trước đây không bảo đảm cho tương lai.</li>
   <li>Bạn tự quyết định và tự chịu trách nhiệm về mọi lệnh, kể cả lệnh đặt qua nút "Trade ngay". X Capital không chịu trách nhiệm cho khoản lỗ phát sinh.</li>
+  <li>Web <b>không giới hạn</b> khối lượng, số lệnh hay mức lỗ: bạn tự chọn như trong MT5. Hãy xem kỹ số tiền mất khi chạm SL trước khi đồng ý.</li>
   <li>Lệnh phụ thuộc mạng, máy chạy MT5 của X Capital và sàn: có thể chậm, trượt giá hoặc bị từ chối. Hãy luôn kiểm tra lại trong ứng dụng MT5.</li>
   <li>Mật khẩu MT5 của bạn được mã hoá và lưu trên máy chạy MT5 của X Capital để giữ kết nối. Ngắt kết nối là xoá ngay.</li>
   <li>Dùng được với tài khoản demo và tài khoản tiền thật. Với <b>tài khoản tiền thật</b>, mọi khoản lãi lỗ đều là tiền của bạn.</li></ul>`;
-const kindChip = c => (c.demo ? '<span class="chip">Demo</span>' : '<span class="chip real">Tiền thật</span>');
+const kindChip = c => (c.demo ? '<span class="chip">Demo</span>' : '');
 // Tài khoản tiền thật: hỏi riêng một lần cho mỗi kết nối, máy chủ ghi lại và bắt buộc có
 async function needReal(c) {
   if (c.demo || c.realAccepted) return true;
@@ -193,7 +194,7 @@ export function tradeButtonHtml(s) {
   return `<button class="trade-btn" type="button" data-trade="open" data-signal="${esc(s.tradeSignalId || '')}"${why ? ' disabled' : ''}>Trade ngay</button><div class="trade-why">${esc(why || 'Tham khảo, bạn tự quyết định')}</div>`;
 }
 function signalBlock(s) {
-  const min = data?.limits?.minQuality ?? 70;
+  const min = data?.limits?.minQuality ?? 50;
   if (!s.tradeSignalId) return 'Hãy phân tích lại để đặt lệnh';
   if (s.validUntil && Date.now() >= s.validUntil) return 'Tín hiệu đã hết hạn';
   if (Number(s.confidence) < min) return `Cần Trade Quality từ ${min}`;
@@ -206,8 +207,8 @@ function openSheet(next) {
   sheet = next;
   $('#trade-modal').classList.add('open');
   drawSheet(true);
-  // đang mở cửa sổ đóng/sửa/đặt thì giá phải mới: đọc lại mỗi 5 giây, tối đa 2 phút
-  const until = Date.now() + 120000;
+  // đang mở cửa sổ đóng/sửa/đặt thì giá phải mới: đọc lại mỗi 5 giây, có giới hạn thời gian
+  const until = Date.now() + (next.type === 'order' ? 600000 : 120000); // đặt lệnh: làm mới tới khi tín hiệu hết hạn, khỏi báo "bản xem trước đã cũ"
   sheetTimer = setInterval(() => {
     if (!sheet || sheet.busy || document.hidden || Date.now() > until) return;
     if (sheet.type === 'order' && !sheet.result) loadPreview();
@@ -253,7 +254,7 @@ async function openOrder(signalId) {
   const c = online.find(x => x.type === 'cloud') || online[0];
   if (c.blockedWhy) { ask({ title: 'Chưa đặt được lệnh', ok: 'Đã hiểu', cancel: '', html: `<p>${esc(c.blockedWhy)}</p>` }); return; }
   if (!(await needReal(c))) return;
-  openSheet({ type: 'order', signalId, connectionId: c.id, tp: '1', risk: Math.min(1, data.limits.maxRiskPercent), lot: null, preview: null, error: '', again: 0 });
+  openSheet({ type: 'order', signalId, connectionId: c.id, tp: '1', risk: 1, lot: null, preview: null, error: '', again: 0 });
   loadPreview();
 }
 function orderSheet() {
@@ -266,7 +267,7 @@ function orderSheet() {
   const side = s.direction === 'BUY' ? 'buy' : 'sell';
   const p = sheet.preview;
   const online = data.connections.filter(x => x.online);
-  const chips = [0.5, 1, 2].filter(r => r <= data.limits.maxRiskPercent);
+  const chips = [0.5, 1, 2, 5];
   return {
     title: c.symbol || 'XAUUSD', sub: `Vàng / đô la Mỹ · ${esc(c.account)}`,
     html: `${online.length > 1 ? `<select class="select" id="m5-conn" aria-label="Tài khoản MT5">${online.map(x => `<option value="${esc(x.id)}"${x.id === c.id ? ' selected' : ''}>${esc(x.account)} · ${esc(x.server)}</option>`).join('')}</select>` : ''}
@@ -280,6 +281,7 @@ function orderSheet() {
       <div class="m5-chips"><span>Chốt lời</span>${['1', '2', '3'].map(n => `<button type="button" data-trade="tp" data-tp="${n}" aria-pressed="${sheet.tp === n}">TP${n}</button>`).join('')}<em id="m5-rr"></em></div>
       ${pending ? `<div class="m5-line"><span>Hết hạn</span><b>${esc(stamp(s.validUntil).slice(0, 16))}</b></div>` : ''}
       <p class="m5-att">${pending ? 'Lệnh chờ tự xoá khi hết hạn. ' : 'Lệnh khớp theo giá thị trường của sàn, giá khớp có thể khác giá đang hiện. '}SL và TP luôn được gửi kèm.</p>
+      <p class="m5-att" id="m5-quality" hidden></p>
       <div class="m5-again" id="m5-again" hidden><p id="m5-again-note"></p><label><input type="checkbox" id="m5-again-box" data-trade="again"><span>Tôi muốn đặt thêm một lệnh theo tín hiệu này</span></label></div>
       <div class="tm-error" id="tm-error" role="alert"></div>
       <button class="m5-main ${side}" type="button" data-trade="submit" disabled>${pending ? `Đặt ${side === 'buy' ? 'Buy' : 'Sell'} Limit` : `${side === 'buy' ? 'Buy' : 'Sell'} theo thị trường`}</button>`,
@@ -308,11 +310,13 @@ function paintPreview() {
   // thông số sai: xoá số tiền cũ để không bị hiểu nhầm là của khối lượng vừa gõ
   if (sheet.error) ['#m5-risk', '#m5-rr', '#m5-sl-note', '#m5-tp-note'].forEach(k => setText(k, ''));
   setText('#tm-error', sheet.error);
+  $('#m5-quality').hidden = !p?.lowQuality; if (p?.lowQuality) setText('#m5-quality', qualityText(p)); // chỉ nhắc, không khoá nút
   const dup = p?.duplicate; const agreed = Boolean(dup) && sheet.again === dup.count;
   $('#m5-again').hidden = !dup;
   if (dup) { setText('#m5-again-note', dupText(dup)); $('#m5-again-box').checked = agreed; }
   btn.disabled = Boolean(sheet.busy || sheet.error || !p || sheet.stale || (dup && !agreed));
 }
+const qualityText = p => `Trade Quality ${p.quality}/100, dưới ${data.limits.warnQuality}: tín hiệu yếu hơn, bạn nên cân nhắc khối lượng nhỏ.`;
 const dupText = d => `Bạn đã đặt ${d.count} lệnh từ tín hiệu này${d.open ? `, đang mở ${lots(d.lot)} lot` : ''}.`;
 const orderInput = quoteId => ({
   ...(quoteId ? { quoteId } : {}),
@@ -342,8 +346,8 @@ function confirmOrder(p) {
   const answer = ask({
     title: 'Xác nhận đặt lệnh', ok: 'Đồng ý, đặt lệnh', cancel: 'Xem lại',
     html: `<div class="m5-confirm"><strong class="${buy ? 'm5-buy' : 'm5-sell'}">${buy ? 'Buy' : 'Sell'}${p.pending ? ' Limit' : ''} ${lots(p.lot)} ${esc(p.symbol || 'XAUUSD')}</strong>${c ? kindChip(c) : ''}
-      ${line(p.pending ? 'Giá vào' : 'Giá hiện tại', px(p.broker?.price ?? p.entry, d))}${line('SL', px(p.broker?.stopLoss ?? p.stopLoss, d), `−${money(p.lossAtSl)} ${esc(p.currency)}`)}${line('TP', px(p.broker?.takeProfit ?? p.takeProfit, d), `+${money(p.gainAtTp)} ${esc(p.currency)}`)}${p.duplicate?.open ? line('Tổng rủi ro', `−${money(p.duplicate.lossAtSl + p.lossAtSl)} ${esc(p.currency)}`, `${p.duplicate.open + 1} lệnh`) : ''}</div>
-      <p>Tín hiệu chỉ để tham khảo, không phải lời khuyên đầu tư. Bạn tự quyết định đặt lệnh này và chịu trách nhiệm về kết quả.</p>`,
+      ${line(p.pending ? 'Giá vào' : 'Giá hiện tại', px(p.broker?.price ?? p.entry, d))}${line('SL', px(p.broker?.stopLoss ?? p.stopLoss, d), `−${money(p.lossAtSl)} ${esc(p.currency)}, ${p.riskPercent}% vốn`)}${line('TP', px(p.broker?.takeProfit ?? p.takeProfit, d), `+${money(p.gainAtTp)} ${esc(p.currency)}`)}${p.duplicate?.open ? line('Tổng rủi ro', `−${money(p.duplicate.lossAtSl + p.lossAtSl)} ${esc(p.currency)}`, `${p.duplicate.open + 1} lệnh`) : ''}</div>
+      ${p.lowQuality ? `<p>${esc(qualityText(p))}</p>` : ''}<p>Tín hiệu chỉ để tham khảo, không phải lời khuyên đầu tư. Bạn tự quyết định đặt lệnh này và chịu trách nhiệm về kết quả.</p>`,
   });
   $('[data-trade="dialog-cancel"]').focus(); // lỡ nhấn Enter hai lần thì không thành đặt lệnh
   return answer;
@@ -467,7 +471,7 @@ function modifySheet() {
     html: `${quoteRow(c.bid, c.ask, d)}
       ${pending ? stepper('m5-price', px(o.brokerEntry, d), 0.1, 'full', 'Giá vào') : ''}
       <div class="m5-two">${stepper('m5-sl2', px(o.brokerSl, d), 0.1, 'sl', 'SL')}${stepper('m5-tp2', px(o.brokerTp, d), 0.1, 'tp', 'TP')}</div>
-      <p class="m5-att">SL không được làm lỗ quá ${esc(data.limits.maxRiskPercent)}% vốn. Lệnh từ web luôn cần cả SL và TP.</p>
+      <p class="m5-att">Lệnh từ web luôn cần cả SL và TP.</p>
       <div class="tm-error" id="tm-error" role="alert"></div><button class="m5-main" type="button" data-trade="do-modify" disabled>Lưu thay đổi</button>`,
     after: paintModify,
   };
@@ -489,7 +493,6 @@ function paintModify() {
   else if (pending && (buy ? price >= c.ask : price <= c.bid)) { err = `Lệnh ${name} limit phải đặt ${buy ? 'thấp' : 'cao'} hơn giá hiện tại.`; wrong.price = true; }
   else if ((market - sl) * side <= 0) { err = `SL phải ${buy ? 'thấp' : 'cao'} hơn ${ref}.`; wrong.sl = true; }
   else if ((tp - market) * side <= 0) { err = `TP phải ${buy ? 'cao' : 'thấp'} hơn ${ref}.`; wrong.tp = true; }
-  else if (-cash(sl) > c.equity * data.limits.maxRiskPercent / 100 * 1.01) { err = `SL này vượt giới hạn rủi ro ${data.limits.maxRiskPercent}% vốn.`; wrong.sl = true; }
   $('#m5-price')?.toggleAttribute('aria-invalid', wrong.price);
   $('#m5-sl2').toggleAttribute('aria-invalid', wrong.sl);
   $('#m5-tp2').toggleAttribute('aria-invalid', wrong.tp);
@@ -584,7 +587,7 @@ function liveHtml() {
       <span class="b">${x.pending ? `${lots(x.lot)} / 0.00 tại ${esc(x.open)}` : `${esc(x.open)}${x.current ? ` → ${esc(x.current)}` : ''}`}</span>${x.pending ? '<strong class="m5-state">placed</strong>' : `<strong class="${tone(x.profit)}">${money(x.profit)}</strong>`}</button>`;
   const section = (title, kind, mine, others) => (mine.length + others.length ? `<div class="m5-sec"><span>${title}</span>${c && !c.blockedWhy && mine.some(o => canTrade(o)) ? `<button type="button" data-trade="to-bulk" data-kind="${kind}" aria-label="Thao tác hàng loạt">···</button>` : ''}</div>${mine.map(line).join('')}${others.map(other).join('')}` : '');
   const rows = c ? `<div class="m5-sum">${row('Số dư:', money(c.balance))}${row('Vốn:', money(c.equity))}${c.type === 'cloud' ? `${row('Ký quỹ:', money(c.margin))}${row('Ký quỹ còn lại:', money(c.freeMargin))}${c.margin > 0 ? row('Mức ký quỹ (%):', money(c.marginLevel), c.marginLevel < 100 ? 'm5-sell' : '') : ''}` : ''}</div>` : '';
-  return `${rows}${c?.trouble ? `<div class="mt-warn">${esc(c.message)}</div>` : ''}${c?.blockedWhy ? `<div class="mt-warn">${esc(c.blockedWhy)}</div>` : ''}${data.stopped ? '<div class="mt-warn err">Đang dừng khẩn cấp: web không nhận lệnh mới. Mở lại ở tab Tài khoản.</div>' : ''}
+  return `${rows}${c?.blockedWhy ? `<div class="mt-warn">${esc(c.blockedWhy)}</div>` : ''}${data.stopped ? '<div class="mt-warn err">Đang dừng khẩn cấp: web không nhận lệnh mới. Mở lại ở tab Tài khoản.</div>' : ''}
     ${section('Vị thế', 'positions', pos, ext.filter(x => !x.pending))}${section('Lệnh', 'orders', pend, ext.filter(x => x.pending))}
     ${open.length + ext.length ? '' : '<div class="m5-empty">Chưa có vị thế hay lệnh chờ.<br>Bấm dấu + để đặt lệnh theo tín hiệu mới nhất.</div>'}`;
 }
@@ -622,8 +625,7 @@ function accountHtml() {
   const list = (k, v) => `<div class="m5-row"><span>${k}</span><b>${v}</b></div>`;
   return `${c ? `<div class="m5-card">${kindChip(c)}<h3>${esc(c.name || c.account)}</h3><p>${esc(c.broker)}</p><p class="dim">${esc(c.account)} — ${esc(c.server)}${c.type === 'cloud' ? `, ${c.hedging ? 'Hedge' : 'Netting'}` : ', qua EA'}</p><strong>${money(c.balance)} <small>${esc(c.currency || '')}</small></strong></div>
     <div class="m5-list">${list('Công ty', esc(c.broker))}${list('Số tài khoản', esc(c.account))}${list('Máy chủ', esc(c.server))}${c.leverage ? list('Đòn bẩy', `1:${esc(c.leverage)}`) : ''}${list('Mã vàng', esc(c.symbol || '--'))}${list('Quyền', c.blockedWhy ? 'Chỉ xem' : 'Được giao dịch')}</div>` : ''}
-    <div class="m5-list">${set.map(([act, label, note = '', cls = '', attrs = '']) => (act ? `<button type="button" class="m5-row ${cls}" data-trade="${act}" ${attrs}><span>${label}</span><b>${esc(note)}</b><i aria-hidden="true">›</i></button>` : `<div class="m5-row"><span>${label}</span><b>${esc(note)}</b></div>`)).join('')}</div>
-    <div class="m5-list">${list('Rủi ro tối đa mỗi lệnh', `${esc(data.limits.maxRiskPercent)}% vốn`)}${list('Số lệnh tối đa mỗi ngày', esc(data.limits.maxOrdersPerDay))}${list('Lỗ tối đa trong ngày', `${esc(data.cloud.limits.maxDailyLossPercent)}%`)}</div>`;
+    <div class="m5-list">${set.map(([act, label, note = '', cls = '', attrs = '']) => (act ? `<button type="button" class="m5-row ${cls}" data-trade="${act}" ${attrs}><span>${label}</span><b>${esc(note)}</b><i aria-hidden="true">›</i></button>` : `<div class="m5-row"><span>${label}</span><b>${esc(note)}</b></div>`)).join('')}</div>`;
 }
 
 let feedOf = { id: '', at: 0, data: null };
@@ -676,9 +678,10 @@ function renderView() {
     }
   }
   const float = c ? c.equity - c.balance : 0;
+  const late = !c?.online || c.trouble || offline(); // gián đoạn ngắn thì web tự nối lại: chỉ báo nhẹ là số liệu chưa mới, không làm khách hoang mang
   app.classList.toggle('simulated', Boolean(data.cloud.simulated));
-  setHtml($('#mt-head'), c ? `<div><small>${c.demo ? 'Demo' : '<i class="m5-real">Tiền thật</i>'} · ${esc(c.account)} · ${esc(c.broker)}</small><b class="${tone(Math.round(float * 100))}">${money(float)} ${esc(c.currency || '')}</b></div>
-    <button type="button" class="m5-time" data-trade="reload" aria-label="Cập nhật lại"><i class="mt-dot ${c.online && !c.trouble && !offline() ? 'on' : ''}"></i>${offline() ? 'mất mạng' : clock(updatedAt)}</button><button type="button" class="m5-plus" data-trade="new" aria-label="Đặt lệnh mới">+</button>` : '');
+  setHtml($('#mt-head'), c ? `<div><small>${c.demo ? 'Demo · ' : ''}${esc(c.account)} · ${esc(c.broker)}</small><b class="${tone(Math.round(float * 100))}">${money(float)} ${esc(c.currency || '')}</b></div>
+    <button type="button" class="m5-time" data-trade="reload" aria-label="Cập nhật lại"><i class="mt-dot ${late ? '' : 'on'}"></i>${late ? 'đang cập nhật' : clock(updatedAt)}</button><button type="button" class="m5-plus" data-trade="new" aria-label="Đặt lệnh mới">+</button>` : '');
   document.querySelectorAll('#m5 [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   document.querySelectorAll('#m5 [data-m5]').forEach(p => p.classList.toggle('on', p.dataset.m5 === tab));
   if (connected) {

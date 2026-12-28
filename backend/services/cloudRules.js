@@ -6,8 +6,6 @@ const num = (v, d) => (Number.isFinite(Number(v)) && String(v ?? '').trim() !== 
 const cloudLimits = () => ({
   maxPriceOffset: num(process.env.TRADE_MAX_PRICE_OFFSET, 5),   // giá sàn lệch giá web tối đa (USD)
   maxSpread: num(process.env.TRADE_MAX_SPREAD, 1),
-  maxLot: num(process.env.TRADE_CLOUD_MAX_LOT, 1),
-  maxDailyLossPercent: num(process.env.TRADE_MAX_DAILY_LOSS_PERCENT, 5),
 });
 // Mặc định nhận mọi loại tài khoản; đặt TRADE_ACCOUNTS=demo để chỉ nhận tài khoản demo
 const realAllowed = () => process.env.TRADE_ACCOUNTS !== 'demo';
@@ -67,8 +65,8 @@ function plan({ direction, pending, entry, stopLoss, takeProfit }, { info, spec,
 }
 
 // Sửa lệnh: cùng ràng buộc như MT5 (đúng phía so với giá, đủ khoảng cách sàn yêu cầu, phải có thay đổi),
-// thêm hai điều của web: luôn có SL và TP, và SL mới không được làm lỗ vượt mức rủi ro cho phép.
-function checkModify(order, input, { info, spec, maxRiskPercent }) {
+// thêm một điều của web: luôn có SL và TP.
+function checkModify(order, input, { info, spec }) {
   const round = v => Number((Math.round(Number(v) / spec.tick) * spec.tick).toFixed(spec.digits));
   const pending = order.status === 'placed';
   const next = { price: pending ? round(input.price ?? order.brokerEntry) : order.brokerEntry, stopLoss: round(input.stopLoss), takeProfit: round(input.takeProfit) };
@@ -82,8 +80,6 @@ function checkModify(order, input, { info, spec, maxRiskPercent }) {
   if ((next.takeProfit - market) * side <= 0) throw bad(`TP của lệnh ${buy ? 'buy' : 'sell'} phải ${buy ? 'cao' : 'thấp'} hơn ${pending ? 'giá vào' : 'giá hiện tại'}.`);
   const gap = spec.stops * spec.point;
   if (gap > 0 && [market - next.stopLoss, next.takeProfit - market, ...(pending ? [next.price - (buy ? info.ask : info.bid)] : [])].some(d => Math.abs(d) < gap)) throw bad(`Sàn yêu cầu các mức giá cách nhau ít nhất ${gap.toFixed(2)}.`);
-  const loss = Math.max(0, (next.price - next.stopLoss) * side) * info.valuePerPrice * order.lot;
-  if (loss > info.equity * maxRiskPercent / 100 * 1.01) throw bad(`SL này có thể làm mất ${loss.toFixed(2)} ${info.currency}, vượt giới hạn ${maxRiskPercent}% vốn mỗi lệnh.`);
   return next;
 }
 
@@ -102,9 +98,10 @@ const SETUP_ERRORS = {
   E_SRV_NOT_FOUND: 'Không tìm thấy máy chủ này. Hãy chép đúng tên máy chủ ghi trong MT5.',
   E_AUTH: 'Sai số tài khoản, mật khẩu hoặc máy chủ. Hãy nhập lại.',
   E_NO_CONNECTION: 'Chưa vào được máy chủ của sàn. Sàn có thể đang bảo trì, hãy thử lại sau ít phút.',
+  E_MT5_START: 'Máy chạy MT5 đang gặp sự cố, không phải do tài khoản của bạn. Hãy báo cho quản trị viên.',
   E_MT5_OLD: 'Sàn yêu cầu bản MT5 mới hơn. Hãy báo cho quản trị viên.',
   E_SERVER_TIMEZONE: 'Chưa đọc được cấu hình của sàn. Hãy thử lại sau ít phút.',
-  E_RESOURCE_SLOTS: 'Tài khoản này cần nhiều tài nguyên hơn mức cho phép. Hãy dùng tài khoản khác hoặc liên hệ hỗ trợ.',
+  E_RESOURCE_SLOTS: 'Hệ thống đang đủ số khách kết nối cùng lúc. Tài khoản của bạn không có lỗi, hãy thử lại sau ít phút.',
   E_NO_SYMBOLS: 'Tài khoản này chưa được sàn cấp mã giao dịch nào. Hãy dùng tài khoản khác.',
   ERR_OTP_REQUIRED: 'Tài khoản MT5 đang bật mã OTP. Hãy tắt OTP trong ứng dụng MT5 rồi nhập lại.',
   E_PASSWORD_CHANGE_REQUIRED: 'Sàn yêu cầu đổi mật khẩu MT5. Hãy đổi mật khẩu rồi nhập lại.',

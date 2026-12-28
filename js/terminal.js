@@ -358,7 +358,7 @@ function renderPlanStatus({ loading, error, stale }) {
   box.classList.toggle('hidden', !loading && !error);
   if (loading) box.textContent = 'Đang tải biểu đồ lệnh...';
   if (error) box.innerHTML = `<div class="pc-error"><span>${esc(error)}</span><button class="btn" data-action="plan-retry" type="button">Thử lại</button></div>`;
-  $('#pc-stale').textContent = stale ? `Nến chưa cập nhật từ ${timeVN(stale)}` : '';
+  $('#pc-stale').textContent = stale ? `Nến lúc ${timeVN(stale)}` : '';
 }
 
 function renderPlanBar(bar) {
@@ -446,7 +446,7 @@ function showPrice() {
   updateResultCard();
 }
 
-// Luôn nói rõ giá đang mới hay cũ, không để số cũ trông như đang chạy.
+// Giá chậm thì web tự lấy lại, không hiện khung cảnh báo; chỗ "Cập nhật" đổi thành "giá lúc ..." để số cũ không trông như đang chạy.
 function renderFeedState() {
   const t = quotes[prefs.symbol];
   const stale = feedState.stale.includes(prefs.symbol);
@@ -457,10 +457,6 @@ function renderFeedState() {
       : `${t.sourceSymbol} · giá lúc ${timeVN(t.receivedAt)}`);
   }
   $('#stream-dot')?.classList.toggle('off', !ok || t?.status !== 'live');
-  const banner = $('#net-banner');
-  const message = feedState.state === 'offline' ? 'Mất kết nối. Đang tự nối lại, giá đang hiện là giá cũ.'
-    : stale ? `Nguồn giá ${prefs.symbol} đang chậm, giá đang hiện là giá cũ.` : '';
-  if (banner && banner.textContent !== message) { banner.textContent = message; banner.hidden = !message; }
 }
 
 function renderTickerSide() {
