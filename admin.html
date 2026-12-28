@@ -2,223 +2,396 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>XCapital Admin</title>
-<link rel="icon" type="image/png" href="/assets/favicon.png?v=2">
-<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&family=Be+Vietnam+Pro:wght@400;500;600&display=swap" rel="stylesheet">
+<title>X Capital AI · Quản trị</title>
+<link rel="icon" type="image/png" href="/assets/logo-128.png?v=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@500;600;700;800&family=Caveat:wght@700&display=swap">
 <style>
+/* Màu, phông và cỡ chữ lấy theo trang chủ (css/terminal.css) */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg: #070b0f; --panel: #0d1418; --panel2: #111b20;
-  --border: rgba(0,200,150,0.22); --accent: #00c896; --accent2: #00e5b0;
-  --red: #ff5d6c; --yellow: #ffd76a; --gold: #f5c542;
-  --text: #e4f7f1; --muted: #71958c;
-  --mono: 'Share Tech Mono', 'Be Vietnam Pro', monospace;
-  --head: 'Rajdhani', 'Be Vietnam Pro', sans-serif;
-  --body: 'Inter', 'Be Vietnam Pro', sans-serif;
+  --bg: #000; --shell: #101010; --card: #0a0a0a; --card-2: #101010; --hover: rgba(255,255,255,.05);
+  --line: #263244; --line-soft: rgba(38,50,68,.6);
+  --text: #f1f5f9; --label: #e2e8f0; --muted: #94a3b8;
+  --blue: #2563eb; --blue-h: #1d4ed8; --blue-line: #3b82f6; --blue-soft: rgba(37,99,235,.16); --blue-text: #8fb4ff;
+  --teal: #2dd4bf; --amber: #fcd34d; --rose: #fb7185; --rose-line: rgba(244,63,94,.4);
+  --shadow: 0 12px 32px rgba(0,0,0,.533);
+  --sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --num: "Inter", "Be Vietnam Pro", -apple-system, "Segoe UI", sans-serif;
+  --script: "Caveat", cursive;
+  color-scheme: dark;
 }
 body {
-  min-height: 100vh; color: var(--text); font-family: var(--body);
-  background: radial-gradient(circle at 50% 110%, rgba(0,229,176,0.16), transparent 34%), linear-gradient(180deg, #061013, var(--bg));
+  min-height: 100vh; background: var(--bg); color: var(--text);
+  font: 14px/1.55 var(--sans); font-feature-settings: "tnum" 1, "lnum" 1;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
+button, input, select { font: inherit; color: inherit; }
 .hidden { display: none !important; }
-.brand { font-family: var(--head); font-size: 22px; font-weight: 700; letter-spacing: 2px; }
-.brand span { color: var(--accent); }
-.tag { border: 1px solid var(--border); border-radius: 5px; color: var(--accent); font-family: var(--mono); font-size: 10px; padding: 4px 7px; }
-.hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
-label { color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; }
-.field { display: grid; gap: 6px; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--blue-line); outline-offset: 2px; }
+.ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- thành phần dùng chung ---------- */
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand img { width: 44px; height: 44px; border-radius: 12px; }
+.brand-name { font: 700 32px/1 var(--script); color: #fff; white-space: nowrap; }
+.brand-sub { font-size: 12px; font-weight: 500; color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.pad { padding: 20px; }
+h1 { font-size: 24px; font-weight: 700; letter-spacing: -.01em; line-height: 1.3; }
+h2 { font-size: 16px; font-weight: 700; line-height: 1.4; }
+.hint { color: #a3b1c6; font-size: 13px; line-height: 1.6; }
+label, .label { color: var(--label); font-size: 13px; font-weight: 500; }
+.field { display: grid; gap: 6px; align-content: start; }
 input, select {
-  width: 100%; min-height: 42px; border: 1px solid rgba(0,200,150,0.2); border-radius: 8px;
-  background: #071013; color: var(--text); font: 13px var(--mono); outline: none; padding: 10px 12px;
+  width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card-2); color: var(--text); font-size: 14px; outline: none; padding: 9px 12px;
 }
-input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,200,150,0.1); }
-button {
-  min-height: 42px; border: 1px solid rgba(0,200,150,0.35); border-radius: 8px;
-  background: rgba(0,200,150,0.1); color: var(--accent); cursor: pointer;
-  font: 700 11px var(--mono); letter-spacing: 1px; padding: 0 14px;
+input::placeholder { color: #7c8ba1; }
+input:focus, select:focus { border-color: var(--blue-line); box-shadow: 0 0 0 3px rgba(37,99,235,.25); }
+select {
+  appearance: none; -webkit-appearance: none; padding-right: 32px;
+  background: var(--card-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23e2e8f0' stroke-width='1.5' fill='none'/%3E%3C/svg%3E") no-repeat right 12px center;
 }
-button:hover { background: rgba(0,200,150,0.18); }
-button:disabled { opacity: .5; cursor: default; }
-button.primary { background: linear-gradient(135deg, var(--accent2), var(--accent)); color: #03100c; border-color: transparent; }
-button.danger { border-color: rgba(255,93,108,0.38); background: rgba(255,93,108,0.08); color: var(--red); }
-button.small { min-height: 32px; padding: 0 10px; font-size: 10px; }
-.msg { min-height: 20px; font: 12px/1.5 var(--mono); color: var(--muted); }
-.msg.ok { color: var(--accent2); } .msg.err { color: var(--red); }
-.card { border: 1px solid var(--border); border-radius: 14px; background: rgba(13,20,24,0.94); box-shadow: 0 24px 80px rgba(0,0,0,0.45); }
+select option { background: #0a0a0a; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 16px;
+  border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--label);
+  font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color .15s, border-color .15s, opacity .15s;
+}
+.btn:hover:not(:disabled) { background: #111827; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.primary { background: var(--blue); border-color: var(--blue-line); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--blue-h); }
+.btn.danger { border-color: var(--rose-line); color: var(--rose); }
+.btn.danger:hover:not(:disabled) { background: rgba(244,63,94,.1); }
+.btn.small { min-height: 34px; padding: 5px 12px; border-radius: 10px; }
+.btn .ico { width: 16px; height: 16px; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.msg { font-size: 13px; color: var(--muted); }
+.msg:empty { display: none; }
+.msg.ok { color: var(--teal); } .msg.err { color: var(--rose); }
+.ok-t { color: var(--teal) !important; } .bad-t { color: var(--rose) !important; } .warn-t { color: var(--amber) !important; }
 
-/* Login */
-#login-view { min-height: 100vh; display: grid; place-items: center; padding: 18px; }
-#login-view .card { width: min(420px, 100%); padding: 26px; display: grid; gap: 16px; }
+/* ---------- đăng nhập ---------- */
+#login-view { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 18px; background: radial-gradient(circle at 50% 0, rgba(37,99,235,.18), transparent 55%); }
+#login-view .card { width: min(420px, 100%); padding: 28px; border-radius: 24px; display: grid; gap: 18px; }
 
-/* Dashboard */
-#app-view { max-width: 1280px; margin: 0 auto; padding: 18px; display: grid; gap: 16px; }
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 20px; }
-.topbar .who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
-.stat { padding: 14px 16px; }
-.stat b { display: block; font: 700 26px var(--head); color: var(--accent2); }
-.stat span { color: var(--muted); font: 10px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; }
-.two { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
-.pad { padding: 18px; display: grid; gap: 12px; }
-h2 { font: 700 15px var(--head); letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent); }
+/* ---------- khung trang ---------- */
+#app-view { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
+.sidebar { width: 256px; flex: none; display: flex; flex-direction: column; gap: 18px; padding: 0 16px 16px; background: var(--shell); border-right: 1px solid var(--line-soft); }
+.sidebar .brand { height: 88px; padding: 0 4px; border-bottom: 1px solid var(--line-soft); }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav-btn {
+  position: relative; display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; border: 0; border-radius: 12px;
+  background: transparent; color: var(--label); font-size: 13.5px; font-weight: 500; text-align: left; cursor: pointer; transition: background-color .12s, color .12s;
+}
+.nav-btn:hover { background: var(--hover); color: var(--text); }
+.nav-btn.active { background: var(--blue-soft); color: #fff; font-weight: 600; }
+.nav-btn.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--blue-line); }
+.nav-btn.active .ico { color: #60a5fa; }
+.account { margin-top: auto; padding: 14px; display: grid; gap: 10px; }
+.account .actions { display: grid; grid-template-columns: auto auto; gap: 8px; }
+.account .btn { padding: 5px 8px; gap: 6px; }
+.account .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main { flex: 1; min-width: 0; overflow-y: auto; }
+.page { max-width: 1320px; margin: 0 auto; padding: 24px; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; margin-bottom: 20px; }
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+
+/* ---------- tổng quan ---------- */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.stat { padding: 18px 20px; }
+.stat span { display: block; color: var(--muted); font-size: 13px; font-weight: 500; }
+.stat b { display: block; margin-top: 6px; font: 700 32px/1.2 var(--num); letter-spacing: -.015em; }
+.stat small { display: block; margin-top: 4px; color: var(--muted); font-size: 12.5px; }
+.over { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+.chart-card { display: flex; flex-direction: column; gap: 4px; }
+.side { display: grid; gap: 16px; align-content: start; }
+.link-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--label); font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.link-row:hover { background: var(--hover); }
+.link-row b { font: 700 16px var(--num); }
+.link-rows { margin: 10px -10px -10px; }
+.plan-row { display: grid; grid-template-columns: 68px minmax(0, 1fr) 36px; }
+.plan-row b { text-align: right; }
+.track { height: 6px; border-radius: 6px; background: #1b2433; overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: 6px; background: var(--blue-line); }
+
+/* biểu đồ cột: một màu, rê chuột hoặc Tab để xem số */
+.bars { display: flex; gap: 2px; border-bottom: 1px solid var(--line); height: 72px; }
+.bars > div { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; border-radius: 6px 6px 0 0; }
+.bars i { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--blue-line); }
+.bars > div:hover, .bars > div:focus-visible { background: var(--hover); }
+.bars > div:hover i, .bars > div:focus-visible i { background: #60a5fa; }
+.bars .tip {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: #151b26; color: var(--text); font-size: 12.5px; white-space: nowrap; pointer-events: none; opacity: 0;
+}
+.bars > div:hover .tip, .bars > div:focus-visible .tip { opacity: 1; }
+.bars > div:nth-child(-n+2) .tip { left: 0; transform: none; }
+.bars > div:nth-last-child(-n+2) .tip { left: auto; right: 0; transform: none; }
+.bars.big { flex: 1; min-height: 230px; margin-top: 34px; }
+.bars-axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.days { display: flex; gap: 2px; margin-top: 6px; color: var(--muted); font: 500 12px var(--num); }
+.days span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; }
+
+/* ---------- bảng ---------- */
+.listbar { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 12px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 6px; }
+.filter-btn { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card-2); color: var(--label); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.filter-btn:hover { border-color: var(--blue-line); }
+.filter-btn span { margin-left: 5px; color: var(--muted); }
+.filter-btn.active { background: var(--blue); border-color: var(--blue-line); color: #fff; }
+.filter-btn.active span { color: #dbeafe; }
 .tablewrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th { text-align: left; color: var(--muted); font: 10px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-td { padding: 10px 12px; border-bottom: 1px solid rgba(0,200,150,0.08); vertical-align: middle; }
-td .sub { color: var(--muted); font: 11px var(--mono); }
-.badge { display: inline-block; border-radius: 5px; padding: 3px 8px; font: 700 10px var(--mono); letter-spacing: 1px; border: 1px solid var(--border); color: var(--accent); }
-.badge.VIP { color: var(--gold); border-color: rgba(245,197,66,.5); background: rgba(245,197,66,.08); }
-.badge.Premium { color: #b79cff; border-color: rgba(183,156,255,.45); }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th { padding: 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; font-weight: 600; text-align: left; white-space: nowrap; }
+td { padding: 12px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: rgba(255,255,255,.025); }
+th:first-child, td:first-child { padding-left: 4px; }
+td:last-child { padding-right: 4px; }
+td .sub { color: var(--muted); font-size: 12.5px; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+td.act { text-align: right; }
+.badge { display: inline-block; padding: 3px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--label); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.badge + .badge { margin-left: 6px; }
+.badge.VIP { color: var(--amber); border-color: rgba(252,211,77,.4); }
+.badge.Premium { color: #c4b5fd; border-color: rgba(196,181,253,.4); }
+.badge.Pro { color: var(--blue-text); border-color: rgba(143,180,255,.4); }
 .badge.Free { color: var(--muted); }
-.badge.admin { color: var(--red); border-color: rgba(255,93,108,.4); margin-left: 6px; }
-.badge.locked { color: #fff; border-color: rgba(255,93,108,.7); background: rgba(255,93,108,.35); margin-left: 6px; }
-tr.is-locked td { opacity: .6; }
-.locknote { margin-top: 10px; color: var(--red); font: 12px/1.5 var(--mono); }
-.expired { color: var(--red); }
-.listbar { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 10px; }
-.uses b { font: 700 20px/1.1 var(--head); color: var(--accent2); }
+.badge.admin { color: #fff; background: var(--blue-soft); border-color: var(--blue-line); }
+.badge.locked { color: var(--rose); border-color: var(--rose-line); }
+tr.is-locked .name, tr.is-locked .uses { opacity: .6; }
+.expired { color: var(--rose); }
+.uses b { font: 700 17px/1.2 var(--num); }
 .uses.none b { color: var(--muted); }
 .uses .sub, .last .sub { white-space: nowrap; }
-.idle { color: var(--yellow); }
-.usage { border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
+.idle { color: var(--amber); }
+
+/* ---------- hội đồng AI ---------- */
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.kv { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kv > div { padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--card-2); }
+.kv b { display: block; margin-top: 4px; font: 600 14.5px/1.45 var(--num); overflow-wrap: anywhere; }
+#ag-perf { display: grid; gap: 10px; }
+#ag-perf:empty { display: none; }
+
+/* ---------- hộp thoại ---------- */
+.modal-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 18px; background: rgba(0,0,0,.72); }
+.modal { width: min(520px, 100%); max-height: calc(100vh - 36px); max-height: calc(100dvh - 36px); overflow-y: auto; padding: 22px; border-radius: 20px; background: #0b0b0b; display: grid; gap: 16px; }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
+.modal-head h2 { font-size: 18px; }
+.locknote { color: var(--rose); font-size: 13px; }
+.usage { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--card-2); }
+.usage .bars { margin-top: 24px; }
 .usage-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.usage-nums b { display: block; font: 700 20px var(--head); color: var(--accent2); }
-.bars { display: flex; align-items: flex-end; gap: 2px; height: 64px; border-bottom: 1px solid var(--border); }
-.bars > div { flex: 1; height: 100%; display: flex; align-items: flex-end; }
-.bars i { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--accent); }
-.bars > div:hover i { background: var(--accent2); }
-.bars-axis { display: flex; justify-content: space-between; }
-.secret {
-  display: none; border: 1px dashed var(--gold); border-radius: 8px; background: rgba(245,197,66,.06);
-  padding: 12px; gap: 8px;
-}
+.usage-nums b { display: block; font: 700 20px/1.3 var(--num); }
+.secret { display: none; gap: 10px; justify-items: start; padding: 14px; border: 1px solid rgba(252,211,77,.4); border-radius: 12px; background: rgba(252,211,77,.05); }
 .secret.show { display: grid; }
-.secret code { font: 700 16px var(--mono); color: var(--gold); word-break: break-all; user-select: all; }
-.modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: grid; place-items: center; padding: 18px; z-index: 50; }
-.modal { width: min(440px, 100%); padding: 22px; display: grid; gap: 14px; }
-.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.actions { display: flex; gap: 10px; flex-wrap: wrap; }
-@media (max-width: 1000px) { .two { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 860px) { .row { grid-template-columns: 1fr; } }
-@media (max-width: 640px) {
-  .listbar { grid-template-columns: 1fr; }
-  #users-table thead { display: none; }
-  #users-table tr { display: grid; grid-template-columns: 1fr 1fr; padding: 10px 0; border-bottom: 1px solid var(--border); }
-  #users-table td { border: 0; padding: 5px 4px; overflow-wrap: anywhere; }
-  #users-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font: 10px var(--mono); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 3px; }
-  #users-table td.wide { grid-column: 1 / -1; }
+.secret code { font: 700 18px var(--num); color: var(--amber); word-break: break-all; user-select: all; }
+
+@media (max-width: 1180px) {
+  .stats, .kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .over { grid-template-columns: minmax(0, 1fr); }
+  .side { grid-template-columns: 1fr 1fr; }
 }
-.agents { margin-top: 16px; }
-.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
-.kv > div { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-.kv b { display: block; font: 700 16px var(--mono); color: var(--accent2); margin-top: 4px; word-break: break-word; }
-.ok-t { color: var(--accent2); } .bad-t { color: var(--red); } .warn-t { color: var(--yellow); }
+@media (max-width: 860px) {
+  #app-view { flex-direction: column; }
+  .sidebar { display: contents; }
+  .sidebar .brand { order: 0; flex: none; height: 60px; padding: 0 16px; background: var(--shell); }
+  .sidebar .brand img { width: 34px; height: 34px; border-radius: 10px; }
+  .brand-name { font-size: 26px; }
+  .brand-sub { display: none; }
+  .account { position: absolute; top: 12px; right: 12px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+  .account > div:first-child { display: none; }
+  .account .btn span { display: none; }
+  .account .btn { width: 40px; min-height: 36px; padding: 0; }
+  .main { order: 1; }
+  .nav { order: 2; flex: none; flex-direction: row; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--shell); border-top: 1px solid var(--line-soft); }
+  .nav-btn { flex: 1; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 0; font-size: 12px; color: var(--muted); text-align: center; }
+  .nav-btn.active { background: transparent; color: #60a5fa; }
+  .nav-btn.active::before { display: none; }
+  .page { padding: 16px; }
+  .page-head { min-height: 0; margin-bottom: 16px; }
+  h1 { font-size: 20px; }
+}
+@media (max-width: 640px) {
+  .pad { padding: 16px; }
+  .page-head .hint { display: none; }
+  .stats { gap: 10px; }
+  .stat { padding: 14px; }
+  .stat b { font-size: 26px; }
+  .side, .listbar { grid-template-columns: minmax(0, 1fr); }
+  .bars.big { min-height: 180px; }
+  .days span:not(:nth-last-child(3n+1)) { visibility: hidden; }
+  .days span:last-child { display: flex; justify-content: flex-end; }
+  .kv { gap: 8px; }
+  .filters { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 0 16px 4px; scrollbar-width: none; }
+  .filter-btn { flex: none; }
+  .modal .actions .btn { flex: 1 1 45%; }
+  input, select { font-size: 16px; } /* iPhone không tự phóng to khi chạm vào ô nhập */
+  #users-table, #users-table tbody { display: block; }
+  #users-table thead { display: none; }
+  #users-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  #users-table tr:last-child { border-bottom: 0; }
+  #users-table td { padding: 0; border: 0; overflow-wrap: anywhere; }
+  #users-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted); font-size: 12.5px; }
+  #users-table td.wide { grid-column: 1 / -1; }
+  #users-table .act .btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 24 24"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4v-4H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5M16 7l3 3"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></symbol>
+</svg>
 
 <!-- ĐĂNG NHẬP ADMIN -->
 <div id="login-view">
   <form class="card" id="login-form" autocomplete="on">
-    <div>
-      <div class="brand"><span>X</span>Capital Admin</div>
-      <div class="hint">Khu vực riêng của quản trị viên. Đăng nhập bằng tài khoản admin.</div>
-    </div>
-    <div class="field"><label for="login-user">Tên đăng nhập / Email</label>
+    <div class="brand"><img src="/assets/logo-128.png?v=1" alt=""><div><div class="brand-name">X Capital AI</div><div class="brand-sub">Trang quản trị</div></div></div>
+    <div class="hint">Khu vực riêng của quản trị viên. Đăng nhập bằng tài khoản admin.</div>
+    <div class="field"><label for="login-user">Tên đăng nhập hoặc email</label>
       <input id="login-user" type="text" autocomplete="username" spellcheck="false" autocapitalize="off" required></div>
     <div class="field"><label for="login-pw">Mật khẩu</label>
       <input id="login-pw" type="password" autocomplete="current-password" required></div>
-    <button class="primary" id="login-btn" type="submit">ĐĂNG NHẬP</button>
+    <button class="btn primary" id="login-btn" type="submit">Đăng nhập</button>
     <div class="msg" id="login-msg" role="alert"></div>
   </form>
 </div>
 
 <!-- BẢNG ĐIỀU KHIỂN -->
-<main id="app-view" class="hidden">
-  <div class="card topbar">
-    <div>
-      <div class="brand"><span>X</span>Capital Admin</div>
-      <div class="hint">Cấp tài khoản, nâng VIP, đặt lại mật khẩu, khoá tài khoản khách.</div>
-    </div>
-    <div class="who">
-      <span class="tag" id="who-tag">ADMIN</span>
-      <button class="small" id="change-pw-btn" type="button">ĐỔI MẬT KHẨU</button>
-      <button class="small danger" id="logout-btn" type="button">ĐĂNG XUẤT</button>
-    </div>
-  </div>
-
-  <div class="stats" id="stats"></div>
-
-  <div class="two">
-    <section class="card pad">
-      <h2>Cấp tài khoản mới</h2>
-      <div class="field"><label for="c-name">Họ và tên</label><input id="c-name" type="text" maxlength="80"></div>
-      <div class="field"><label for="c-email">Tên đăng nhập (tự đặt)</label><input id="c-email" type="text" placeholder="vd: khach.vip01" maxlength="32" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
-      <div class="row">
-        <div class="field"><label for="c-plan">Gói</label>
-          <select id="c-plan"><option>Free</option><option>Pro</option><option>Premium</option><option selected>VIP</option></select></div>
-        <div class="field"><label for="c-days">Số ngày</label><input id="c-days" type="number" min="1" step="1" value="30"></div>
+<div id="app-view" class="hidden">
+  <aside class="sidebar">
+    <div class="brand"><img src="/assets/logo-128.png?v=1" alt=""><div><div class="brand-name">X Capital AI</div><div class="brand-sub">Trang quản trị</div></div></div>
+    <nav class="nav" id="nav" aria-label="Mục quản trị">
+      <button class="nav-btn" data-view="overview" type="button"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>Tổng quan</button>
+      <button class="nav-btn" data-view="users" type="button"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg>Tài khoản</button>
+      <button class="nav-btn" data-view="agents" type="button"><svg class="ico" aria-hidden="true"><use href="#i-ai"/></svg>Hội đồng AI</button>
+    </nav>
+    <div class="card account">
+      <div><div class="hint">Đang đăng nhập</div><div class="who" id="who-tag"></div></div>
+      <div class="actions">
+        <button class="btn small" id="change-pw-btn" type="button" aria-label="Đổi mật khẩu" title="Đổi mật khẩu"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg><span>Mật khẩu</span></button>
+        <button class="btn small" id="logout-btn" type="button" aria-label="Đăng xuất" title="Đăng xuất"><svg class="ico" aria-hidden="true"><use href="#i-exit"/></svg><span>Thoát</span></button>
       </div>
-      <button class="primary" id="create-btn" type="button">CẤP TÀI KHOẢN</button>
-      <div class="msg" id="create-msg" role="alert"></div>
-      <div class="secret" id="secret-box">
-        <label>Mật khẩu tạm — chỉ hiện MỘT LẦN</label>
-        <code id="secret-pw"></code>
-        <div class="hint" id="secret-for"></div>
-        <button class="small" id="copy-btn" type="button">SAO CHÉP</button>
-        <div class="hint">Gửi cho khách qua kênh riêng. Khách sẽ bị bắt đổi mật khẩu ở lần đăng nhập đầu.</div>
+    </div>
+  </aside>
+
+  <main class="main" id="main"><div class="page">
+    <header class="page-head">
+      <div><h1 id="page-title"></h1><div class="hint" id="page-hint"></div></div>
+      <button class="btn primary" id="open-create" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Cấp tài khoản</button>
+    </header>
+    <div class="msg" id="list-msg" role="alert"></div>
+    <div class="msg" id="usage-msg" role="status"></div>
+
+    <section class="view hidden" data-panel="overview">
+      <div class="stats" id="stats"></div>
+      <div class="over">
+        <div class="card pad chart-card">
+          <h2>Lượt phân tích mỗi ngày</h2>
+          <div class="hint">Tổng của mọi khách, 14 ngày gần nhất</div>
+          <div class="bars big" id="daily-bars"></div>
+          <div class="days" id="daily-days" aria-hidden="true"></div>
+        </div>
+        <div class="side">
+          <div class="card pad"><h2>Cần chú ý</h2><div class="link-rows" id="attention"></div></div>
+          <div class="card pad"><h2>Tài khoản theo gói</h2><div class="link-rows" id="plans"></div></div>
+        </div>
       </div>
     </section>
 
-    <section class="card pad">
-      <h2>Danh sách tài khoản</h2>
-      <div class="listbar">
-        <input id="search" type="search" placeholder="Tìm theo tên hoặc email…" aria-label="Tìm tài khoản">
-        <select id="sort" aria-label="Sắp xếp danh sách">
-          <option value="new">Tài khoản mới nhất</option>
-          <option value="week">Dùng nhiều nhất (7 ngày)</option>
-          <option value="today">Dùng nhiều nhất hôm nay</option>
-          <option value="total">Tổng lượt nhiều nhất</option>
-          <option value="idle">Lâu chưa dùng nhất</option>
-        </select>
+    <section class="view hidden" data-panel="users">
+      <div class="card pad">
+        <div class="listbar">
+          <input id="search" type="search" placeholder="Tìm theo tên hoặc email…" aria-label="Tìm tài khoản">
+          <select id="sort" aria-label="Sắp xếp danh sách">
+            <option value="new">Tài khoản mới nhất</option>
+            <option value="week">Dùng nhiều nhất (7 ngày)</option>
+            <option value="today">Dùng nhiều nhất hôm nay</option>
+            <option value="total">Tổng lượt nhiều nhất</option>
+            <option value="idle">Lâu chưa dùng nhất</option>
+          </select>
+        </div>
+        <div class="filters" id="filters" role="group" aria-label="Lọc tài khoản"></div>
+        <div class="tablewrap">
+          <table id="users-table">
+            <thead><tr><th>Khách hàng</th><th>Gói</th><th>Hết hạn</th><th>Lượt phân tích</th><th>Dùng gần nhất</th><th></th></tr></thead>
+            <tbody id="users-body"></tbody>
+          </table>
+        </div>
       </div>
-      <div class="tablewrap">
-        <table id="users-table">
-          <thead><tr><th>Khách hàng</th><th>Gói</th><th>Hết hạn</th><th>Lượt phân tích</th><th>Dùng gần nhất</th><th></th></tr></thead>
-          <tbody id="users-body"></tbody>
-        </table>
-      </div>
-      <div class="msg" id="list-msg" role="alert"></div>
-      <div class="msg" id="usage-msg" role="status"></div>
     </section>
-  </div>
-  <section class="card pad agents" id="agents-panel">
-    <h2>Hội đồng AI phân tích vàng</h2>
-    <div class="hint">Máy chủ tự chạy 2 phút sau mỗi lần nến H1/H4 đóng. Người dùng chỉ đọc kết quả đã lưu, không thể kích hoạt AI. Chạy tay tốn phí API.</div>
-    <div class="kv" id="ag-kv"></div>
-    <div class="msg" id="ag-problems" role="alert"></div>
-    <div class="actions">
-      <button class="primary" id="ag-run-1h" type="button">CHẠY H1 NGAY</button>
-      <button class="primary" id="ag-run-4h" type="button">CHẠY H4 NGAY</button>
-      <button id="ag-refresh" type="button">LÀM MỚI</button>
-      <button id="ag-perf-btn" type="button">CHẤM HIỆU QUẢ THẬT</button>
-    </div>
-    <div class="msg" id="ag-msg" role="alert"></div>
-    <div class="tablewrap"><table>
-      <thead><tr><th>Thời gian</th><th>Khung</th><th>Kích hoạt</th><th>Kết quả</th><th>Chế độ</th><th>Chi phí</th></tr></thead>
-      <tbody id="ag-history"></tbody>
-    </table></div>
-    <div id="ag-perf"></div>
-  </section>
-</main>
 
-<!-- MODAL: sửa gói / reset MK -->
+    <section class="view hidden" data-panel="agents" id="agents-panel">
+      <div class="card pad stack">
+        <div class="hint">Máy chủ tự chạy 2 phút sau mỗi lần nến H1/H4 đóng. Người dùng chỉ đọc kết quả đã lưu, không thể kích hoạt AI. Chạy tay tốn phí API.</div>
+        <div class="kv" id="ag-kv"></div>
+        <div class="msg" id="ag-problems" role="alert"></div>
+        <div class="actions">
+          <button class="btn primary" id="ag-run-1h" type="button">Chạy H1 ngay</button>
+          <button class="btn primary" id="ag-run-4h" type="button">Chạy H4 ngay</button>
+          <button class="btn" id="ag-refresh" type="button">Làm mới</button>
+          <button class="btn" id="ag-perf-btn" type="button">Chấm hiệu quả thật</button>
+        </div>
+        <div class="msg" id="ag-msg" role="alert"></div>
+        <div id="ag-perf"></div>
+      </div>
+      <div class="card pad">
+        <h2>Các lượt chạy gần đây</h2>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Thời gian</th><th>Khung</th><th>Kích hoạt</th><th>Kết quả</th><th>Chế độ</th><th>Chi phí</th></tr></thead>
+          <tbody id="ag-history"></tbody>
+        </table></div>
+      </div>
+    </section>
+  </div></main>
+</div>
+
+<!-- HỘP THOẠI: cấp tài khoản -->
+<div class="modal-back hidden" id="create-modal">
+  <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="create-title">
+    <div class="modal-head"><h2 id="create-title">Cấp tài khoản mới</h2><button class="btn small" id="create-close" type="button">Đóng</button></div>
+    <div class="field"><label for="c-name">Họ và tên</label><input id="c-name" type="text" maxlength="80"></div>
+    <div class="field"><label for="c-email">Tên đăng nhập (tự đặt)</label><input id="c-email" type="text" placeholder="vd: khach.vip01" maxlength="32" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
+    <div class="row">
+      <div class="field"><label for="c-plan">Gói</label>
+        <select id="c-plan"><option>Free</option><option>Pro</option><option>Premium</option><option selected>VIP</option></select></div>
+      <div class="field"><label for="c-days">Số ngày</label><input id="c-days" type="number" min="1" step="1" value="30"></div>
+    </div>
+    <button class="btn primary" id="create-btn" type="button">Cấp tài khoản</button>
+    <div class="msg" id="create-msg" role="alert"></div>
+    <div class="secret" id="secret-box">
+      <div class="label">Mật khẩu tạm, chỉ hiện một lần</div>
+      <code id="secret-pw"></code>
+      <div class="hint" id="secret-for"></div>
+      <button class="btn small" id="copy-btn" type="button">Sao chép</button>
+      <div class="hint">Gửi cho khách qua kênh riêng. Khách sẽ bị bắt đổi mật khẩu ở lần đăng nhập đầu.</div>
+    </div>
+  </div>
+</div>
+
+<!-- HỘP THOẠI: sửa gói / đặt lại mật khẩu / khoá -->
 <div class="modal-back hidden" id="edit-modal">
   <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="edit-title">
-    <h2 id="edit-title">Quản lý tài khoản</h2>
-    <div class="hint" id="edit-who"></div>
+    <div class="modal-head"><div><h2 id="edit-title">Quản lý tài khoản</h2><div class="hint" id="edit-who"></div></div><button class="btn small" id="e-close" type="button">Đóng</button></div>
     <div class="usage" id="edit-usage"></div>
     <div class="row">
       <div class="field"><label for="e-plan">Gói</label>
@@ -226,31 +399,30 @@ tr.is-locked td { opacity: .6; }
       <div class="field"><label for="e-days">Số ngày (từ hôm nay)</label><input id="e-days" type="number" min="1" step="1" value="30"></div>
     </div>
     <div class="actions">
-      <button class="primary" id="e-apply" type="button">ÁP DỤNG GÓI</button>
-      <button class="danger" id="e-reset" type="button">ĐẶT LẠI MẬT KHẨU</button>
-      <button class="danger" id="e-lock" type="button">KHOÁ TÀI KHOẢN</button>
-      <button id="e-close" type="button">ĐÓNG</button>
+      <button class="btn primary" id="e-apply" type="button">Áp dụng gói</button>
+      <button class="btn danger" id="e-reset" type="button">Đặt lại mật khẩu</button>
+      <button class="btn danger" id="e-lock" type="button">Khoá tài khoản</button>
     </div>
-    <div class="locknote hidden" id="edit-locknote">Tài khoản này đang bị KHOÁ: khách không đăng nhập được.</div>
+    <div class="locknote hidden" id="edit-locknote">Tài khoản này đang bị khoá: khách không đăng nhập được.</div>
     <div class="msg" id="edit-msg" role="alert"></div>
     <div class="secret" id="edit-secret">
-      <label>Mật khẩu tạm mới — chỉ hiện MỘT LẦN</label>
+      <div class="label">Mật khẩu tạm mới, chỉ hiện một lần</div>
       <code id="edit-secret-pw"></code>
-      <button class="small" id="edit-copy" type="button">SAO CHÉP</button>
+      <button class="btn small" id="edit-copy" type="button">Sao chép</button>
     </div>
   </div>
 </div>
 
-<!-- MODAL: đổi mật khẩu -->
+<!-- HỘP THOẠI: đổi mật khẩu -->
 <div class="modal-back hidden" id="pw-modal">
-  <form class="card modal" id="pw-form" autocomplete="off">
-    <h2 id="pw-title">Đổi mật khẩu</h2>
-    <div class="hint" id="pw-hint">Dùng mật khẩu dài, khó đoán, không trùng với dịch vụ khác.</div>
+  <form class="card modal" id="pw-form" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="pw-title">
+    <div><h2 id="pw-title">Đổi mật khẩu</h2>
+    <div class="hint" id="pw-hint">Dùng mật khẩu dài, khó đoán, không trùng với dịch vụ khác.</div></div>
     <div class="field"><label for="pw-cur">Mật khẩu hiện tại</label><input id="pw-cur" type="password" autocomplete="current-password" required></div>
-    <div class="field"><label for="pw-new">Mật khẩu mới (≥ 8 ký tự)</label><input id="pw-new" type="password" autocomplete="new-password" minlength="8" required></div>
+    <div class="field"><label for="pw-new">Mật khẩu mới (từ 8 ký tự)</label><input id="pw-new" type="password" autocomplete="new-password" minlength="8" required></div>
     <div class="actions">
-      <button class="primary" type="submit">LƯU MẬT KHẨU</button>
-      <button type="button" id="pw-cancel">HỦY</button>
+      <button class="btn primary" type="submit">Lưu mật khẩu</button>
+      <button class="btn" type="button" id="pw-cancel">Huỷ</button>
     </div>
     <div class="msg" id="pw-msg" role="alert"></div>
   </form>
@@ -261,6 +433,7 @@ tr.is-locked td { opacity: .6; }
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var state = { me: null, users: [], usage: null, editing: null };
+  var filter = 'all';
 
   // ---- API ---------------------------------------------------------------
   async function api(path, opts) {
@@ -299,7 +472,6 @@ tr.is-locked td { opacity: .6; }
       me = p && p.data;
     } catch (e) { return ''; }
     if (me && me.role === 'admin' && (!state.me || me.email === state.me.email)) return '';
-    $('edit-modal').classList.add('hidden'); $('pw-modal').classList.add('hidden');
     state = { me: null, users: [], usage: null, editing: null };
     showLogin(); setMsg($('login-msg'), SESSION_LOST_MSG);
     return SESSION_LOST_MSG;
@@ -326,8 +498,42 @@ tr.is-locked td { opacity: .6; }
   function isExpired(iso) { return !!iso && new Date(iso).getTime() <= Date.now(); }
 
   // ---- Views -------------------------------------------------------------
-  function showLogin() { $('app-view').classList.add('hidden'); $('login-view').classList.remove('hidden'); }
+  function showLogin() {
+    closeCreate(); closeEdit(); $('pw-modal').classList.add('hidden');
+    $('app-view').classList.add('hidden'); $('login-view').classList.remove('hidden');
+  }
   function showApp() { $('login-view').classList.add('hidden'); $('app-view').classList.remove('hidden'); }
+
+  var PAGES = {
+    overview: ['Tổng quan', 'Tình hình sử dụng và tài khoản của khách.'],
+    users: ['Tài khoản', 'Nâng gói, gia hạn, đặt lại mật khẩu và khoá tài khoản khách.'],
+    agents: ['Hội đồng AI phân tích vàng', 'Trạng thái, chi phí và các lượt chạy của AI.']
+  };
+  function showPage(name) {
+    if (!Object.prototype.hasOwnProperty.call(PAGES, name)) name = 'overview';
+    document.querySelectorAll('[data-panel]').forEach(function (p) { p.classList.toggle('hidden', p.dataset.panel !== name); });
+    document.querySelectorAll('#nav [data-view]').forEach(function (b) {
+      var on = b.dataset.view === name;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    $('page-title').textContent = PAGES[name][0]; $('page-hint').textContent = PAGES[name][1];
+    $('open-create').classList.toggle('hidden', name === 'agents');
+    $('main').scrollTop = 0;
+  }
+  function currentPage() { return location.hash.slice(1); }
+  function goTo(name) { if (currentPage() === name) showPage(name); else location.hash = name; }
+  window.addEventListener('hashchange', function () { showPage(currentPage()); });
+  $('nav').addEventListener('click', function (e) { var b = e.target.closest('[data-view]'); if (b) goTo(b.dataset.view); });
+  showPage(currentPage());
+
+  // Esc đóng hộp thoại, trừ khi đang hiện mật khẩu tạm (chỉ hiện một lần, đóng nhầm là mất).
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!$('secret-box').classList.contains('show')) closeCreate();
+    if (!$('edit-secret').classList.contains('show')) closeEdit();
+    if (!pwForced) $('pw-modal').classList.add('hidden');
+  });
 
   async function boot() {
     try {
@@ -347,7 +553,7 @@ tr.is-locked td { opacity: .6; }
     catch (err) { setMsg($('ag-msg'), err.message); return; }
     var kv = $('ag-kv'); kv.textContent = '';
     var b = st.budget || {};
-    kv.appendChild(kvBox('Trạng thái', st.enabled ? 'ĐANG BẬT' : 'ĐANG TẮT', st.enabled ? 'ok-t' : 'warn-t'));
+    kv.appendChild(kvBox('Trạng thái', st.enabled ? 'Đang bật' : 'Đang tắt', st.enabled ? 'ok-t' : 'warn-t'));
     kv.appendChild(kvBox('Chi phí tháng này', '$' + (b.spentUsd || 0).toFixed(3) + ' / $' + b.monthlyUsd, (b.spentUsd || 0) >= b.monthlyUsd ? 'bad-t' : ''));
     kv.appendChild(kvBox('Số lần gọi AI', String(b.calls || 0)));
     kv.appendChild(kvBox('Model tầng 1 (rẻ)', st.models.t1));
@@ -366,7 +572,7 @@ tr.is-locked td { opacity: .6; }
     st.history.forEach(function (h) {
       tb.appendChild(el('tr', {}, [
         el('td', { text: vndTime(h.at) }), el('td', { text: h.tf.toUpperCase() }), el('td', { text: h.trigger === 'admin' ? 'admin' : 'lịch' }),
-        el('td', { class: h.ok ? 'ok-t' : 'bad-t', text: h.ok ? h.decision : ('LỖI: ' + h.error) }),
+        el('td', { class: h.ok ? 'ok-t' : 'bad-t', text: h.ok ? h.decision : ('Lỗi: ' + h.error) }),
         el('td', { text: h.mode === 'formula-only' ? 'bỏ qua AI' : (h.mode || '—') }),
         el('td', { text: h.costUsd !== undefined && h.costUsd !== null ? '$' + Number(h.costUsd).toFixed(4) : '—' }),
       ]));
@@ -405,7 +611,7 @@ tr.is-locked td { opacity: .6; }
 
   async function enterApp(me) {
     state.me = me;
-    $('who-tag').textContent = 'ADMIN · ' + me.email;
+    $('who-tag').textContent = me.email;
     showApp();
     loadAgents();
     await loadUsers();
@@ -435,7 +641,7 @@ tr.is-locked td { opacity: .6; }
   $('logout-btn').addEventListener('click', async function () {
     await api('/api/auth/logout', { method: 'POST' }).catch(function () {});
     state = { me: null, users: [], usage: null, editing: null };
-    hideSecret($('secret-box'), $('secret-pw')); showLogin();
+    showLogin();
   });
 
   // ---- Danh sách + thống kê ---------------------------------------------
@@ -471,62 +677,109 @@ tr.is-locked td { opacity: .6; }
     return Math.floor(min / 1440) + ' ngày trước';
   }
   function dayMonth(key) { return key.slice(8, 10) + '/' + key.slice(5, 7); }
+  function drawBars(box, days, values) {
+    var max = Math.max.apply(null, values.concat(1));
+    box.textContent = '';
+    values.forEach(function (n, i) {
+      var text = dayMonth(days[i]) + ': ' + n + ' lượt', bar = el('i');
+      bar.style.height = n ? Math.max(4, n / max * 100) + '%' : '0';
+      box.appendChild(el('div', { tabindex: '0', role: 'img', 'aria-label': text }, [bar, el('span', { class: 'tip', text: text })]));
+    });
+  }
   function renderUsage(u) {
     var box = $('edit-usage'); box.textContent = '';
     if (!state.usage) { box.appendChild(el('div', { class: 'hint', text: 'Chưa tải được lượt phân tích.' })); return; }
-    var use = usageOf(u), days = state.usage.days, max = Math.max.apply(null, use.daily.concat(1));
+    var use = usageOf(u), days = state.usage.days;
     box.appendChild(el('div', { class: 'usage-nums' }, [['Hôm nay', use.today], ['7 ngày', use.week], ['30 ngày', use.month], ['Tổng', use.total]]
       .map(function (s) { return el('div', {}, [el('b', { text: String(s[1]) }), el('span', { class: 'hint', text: s[0] })]); })));
     if (!use.total) { box.appendChild(el('div', { class: 'hint', text: 'Khách chưa phân tích lần nào.' })); return; }
-    box.appendChild(el('label', { text: 'Lượt mỗi ngày, 14 ngày gần nhất' }));
-    var bars = el('div', { class: 'bars', role: 'img', 'aria-label': days.map(function (d, i) { return dayMonth(d) + ': ' + use.daily[i]; }).join(', ') });
-    use.daily.forEach(function (n, i) {
-      var bar = el('i'); bar.style.height = n ? Math.max(4, n / max * 100) + '%' : '0';
-      bars.appendChild(el('div', { title: dayMonth(days[i]) + ': ' + n + ' lượt' }, [bar]));
-    });
+    box.appendChild(el('div', { class: 'label', text: 'Lượt mỗi ngày, 14 ngày gần nhất' }));
+    var bars = el('div', { class: 'bars' }); drawBars(bars, days, use.daily);
     box.appendChild(bars);
     box.appendChild(el('div', { class: 'bars-axis hint' }, [el('span', { text: dayMonth(days[0]) }), el('span', { text: 'cao nhất ' + Math.max.apply(null, use.daily) + ' lượt/ngày' }), el('span', { text: 'hôm nay' })]));
     box.appendChild(el('div', { class: 'hint', text: 'Có dùng ' + use.activeDays + ' trong 30 ngày gần nhất' + (use.lastUsedAt ? ' · lần cuối ' + new Date(use.lastUsedAt).toLocaleString('vi-VN') : '') }));
   }
 
-  function renderStats() {
-    var users = state.users, soon = Date.now() + 7 * 864e5, c = { Free: 0, Pro: 0, Premium: 0, VIP: 0 }, expSoon = 0, lockedCount = 0;
-    users.forEach(function (u) {
-      var plan = isExpired(u.planExpiresAt) ? 'Free' : u.plan; c[plan] = (c[plan] || 0) + 1;
-      if (u.planExpiresAt && !isExpired(u.planExpiresAt) && new Date(u.planExpiresAt).getTime() < soon) expSoon++;
-      if (u.locked) lockedCount++;
+  function planOf(u) { return isExpired(u.planExpiresAt) ? 'Free' : u.plan; }
+  function isCustomer(u) { return u.role !== 'admin'; }
+  var FILTERS = [
+    ['all', 'Tất cả', function () { return true; }],
+    ['VIP', 'VIP', function (u) { return planOf(u) === 'VIP'; }],
+    ['Premium', 'Premium', function (u) { return planOf(u) === 'Premium'; }],
+    ['Pro', 'Pro', function (u) { return planOf(u) === 'Pro'; }],
+    ['Free', 'Free', function (u) { return planOf(u) === 'Free'; }],
+    ['soon', 'Sắp hết hạn (7 ngày)', function (u) { return !!u.planExpiresAt && !isExpired(u.planExpiresAt) && new Date(u.planExpiresAt).getTime() < Date.now() + 7 * 864e5; }],
+    ['expired', 'Đã hết hạn', function (u) { return isExpired(u.planExpiresAt); }],
+    ['idle', 'Không dùng 7 ngày', function (u) { return Boolean(state.usage) && isCustomer(u) && !u.locked && !usageOf(u).week; }],
+    ['locked', 'Đã khoá', function (u) { return Boolean(u.locked); }]
+  ];
+  function filterBy(key) { return FILTERS.find(function (f) { return f[0] === key; }); }
+  function countOf(key) { return key === 'idle' && !state.usage ? '…' : state.users.filter(filterBy(key)[2]).length; }
+  function setFilter(key) { filter = key; renderFilters(); renderUsers(); }
+  function renderFilters() {
+    var box = $('filters'), had = box.contains(document.activeElement); box.textContent = '';
+    FILTERS.forEach(function (f) {
+      var on = f[0] === filter;
+      var b = el('button', { type: 'button', class: 'filter-btn' + (on ? ' active' : ''), 'aria-pressed': String(on) }, [document.createTextNode(f[1]), el('span', { text: String(countOf(f[0])) })]);
+      b.addEventListener('click', function () { setFilter(f[0]); });
+      box.appendChild(b);
+      if (on && had) b.focus();
     });
+  }
+  // Bấm một dòng ở trang Tổng quan → mở danh sách tài khoản đã lọc sẵn.
+  function linkRow(key, cls, children) {
+    var b = el('button', { type: 'button', class: 'link-row ' + cls }, children);
+    b.addEventListener('click', function () { $('search').value = ''; setFilter(key); goTo('users'); });
+    return b;
+  }
+
+  function renderStats() {
+    var users = state.users, customers = users.filter(isCustomer), known = Boolean(state.usage);
+    var sum = function (k) { return known ? customers.reduce(function (n, u) { return n + usageOf(u)[k]; }, 0) : '…'; };
+    var active = known ? customers.filter(function (u) { return usageOf(u).today; }).length : '…';
     var box = $('stats'); box.textContent = '';
-    var cards = [];
-    if (state.usage) {
-      var customers = users.filter(function (u) { return u.role !== 'admin'; });
-      var sum = function (k) { return customers.reduce(function (n, u) { return n + usageOf(u)[k]; }, 0); };
-      cards = [['Lượt phân tích hôm nay', sum('today')], ['Lượt trong 7 ngày', sum('week')],
-        ['Khách dùng hôm nay', customers.filter(function (u) { return usageOf(u).today; }).length],
-        ['Khách không dùng 7 ngày', customers.filter(function (u) { return !u.locked && !usageOf(u).week; }).length]];
-    }
-    cards.concat([['Tổng tài khoản', users.length], ['VIP', c.VIP], ['Premium', c.Premium], ['Pro', c.Pro], ['Free', c.Free], ['Sắp hết hạn (7 ngày)', expSoon], ['Đã khoá', lockedCount]])
-      .forEach(function (s) { box.appendChild(el('div', { class: 'card stat' }, [el('b', { text: String(s[1]) }), el('span', { text: s[0] })])); });
+    [['Lượt phân tích hôm nay', sum('today'), 'của mọi khách'], ['Lượt trong 7 ngày', sum('week'), 'của mọi khách'],
+      ['Khách dùng hôm nay', active, 'trên ' + customers.length + ' khách'], ['Tổng tài khoản', users.length, 'gồm cả admin']]
+      .forEach(function (s) { box.appendChild(el('div', { class: 'card stat' }, [el('span', { text: s[0] }), el('b', { text: String(s[1]) }), el('small', { text: s[2] })])); });
+
+    var att = $('attention'); att.textContent = '';
+    [['soon', 'warn-t'], ['expired', 'bad-t'], ['idle', 'warn-t'], ['locked', 'bad-t']].forEach(function (a) {
+      var n = countOf(a[0]);
+      att.appendChild(linkRow(a[0], '', [el('span', { text: filterBy(a[0])[1] }), el('b', { class: n > 0 ? a[1] : '', text: String(n) })]));
+    });
+
+    var plans = $('plans'); plans.textContent = '';
+    ['VIP', 'Premium', 'Pro', 'Free'].forEach(function (p) {
+      var n = countOf(p), fill = el('i'); fill.style.width = (users.length ? n / users.length * 100 : 0) + '%';
+      plans.appendChild(linkRow(p, 'plan-row', [el('span', { text: p }), el('span', { class: 'track' }, [fill]), el('b', { text: String(n) })]));
+    });
+
+    renderFilters();
+    if (!known) return;
+    var days = state.usage.days;
+    drawBars($('daily-bars'), days, days.map(function (d, i) { return customers.reduce(function (n, u) { return n + (usageOf(u).daily[i] || 0); }, 0); }));
+    var axis = $('daily-days'); axis.textContent = '';
+    days.forEach(function (d) { axis.appendChild(el('span', { text: dayMonth(d) })); });
   }
 
   function renderUsers() {
     var q = $('search').value.trim().toLowerCase(), body = $('users-body'); body.textContent = '';
-    var rows = state.users.filter(function (u) { return !q || (u.name + ' ' + u.email).toLowerCase().indexOf(q) >= 0; });
+    var rows = state.users.filter(function (u) { return filterBy(filter)[2](u) && (!q || (u.name + ' ' + u.email).toLowerCase().indexOf(q) >= 0); });
     var by = $('sort').value;
     if (by === 'idle') rows.sort(function (a, b) { return new Date(usageOf(a).lastUsedAt || 0) - new Date(usageOf(b).lastUsedAt || 0); });
     else if (by !== 'new') rows.sort(function (a, b) { return usageOf(b)[by] - usageOf(a)[by] || usageOf(b).total - usageOf(a).total; });
-    if (!rows.length) { body.appendChild(el('tr', {}, [el('td', { colspan: '6', class: 'hint', text: 'Chưa có tài khoản nào.' })])); return; }
+    if (!rows.length) { body.appendChild(el('tr', {}, [el('td', { colspan: '6', class: 'hint', text: state.users.length ? 'Không có tài khoản nào khớp bộ lọc.' : 'Chưa có tài khoản nào.' })])); return; }
     rows.forEach(function (u) {
-      var expired = isExpired(u.planExpiresAt), plan = expired ? 'Free' : u.plan;
+      var expired = isExpired(u.planExpiresAt), plan = planOf(u);
       var use = usageOf(u), known = Boolean(state.usage);
       var idle = known && u.role !== 'admin' && !use.week;
       var planCell = el('td', { 'data-label': 'Gói' }, [el('span', { class: 'badge ' + plan, text: plan })]);
-      if (u.role === 'admin') planCell.appendChild(el('span', { class: 'badge admin', text: 'ADMIN' }));
-      if (u.locked) planCell.appendChild(el('span', { class: 'badge locked', text: 'ĐÃ KHOÁ' }));
-      var btn = el('button', { class: 'small', type: 'button', text: 'QUẢN LÝ' });
+      if (u.role === 'admin') planCell.appendChild(el('span', { class: 'badge admin', text: 'Admin' }));
+      if (u.locked) planCell.appendChild(el('span', { class: 'badge locked', text: 'Đã khoá' }));
+      var btn = el('button', { class: 'btn small', type: 'button', text: 'Quản lý' });
       btn.addEventListener('click', function () { openEdit(u); });
       body.appendChild(el('tr', u.locked ? { class: 'is-locked' } : {}, [
-        el('td', { class: 'wide' }, [el('div', { text: u.name || '(chưa đặt tên)' }), el('div', { class: 'sub', text: u.email })]),
+        el('td', { class: 'wide' }, [el('div', { class: 'name', text: u.name || '(chưa đặt tên)' }), el('div', { class: 'sub', text: u.email })]),
         planCell,
         el('td', { 'data-label': 'Hết hạn', class: expired ? 'expired' : '', text: expired ? 'Đã hết hạn (' + fmtDate(u.planExpiresAt) + ')' : fmtDate(u.planExpiresAt) }),
         el('td', { 'data-label': 'Lượt phân tích', class: 'uses' + (use.total ? '' : ' none') }, [
@@ -535,7 +788,7 @@ tr.is-locked td { opacity: .6; }
         el('td', { 'data-label': 'Dùng gần nhất', class: 'last' }, [
           el('div', { class: idle ? 'idle' : '', text: !known ? '…' : use.lastUsedAt ? ago(use.lastUsedAt) : 'Chưa dùng' }),
           use.lastUsedAt ? el('div', { class: 'sub', text: vndTime(use.lastUsedAt) }) : null]),
-        el('td', { class: 'wide' }, [btn])
+        el('td', { class: 'wide act' }, [btn])
       ]));
     });
   }
@@ -547,12 +800,16 @@ tr.is-locked td { opacity: .6; }
   function hideSecret(box, pwEl) { pwEl.textContent = ''; box.classList.remove('show'); }
   function wireCopy(btn, pwEl) {
     btn.addEventListener('click', async function () {
-      try { await navigator.clipboard.writeText(pwEl.textContent); btn.textContent = 'ĐÃ SAO CHÉP ✓'; }
-      catch (e) { btn.textContent = 'HÃY BÔI ĐEN & COPY TAY'; }
-      setTimeout(function () { btn.textContent = 'SAO CHÉP'; }, 2000);
+      try { await navigator.clipboard.writeText(pwEl.textContent); btn.textContent = 'Đã sao chép ✓'; }
+      catch (e) { btn.textContent = 'Hãy bôi đen và sao chép tay'; }
+      setTimeout(function () { btn.textContent = 'Sao chép'; }, 2000);
     });
   }
   wireCopy($('copy-btn'), $('secret-pw')); wireCopy($('edit-copy'), $('edit-secret-pw'));
+
+  function closeCreate() { $('create-modal').classList.add('hidden'); hideSecret($('secret-box'), $('secret-pw')); setMsg($('create-msg'), ''); }
+  $('create-close').addEventListener('click', closeCreate);
+  $('open-create').addEventListener('click', function () { $('create-modal').classList.remove('hidden'); $('c-name').focus(); });
 
   // ---- Cấp tài khoản -----------------------------------------------------
   $('create-btn').addEventListener('click', async function () {
@@ -612,8 +869,8 @@ tr.is-locked td { opacity: .6; }
   function renderLockState(u) {
     var btn = $('e-lock');
     btn.classList.toggle('hidden', u.role === 'admin');   // không khoá tài khoản admin
-    btn.textContent = u.locked ? 'MỞ KHOÁ TÀI KHOẢN' : 'KHOÁ TÀI KHOẢN';
-    btn.className = u.locked ? 'primary' : 'danger';
+    btn.textContent = u.locked ? 'Mở khoá tài khoản' : 'Khoá tài khoản';
+    btn.className = 'btn ' + (u.locked ? 'primary' : 'danger');
     if (u.role === 'admin') btn.classList.add('hidden');
     $('edit-locknote').classList.toggle('hidden', !u.locked);
   }
