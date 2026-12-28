@@ -407,7 +407,7 @@ function createOrder(email, token, input, ctx) {
     symbol: e.sig.symbol, timeframe: e.sig.timeframe, direction: e.sig.direction, pending: e.sig.pending,
     entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tpChoice: String(input.tpChoice),
     riskPercent: e.risk, lot: e.lot, lossAtSl: e.lossAtSl, currency: e.currency, validUntil: e.sig.validUntil,
-    ...(e.broker ? { cloud: true, accountKey: `${e.conn.info.account}@${e.conn.info.server}`.toLowerCase(), brokerSymbol: e.conn.cloud.spec.symbol, brokerEntry: e.broker.price, brokerSl: e.broker.stopLoss, brokerTp: e.broker.takeProfit } : {}),
+    ...(e.broker ? { cloud: true, demo: e.conn.info.demo === true, accountKey: `${e.conn.info.account}@${e.conn.info.server}`.toLowerCase(), brokerSymbol: e.conn.cloud.spec.symbol, brokerEntry: e.broker.price, brokerSl: e.broker.stopLoss, brokerTp: e.broker.takeProfit } : {}),
     status: 'queued', message: '', ticket: '', createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
   };
   const db = store.load();

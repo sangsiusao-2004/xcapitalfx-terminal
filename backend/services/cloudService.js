@@ -498,7 +498,7 @@ async function syncOrders(email, conn) {
   for (const o of live) {
     const pos = open.find(x => matches(o, x));
     const pend = pos ? null : pendings.find(x => matches(o, x));
-    if (pos) await onPosition(email, conn, o, pos);
+    if (pos) { await onPosition(email, conn, o, pos); await readRealized(conn, o); }
     else if (pend) {
       if (o.status !== 'placed') { trade.setStatus(o, 'placed'); trade.audit(email, 'order_placed', { orderId: o.id }); }
       o.ticket = idOf(pend.id);
@@ -548,6 +548,20 @@ async function onPosition(email, conn, o, pos) {
   if (bare) o.message = NO_STOPS; else if (o.message === NO_STOPS || o.message.startsWith('CHÚ Ý: sàn chưa gắn')) o.message = '';
   if (pos.stopLoss > 0) o.brokerSl = Number(pos.stopLoss);
   if (pos.takeProfit > 0) o.brokerTp = Number(pos.takeProfit);
+}
+
+// Lệnh còn chạy nhưng đã đóng một phần: lãi/lỗ của phần đó chỉ có trong lịch sử của sàn. Đọc lại mỗi khi khối lượng đổi.
+async function readRealized(conn, o) {
+  if (o.realizedLot === o.lot || Date.now() - (o.realizedTryAt || 0) < 30 * SEC) return;
+  o.realizedTryAt = Date.now();
+  try {
+    const deals = await api.dealsByPosition(acct(conn), o.positionId || o.ticket);
+    const outs = deals.filter(d => OUT.has(d.entryType));
+    const vol = list => list.reduce((s, d) => s + (Number(d.volume) || 0), 0);
+    if (Math.abs(vol(deals.filter(d => d.entryType === 'DEAL_ENTRY_IN')) - vol(outs) - o.lot) > 1e-6) return; // sàn ghi lịch sử chậm: lượt sau đọc lại
+    o.realized = outs.length ? Math.round(100 * deals.reduce((s, d) => s + (Number(d.profit) || 0) + (Number(d.swap) || 0) + (Number(d.commission) || 0), 0)) / 100 : 0;
+    o.realizedLot = o.lot;
+  } catch (err) { console.error('[cloud] chưa đọc được phần đã đóng:', err.code || err.message); }
 }
 
 const OUT = new Set(['DEAL_ENTRY_OUT', 'DEAL_ENTRY_OUT_BY', 'DEAL_ENTRY_INOUT']);

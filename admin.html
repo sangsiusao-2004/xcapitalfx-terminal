@@ -82,6 +82,11 @@ tr.is-locked td { opacity: .6; }
 .uses.none b { color: var(--muted); }
 .uses .sub, .last .sub { white-space: nowrap; }
 .idle { color: var(--yellow); }
+.mt5 .sub { max-width: 190px; overflow-wrap: anywhere; }
+.mt5-on { color: var(--accent2); font-weight: 600; } .mt5-off { color: var(--muted); } .mt5-wait, .mt5-lost, .mt5-unknown { color: var(--yellow); }
+.pl + .pl { margin-top: 6px; }
+.pl b { font: 700 16px/1.2 var(--mono); white-space: nowrap; } .pl .up { color: var(--accent2); } .pl .down { color: var(--red); }
+.pl .kind { color: var(--muted); font: 10px var(--mono); margin-left: 6px; }
 .usage { border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
 .usage-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .usage-nums b { display: block; font: 700 20px var(--head); color: var(--accent2); }
@@ -182,16 +187,19 @@ tr.is-locked td { opacity: .6; }
           <option value="today">Dùng nhiều nhất hôm nay</option>
           <option value="total">Tổng lượt nhiều nhất</option>
           <option value="idle">Lâu chưa dùng nhất</option>
+          <option value="mt5">Đã kết nối MT5 trước</option>
         </select>
       </div>
       <div class="tablewrap">
         <table id="users-table">
-          <thead><tr><th>Khách hàng</th><th>Gói</th><th>Hết hạn</th><th>Lượt phân tích</th><th>Dùng gần nhất</th><th></th></tr></thead>
+          <thead><tr><th>Khách hàng</th><th>Gói</th><th>Hết hạn</th><th>Lượt phân tích</th><th>Dùng gần nhất</th><th>Kết nối MT5</th><th>Lợi nhuận trade</th><th></th></tr></thead>
           <tbody id="users-body"></tbody>
         </table>
       </div>
       <div class="msg" id="list-msg" role="alert"></div>
       <div class="msg" id="usage-msg" role="status"></div>
+      <div class="msg" id="trading-msg" role="status"></div>
+      <div class="hint">Lợi nhuận trade là lãi/lỗ sàn báo về của các lệnh đặt từ web, đã gồm swap và phí của lệnh đã đóng. Lệnh khách tự đặt trong ứng dụng MT5 không tính. Tài khoản demo ghi rõ chữ Demo.</div>
     </section>
   </div>
   <section class="card pad agents" id="agents-panel">
@@ -260,7 +268,7 @@ tr.is-locked td { opacity: .6; }
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var state = { me: null, users: [], usage: null, editing: null };
+  var state = { me: null, users: [], usage: null, trading: null, editing: null };
 
   // ---- API ---------------------------------------------------------------
   async function api(path, opts) {
@@ -300,7 +308,7 @@ tr.is-locked td { opacity: .6; }
     } catch (e) { return ''; }
     if (me && me.role === 'admin' && (!state.me || me.email === state.me.email)) return '';
     $('edit-modal').classList.add('hidden'); $('pw-modal').classList.add('hidden');
-    state = { me: null, users: [], usage: null, editing: null };
+    state = { me: null, users: [], usage: null, trading: null, editing: null };
     showLogin(); setMsg($('login-msg'), SESSION_LOST_MSG);
     return SESSION_LOST_MSG;
   }
@@ -434,7 +442,7 @@ tr.is-locked td { opacity: .6; }
 
   $('logout-btn').addEventListener('click', async function () {
     await api('/api/auth/logout', { method: 'POST' }).catch(function () {});
-    state = { me: null, users: [], usage: null, editing: null };
+    state = { me: null, users: [], usage: null, trading: null, editing: null };
     hideSecret($('secret-box'), $('secret-pw')); showLogin();
   });
 
@@ -443,7 +451,7 @@ tr.is-locked td { opacity: .6; }
     try { state.users = await api('/api/auth/admin/users'); setMsg($('list-msg'), ''); }
     catch (err) { setMsg($('list-msg'), err.message); if (err.status === 401 || err.status === 403) showLogin(); return; }
     renderStats(); renderUsers();
-    await loadUsage();
+    await Promise.all([loadUsage(), loadTrading()]);
   }
 
   // ---- Lượt phân tích ------------------------------------------------------
@@ -461,7 +469,48 @@ tr.is-locked td { opacity: .6; }
     if (state.editing) renderUsage(state.editing);
   }
   // Số tự tăng khi khách phân tích, không cần tải lại trang.
-  setInterval(function () { if (state.me && !document.hidden) loadUsage(); }, 60000);
+  setInterval(function () { if (state.me && !document.hidden) { loadUsage(); loadTrading(); } }, 60000);
+
+  // ---- Kết nối MT5 và lợi nhuận: chỉ hiện số sàn đã báo về ---------------------
+  async function loadTrading() {
+    var note = '';
+    try { state.trading = await api('/api/auth/admin/trading'); }
+    catch (err) {
+      if (!state.me) return;
+      state.trading = null; // không giữ số cũ: trạng thái kết nối cũ dễ gây hiểu nhầm
+      note = 'Chưa tải được kết nối MT5 và lợi nhuận: ' + err.message;
+    }
+    setMsg($('trading-msg'), note);
+    renderStats(); renderUsers();
+  }
+  function tradeOf(u) { return (state.trading && state.trading.users[String(u.email).toLowerCase()]) || { connection: null, profit: [] }; }
+  function money(v, cur) { return (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (cur ? ' ' + cur : ''); }
+  function tone(v) { return v > 0 ? 'up' : v < 0 ? 'down' : ''; }
+  var MT5_TEXT = { on: 'Đã kết nối', wait: 'Đang kết nối', lost: 'Mất kết nối', unknown: 'Chưa rõ', off: 'Chưa kết nối' };
+  function mt5Cell(u) {
+    var c = tradeOf(u).connection, td = el('td', { 'data-label': 'Kết nối MT5', class: 'mt5' });
+    if (!state.trading) { td.textContent = '…'; return td; }
+    var st = c ? c.state : 'off';
+    td.appendChild(el('div', { class: 'mt5-' + st, text: MT5_TEXT[st] }));
+    if (c && st !== 'off') td.appendChild(el('div', { class: 'sub', text: [c.login, c.server, c.demo ? 'Demo' : ''].filter(Boolean).join(' · ') }));
+    if (c && c.note) td.appendChild(el('div', { class: 'sub', text: c.note }));
+    return td;
+  }
+  function profitCell(u) {
+    var td = el('td', { 'data-label': 'Lợi nhuận trade' }), list = tradeOf(u).profit;
+    if (!state.trading) { td.textContent = '…'; return td; }
+    if (!list.length) { td.appendChild(el('div', { class: 'sub', text: 'Chưa có lệnh' })); return td; }
+    list.forEach(function (p) {
+      var known = p.closedCount || p.closed;
+      td.appendChild(el('div', { class: 'pl' }, [
+        el('b', { class: known ? tone(p.closed) : '', text: known ? money(p.closed, p.currency) : '—' }),
+        p.demo !== false ? el('span', { class: 'kind', text: p.demo ? 'Demo' : 'Chưa rõ loại' }) : null,
+        el('div', { class: 'sub', text: p.closedCount ? p.closedCount + ' lệnh đã đóng' : 'Chưa có lệnh đóng hết' }),
+        p.openCount ? el('div', { class: 'sub', text: p.openCount + ' lệnh đang mở: ' + money(p.floating, p.currency) }) : null,
+        p.unread ? el('div', { class: 'sub idle', text: p.unread + ' lệnh chưa đọc đủ từ sàn' }) : null]));
+    });
+    return td;
+  }
 
   function ago(iso) {
     var min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
@@ -505,6 +554,7 @@ tr.is-locked td { opacity: .6; }
         ['Khách dùng hôm nay', customers.filter(function (u) { return usageOf(u).today; }).length],
         ['Khách không dùng 7 ngày', customers.filter(function (u) { return !u.locked && !usageOf(u).week; }).length]];
     }
+    if (state.trading) cards.push(['Đang nối MT5', users.filter(function (u) { var c = tradeOf(u).connection; return c && c.state === 'on'; }).length]);
     cards.concat([['Tổng tài khoản', users.length], ['VIP', c.VIP], ['Premium', c.Premium], ['Pro', c.Pro], ['Free', c.Free], ['Sắp hết hạn (7 ngày)', expSoon], ['Đã khoá', lockedCount]])
       .forEach(function (s) { box.appendChild(el('div', { class: 'card stat' }, [el('b', { text: String(s[1]) }), el('span', { text: s[0] })])); });
   }
@@ -514,8 +564,9 @@ tr.is-locked td { opacity: .6; }
     var rows = state.users.filter(function (u) { return !q || (u.name + ' ' + u.email).toLowerCase().indexOf(q) >= 0; });
     var by = $('sort').value;
     if (by === 'idle') rows.sort(function (a, b) { return new Date(usageOf(a).lastUsedAt || 0) - new Date(usageOf(b).lastUsedAt || 0); });
+    else if (by === 'mt5') { var rank = function (u) { var c = tradeOf(u).connection; return c ? ['on', 'lost', 'unknown', 'wait', 'off'].indexOf(c.state) : 9; }; rows.sort(function (a, b) { return rank(a) - rank(b); }); }
     else if (by !== 'new') rows.sort(function (a, b) { return usageOf(b)[by] - usageOf(a)[by] || usageOf(b).total - usageOf(a).total; });
-    if (!rows.length) { body.appendChild(el('tr', {}, [el('td', { colspan: '6', class: 'hint', text: 'Chưa có tài khoản nào.' })])); return; }
+    if (!rows.length) { body.appendChild(el('tr', {}, [el('td', { colspan: '8', class: 'hint', text: 'Chưa có tài khoản nào.' })])); return; }
     rows.forEach(function (u) {
       var expired = isExpired(u.planExpiresAt), plan = expired ? 'Free' : u.plan;
       var use = usageOf(u), known = Boolean(state.usage);
@@ -535,6 +586,7 @@ tr.is-locked td { opacity: .6; }
         el('td', { 'data-label': 'Dùng gần nhất', class: 'last' }, [
           el('div', { class: idle ? 'idle' : '', text: !known ? '…' : use.lastUsedAt ? ago(use.lastUsedAt) : 'Chưa dùng' }),
           use.lastUsedAt ? el('div', { class: 'sub', text: vndTime(use.lastUsedAt) }) : null]),
+        mt5Cell(u), profitCell(u),
         el('td', { class: 'wide' }, [btn])
       ]));
     });
