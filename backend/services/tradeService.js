@@ -9,7 +9,10 @@ const { HttpError } = require('../utils/jsonResponse');
 
 const num = (v, d) => (Number.isFinite(Number(v)) && String(v ?? '').trim() !== '' ? Number(v) : d);
 const limits = () => ({
-  minQuality: num(process.env.TRADE_MIN_QUALITY, 70),
+  // dưới minQuality: không cho đặt; dưới warnQuality: vẫn đặt bình thường, chỉ nhắc thêm một dòng.
+  // (Biến cũ TRADE_MIN_QUALITY không còn dùng, để giá trị 70 còn sót trong .env không chặn khách nữa.)
+  minQuality: num(process.env.TRADE_BLOCK_QUALITY, 50),
+  warnQuality: num(process.env.TRADE_WARN_QUALITY, 70),
   minRr: num(process.env.TRADE_MIN_RR, 1),
   maxRiskPercent: num(process.env.TRADE_MAX_RISK_PERCENT, 2),
   maxOrdersPerDay: num(process.env.TRADE_MAX_ORDERS_PER_DAY, 10),
@@ -230,7 +233,7 @@ function checkDailyLoss(email, conn, now) {
   const total = store.load().orders
     // tính theo khách, không theo kết nối: ngắt rồi nối lại không làm mất giới hạn
     .filter(o => o.email === email && o.cloud && Number.isFinite(o.profit) && (o.status === 'filled' || (o.closedAt && dayOf(o.closedAt) === today)))
-    .reduce((sum, o) => sum + o.profit, 0);
+    .reduce((sum, o) => sum + o.profit + (o.status === 'filled' ? Number(o.realized) || 0 : 0), 0); // gồm phần đã đóng của lệnh còn chạy
   if (total <= -(conn.info.balance * max) / 100) throw bad(`Hôm nay các lệnh từ web đã lỗ ${Math.abs(total).toFixed(2)} ${conn.info.currency}, chạm giới hạn ${max}% một ngày. Hãy nghỉ tới ngày mai.`);
 }
 
@@ -349,7 +352,7 @@ function evaluate(email, input, { price, marketStatus, now, previewing = false }
   };
 }
 
-const previewOut = e => ({ duplicate: e.duplicate, direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server, broker: e.broker, symbol: e.conn.info.symbol, bid: e.conn.info.bid, ask: e.conn.info.ask, minLot: e.conn.info.minLot, lotStep: e.conn.info.lotStep });
+const previewOut = e => ({ duplicate: e.duplicate, quality: e.sig.quality, lowQuality: e.sig.quality < limits().warnQuality, direction: e.sig.direction, pending: e.sig.pending, entry: e.sig.entry, stopLoss: e.sig.stopLoss, takeProfit: e.tp, tps: e.sig.tps, rr: e.rr, lot: e.lot, riskPercent: e.risk, lossAtSl: e.lossAtSl, gainAtTp: e.gainAtTp, currency: e.currency, validUntil: e.sig.validUntil, account: e.conn.info.account, server: e.conn.info.server, broker: e.broker, symbol: e.conn.info.symbol, bid: e.conn.info.bid, ask: e.conn.info.ask, minLot: e.conn.info.minLot, lotStep: e.conn.info.lotStep });
 
 function preview(email, input, ctx) {
   const e = evaluate(email, { ...input, quoteId: undefined }, { now: Date.now(), ...ctx, previewing: true });

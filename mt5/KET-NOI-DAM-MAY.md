@@ -10,7 +10,7 @@ Mật khẩu đi qua máy chủ web tới máy chạy MT5; web chỉ giữ trong
 `METAAPI_MAX_ACCOUNTS` (20) và `METAAPI_IDLE_HOURS` (24) vẫn áp dụng: quá số thì không nhận thêm, lâu không dùng thì đóng MT5, mở trang là chạy lại.
 
 ## Giới hạn cho mỗi lệnh
-Biến trong `.env`, mặc định trong ngoặc: `TRADE_MIN_QUALITY` (70), `TRADE_MAX_RISK_PERCENT` (2), `TRADE_MAX_ORDERS_PER_DAY` (10),
+Biến trong `.env`, mặc định trong ngoặc: `TRADE_BLOCK_QUALITY` (50, dưới mức này không cho đặt), `TRADE_WARN_QUALITY` (70, dưới mức này chỉ nhắc), `TRADE_MAX_RISK_PERCENT` (2), `TRADE_MAX_ORDERS_PER_DAY` (10),
 `TRADE_MAX_DAILY_LOSS_PERCENT` (5), `TRADE_CLOUD_MAX_LOT` (1), `TRADE_MAX_PRICE_OFFSET` (5), `TRADE_MAX_SPREAD` (1).
 
 ## Khi mất mạng giữa lúc đặt lệnh

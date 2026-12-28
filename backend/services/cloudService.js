@@ -18,7 +18,7 @@ const cfg = () => ({
 });
 const LOGIN_WAIT_MS = 2 * HOUR;      // tạo rồi bỏ dở quá lâu thì dọn
 const CONNECT_LIMIT_MS = 5 * MIN;    // quá lâu không vào được sàn: dừng để khỏi tốn phí
-const TROUBLE_LIMIT_MS = 6 * HOUR;
+const TROUBLE_LIMIT_MS = 24 * HOUR;  // sàn hay bảo trì cuối tuần: đừng xoá kết nối của khách quá sớm
 const WATCH_MS = 45 * SEC;           // coi là đang xem nếu vừa hỏi trạng thái
 const LIVE = new Set(['sent', 'checking', 'placed', 'filled']);
 
@@ -152,6 +152,10 @@ async function createRemote(email, conn) {
       if (Date.now() - c.phaseAt > 10 * MIN) setPhase(email, conn, 'failed', rules.setupErrorText(err));
       return;
     }
+    if (err.code === 'E_RESOURCE_SLOTS' && (c.roomTries || 0) < 2) {
+      c.roomTries = (c.roomTries || 0) + 1;
+      if (await makeRoom(conn)) { nextAt.set(conn.id, Date.now() + SEC); return; }
+    }
     const byBroker = err.details?.serversByBrokers || {};
     if (login && ['E_AUTH', 'E_TRADING_ACCOUNT_DISABLED'].includes(err.code)) {
       if (wrongLogins.size > 1000) wrongLogins.clear();
@@ -222,6 +226,36 @@ async function checkLogin(email, conn) {
   await checkConnecting(email, conn, a);
 }
 
+// Máy MT5 chỉ chạy được vài tài khoản cùng lúc: cho tài khoản lâu không dùng nhất tạm nghỉ để nhường chỗ.
+// Không bao giờ đụng tới khách đang xem hoặc đang có lệnh; họ mở lại trang là tự nối lại.
+const NAP_AFTER_MS = 10 * MIN;
+async function makeRoom(except) {
+  if (!api.free()) return false;
+  const quietFor = x => Date.now() - Math.max(watching.get(x.email) || 0, x.conn.cloud.lastActive || 0);
+  const canNap = x => !x.conn.revoked && x.conn.cloud.phase === 'ready' && quietFor(x) > NAP_AFTER_MS && !ordersOf(x.conn).some(o => LIVE.has(o.status) || o.status === 'queued');
+  const list = allCloud().filter(x => x.conn.id !== except.id && canNap(x)).sort((a, b) => quietFor(b) - quietFor(a));
+  for (const x of list) {
+    const done = await withLock(x.conn.id, async () => {
+      if (!canNap(x)) return false; // vừa quay lại trong lúc chờ
+      await api.undeploy(x.conn.cloud.accountId);
+      setPhase(x.email, x.conn, 'sleeping', NAP_TEXT);
+      return true;
+    }).catch(err => { console.error('[cloud] chưa nhường được chỗ:', err.code || err.message); return false; });
+    if (done) return true;
+  }
+  return false;
+}
+const NAP_TEXT = 'Tạm nghỉ vì lâu không dùng. Mở trang này là tự kết nối lại.';
+
+// Tài khoản từng nối được mà lúc này chưa vào được (hết chỗ, sàn bảo trì): giữ nguyên và tự thử tiếp, không bắt khách nhập lại mật khẩu.
+async function keepTrying(email, conn, message) {
+  conn.cloud.deployTried = false;
+  if (!isWatched(email)) { await api.undeploy(conn.cloud.accountId); setPhase(email, conn, 'sleeping', NAP_TEXT); return; }
+  conn.cloud.phaseAt = Date.now();
+  conn.cloud.message = message;
+  store.save();
+}
+
 async function giveUp(email, conn, message) {
   // dừng hẳn trên đám mây: mỗi lần thử đăng nhập sai đều có thể bị tính phí
   await removeRemote(conn);
@@ -235,6 +269,10 @@ async function checkConnecting(email, conn, known) {
   if (['UNDEPLOYED', 'CREATED'].includes(a.state) && !c.deployTried) {
     c.deployTried = true;
     try { await api.deploy(c.accountId); } catch (err) {
+      if (err.code === 'E_RESOURCE_SLOTS') {
+        if (await makeRoom(conn)) { c.deployTried = false; return undefined; }
+        return keepTrying(email, conn, 'Hệ thống đang đủ khách kết nối cùng lúc. Web tự nối lại ngay khi có chỗ.');
+      }
       if (err.definite && err.status !== 429) return giveUp(email, conn, rules.setupErrorText(err));
       c.deployTried = false;
       throw err;
@@ -244,6 +282,7 @@ async function checkConnecting(email, conn, known) {
   if (a.state === 'DEPLOY_FAILED') return giveUp(email, conn, 'Chưa khởi động được kết nối. Hãy đăng nhập lại.');
   if (a.state === 'DEPLOYED' && a.connectionStatus === 'CONNECTED') return becomeReady(email, conn);
   if (Date.now() - c.phaseAt > CONNECT_LIMIT_MS) {
+    if (c.spec && api.free() && a.connectionStatus !== 'DISCONNECTED_FROM_BROKER') return keepTrying(email, conn, 'Sàn chưa trả lời, web đang tự thử lại.');
     return giveUp(email, conn, a.connectionStatus === 'DISCONNECTED_FROM_BROKER'
       ? 'Không đăng nhập được vào sàn. Hãy kiểm tra số tài khoản, mật khẩu và tên máy chủ rồi đăng nhập lại.'
       : 'Kết nối quá lâu không xong. Hãy đăng nhập lại.');
@@ -617,7 +656,7 @@ async function syncReady(email, conn) {
   if (!watched && !live.length) {
     if (Date.now() - conn.cloud.lastActive > cfg().idleHours * HOUR) {
       await api.undeploy(conn.cloud.accountId);
-      setPhase(email, conn, 'sleeping', 'Tạm nghỉ vì lâu không dùng. Mở trang này là tự kết nối lại.');
+      setPhase(email, conn, 'sleeping', NAP_TEXT);
     }
     nextAt.set(conn.id, Date.now() + 5 * MIN);
     return;

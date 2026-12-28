@@ -75,8 +75,16 @@ test('chỉ đặt được khi đủ mọi điều kiện', () => {
   assert.throws(() => T.createOrder(A, token, order(id), ctx()), /lot tối thiểu/);
   beat();
   assert.throws(() => T.preview('khach-b', order(id), ctx()), /Không tìm thấy tín hiệu/);
-  const low = T.recordSignal(A, sigInput({ confidence: 55 }), now);
+  const low = T.recordSignal(A, sigInput({ confidence: 49 }), now);
   assert.throws(() => T.createOrder(A, token, order(low), ctx()), /thấp hơn mức/);
+  // từ 50 là đặt được; dưới 70 chỉ kèm lời nhắc, và cài đặt cũ còn sót trong .env không chặn nữa
+  process.env.TRADE_MIN_QUALITY = '70';
+  for (const [q, warn] of [[50, true], [69, true], [70, false]]) {
+    const sid = T.recordSignal(A, sigInput({ confidence: q }), now);
+    const v = T.preview(A, order(sid), ctx());
+    assert.deepStrictEqual([v.quality, v.lowQuality], [q, warn]);
+  }
+  delete process.env.TRADE_MIN_QUALITY;
   const news = T.recordSignal(A, sigInput({ quality: [{ label: 'Rủi ro tin tức' }] }), now);
   assert.throws(() => T.createOrder(A, token, order(news), ctx()), /tin mạnh/);
   assert.throws(() => T.createOrder(A, token, order(id), { price: 3715, marketStatus: 'live', now: now + 31 * 60000 }), /hết hạn|mã PIN|phản hồi/);

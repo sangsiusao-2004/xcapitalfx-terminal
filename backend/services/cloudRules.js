@@ -105,7 +105,7 @@ const SETUP_ERRORS = {
   E_MT5_START: 'Máy chạy MT5 đang gặp sự cố, không phải do tài khoản của bạn. Hãy báo cho quản trị viên.',
   E_MT5_OLD: 'Sàn yêu cầu bản MT5 mới hơn. Hãy báo cho quản trị viên.',
   E_SERVER_TIMEZONE: 'Chưa đọc được cấu hình của sàn. Hãy thử lại sau ít phút.',
-  E_RESOURCE_SLOTS: 'Tài khoản này cần nhiều tài nguyên hơn mức cho phép. Hãy dùng tài khoản khác hoặc liên hệ hỗ trợ.',
+  E_RESOURCE_SLOTS: 'Hệ thống đang đủ số khách kết nối cùng lúc. Tài khoản của bạn không có lỗi, hãy thử lại sau ít phút.',
   E_NO_SYMBOLS: 'Tài khoản này chưa được sàn cấp mã giao dịch nào. Hãy dùng tài khoản khác.',
   ERR_OTP_REQUIRED: 'Tài khoản MT5 đang bật mã OTP. Hãy tắt OTP trong ứng dụng MT5 rồi nhập lại.',
   E_PASSWORD_CHANGE_REQUIRED: 'Sàn yêu cầu đổi mật khẩu MT5. Hãy đổi mật khẩu rồi nhập lại.',

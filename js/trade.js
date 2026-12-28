@@ -193,7 +193,7 @@ export function tradeButtonHtml(s) {
   return `<button class="trade-btn" type="button" data-trade="open" data-signal="${esc(s.tradeSignalId || '')}"${why ? ' disabled' : ''}>Trade ngay</button><div class="trade-why">${esc(why || 'Tham khảo, bạn tự quyết định')}</div>`;
 }
 function signalBlock(s) {
-  const min = data?.limits?.minQuality ?? 70;
+  const min = data?.limits?.minQuality ?? 50;
   if (!s.tradeSignalId) return 'Hãy phân tích lại để đặt lệnh';
   if (s.validUntil && Date.now() >= s.validUntil) return 'Tín hiệu đã hết hạn';
   if (Number(s.confidence) < min) return `Cần Trade Quality từ ${min}`;
@@ -206,8 +206,8 @@ function openSheet(next) {
   sheet = next;
   $('#trade-modal').classList.add('open');
   drawSheet(true);
-  // đang mở cửa sổ đóng/sửa/đặt thì giá phải mới: đọc lại mỗi 5 giây, tối đa 2 phút
-  const until = Date.now() + 120000;
+  // đang mở cửa sổ đóng/sửa/đặt thì giá phải mới: đọc lại mỗi 5 giây, có giới hạn thời gian
+  const until = Date.now() + (next.type === 'order' ? 600000 : 120000); // đặt lệnh: làm mới tới khi tín hiệu hết hạn, khỏi báo "bản xem trước đã cũ"
   sheetTimer = setInterval(() => {
     if (!sheet || sheet.busy || document.hidden || Date.now() > until) return;
     if (sheet.type === 'order' && !sheet.result) loadPreview();
@@ -280,6 +280,7 @@ function orderSheet() {
       <div class="m5-chips"><span>Chốt lời</span>${['1', '2', '3'].map(n => `<button type="button" data-trade="tp" data-tp="${n}" aria-pressed="${sheet.tp === n}">TP${n}</button>`).join('')}<em id="m5-rr"></em></div>
       ${pending ? `<div class="m5-line"><span>Hết hạn</span><b>${esc(stamp(s.validUntil).slice(0, 16))}</b></div>` : ''}
       <p class="m5-att">${pending ? 'Lệnh chờ tự xoá khi hết hạn. ' : 'Lệnh khớp theo giá thị trường của sàn, giá khớp có thể khác giá đang hiện. '}SL và TP luôn được gửi kèm.</p>
+      <p class="m5-att" id="m5-quality" hidden></p>
       <div class="m5-again" id="m5-again" hidden><p id="m5-again-note"></p><label><input type="checkbox" id="m5-again-box" data-trade="again"><span>Tôi muốn đặt thêm một lệnh theo tín hiệu này</span></label></div>
       <div class="tm-error" id="tm-error" role="alert"></div>
       <button class="m5-main ${side}" type="button" data-trade="submit" disabled>${pending ? `Đặt ${side === 'buy' ? 'Buy' : 'Sell'} Limit` : `${side === 'buy' ? 'Buy' : 'Sell'} theo thị trường`}</button>`,
@@ -308,11 +309,13 @@ function paintPreview() {
   // thông số sai: xoá số tiền cũ để không bị hiểu nhầm là của khối lượng vừa gõ
   if (sheet.error) ['#m5-risk', '#m5-rr', '#m5-sl-note', '#m5-tp-note'].forEach(k => setText(k, ''));
   setText('#tm-error', sheet.error);
+  $('#m5-quality').hidden = !p?.lowQuality; if (p?.lowQuality) setText('#m5-quality', qualityText(p)); // chỉ nhắc, không khoá nút
   const dup = p?.duplicate; const agreed = Boolean(dup) && sheet.again === dup.count;
   $('#m5-again').hidden = !dup;
   if (dup) { setText('#m5-again-note', dupText(dup)); $('#m5-again-box').checked = agreed; }
   btn.disabled = Boolean(sheet.busy || sheet.error || !p || sheet.stale || (dup && !agreed));
 }
+const qualityText = p => `Trade Quality ${p.quality}/100, dưới ${data.limits.warnQuality}: tín hiệu yếu hơn, bạn nên cân nhắc khối lượng nhỏ.`;
 const dupText = d => `Bạn đã đặt ${d.count} lệnh từ tín hiệu này${d.open ? `, đang mở ${lots(d.lot)} lot` : ''}.`;
 const orderInput = quoteId => ({
   ...(quoteId ? { quoteId } : {}),
@@ -343,7 +346,7 @@ function confirmOrder(p) {
     title: 'Xác nhận đặt lệnh', ok: 'Đồng ý, đặt lệnh', cancel: 'Xem lại',
     html: `<div class="m5-confirm"><strong class="${buy ? 'm5-buy' : 'm5-sell'}">${buy ? 'Buy' : 'Sell'}${p.pending ? ' Limit' : ''} ${lots(p.lot)} ${esc(p.symbol || 'XAUUSD')}</strong>${c ? kindChip(c) : ''}
       ${line(p.pending ? 'Giá vào' : 'Giá hiện tại', px(p.broker?.price ?? p.entry, d))}${line('SL', px(p.broker?.stopLoss ?? p.stopLoss, d), `−${money(p.lossAtSl)} ${esc(p.currency)}`)}${line('TP', px(p.broker?.takeProfit ?? p.takeProfit, d), `+${money(p.gainAtTp)} ${esc(p.currency)}`)}${p.duplicate?.open ? line('Tổng rủi ro', `−${money(p.duplicate.lossAtSl + p.lossAtSl)} ${esc(p.currency)}`, `${p.duplicate.open + 1} lệnh`) : ''}</div>
-      <p>Tín hiệu chỉ để tham khảo, không phải lời khuyên đầu tư. Bạn tự quyết định đặt lệnh này và chịu trách nhiệm về kết quả.</p>`,
+      ${p.lowQuality ? `<p>${esc(qualityText(p))}</p>` : ''}<p>Tín hiệu chỉ để tham khảo, không phải lời khuyên đầu tư. Bạn tự quyết định đặt lệnh này và chịu trách nhiệm về kết quả.</p>`,
   });
   $('[data-trade="dialog-cancel"]').focus(); // lỡ nhấn Enter hai lần thì không thành đặt lệnh
   return answer;
